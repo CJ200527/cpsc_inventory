@@ -10,7 +10,7 @@ officers. No Delivery Number (removed).
 Finalized schema (DO NOT modify — no DDL in this module):
 - iar(iar_id, approved_by, pr_id, user_id, iar_number UNIQUE NOT NULL,
       po_reference_number, po_date, supplier_name, inspected_by, supply_officer,
-      is_partial, iar_date, remarks, status ENUM('Pending','Received','Incomplete'))
+      is_partial, iar_date, status ENUM('Pending','Received','Incomplete'))
 - iar_items(iar_item_id, iar_id, pr_id, user_id, product_id, item_name,
             ordered_quantity, received_quantity, category, details, unit, size, price, total_price)
 - items(item_id, iar_id, pr_id, user_id, product_id, item_number, item_name, item_quantity,
@@ -246,7 +246,7 @@ def _normalize_po_date(po_date):
 
 
 def create_delivery(pr_id, user_id, iar_number, inspected_by, supply_officer,
-                    iar_date, remarks, received_items,
+                    iar_date, received_items,
                     po_reference_number=None, po_date=None, supplier_name=None,
                     is_partial=None, **kwargs):
     """
@@ -370,20 +370,20 @@ def create_delivery(pr_id, user_id, iar_number, inspected_by, supply_officer,
         sql_header = """
             INSERT INTO iar
             (pr_id, user_id, iar_number, po_reference_number, po_date, supplier_name,
-             inspected_by, supply_officer, remarks, is_partial, iar_date, status)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'Pending')
+             inspected_by, supply_officer, is_partial, iar_date, status)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'Pending')
         """
         cursor.execute(sql_header, (pr_id, user_id, iar_number,
                                     po_reference_number, po_date_val, supplier_name,
-                                    inspected_by, supply_officer, remarks or "",
+                                    inspected_by, supply_officer,
                                     is_partial_flag, iar_date))
         iar_id = cursor.lastrowid
 
         sql_item = """
             INSERT INTO iar_items
             (iar_id, pr_id, user_id, product_id, item_name, ordered_quantity,
-             received_quantity, category, details, unit, size, price, total_price)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+             received_quantity, category, details, unit, size, price, total_price, fund_source)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
         """
         for it in received_items:
             pid = int(it['product_id'])
@@ -397,7 +397,8 @@ def create_delivery(pr_id, user_id, iar_number, inspected_by, supply_officer,
                                       ordered_qty, recv_qty,
                                       pr_item.get('category'), pr_item.get('details'),
                                       pr_item.get('unit'), pr_item.get('size'),
-                                      price, total_price))
+                                      price, total_price,
+                                      (pr_item.get('fund_source') or '').strip()))
 
         conn.commit()
         return True, iar_id
@@ -421,7 +422,7 @@ def create_delivery(pr_id, user_id, iar_number, inspected_by, supply_officer,
 # 2b. COMPLETE — create follow-up IAR for remaining qty (same PR)
 # ============================================================
 def create_completion_delivery(original_delivery_id, user_id, iar_number,
-                               inspected_by, supply_officer, iar_date, remarks, received_items,
+                               inspected_by, supply_officer, iar_date, received_items,
                                po_reference_number=None, po_date=None, supplier_name=None, **kwargs):
     """
     Creates a NEW IAR for remaining quantity of same PR as original iar_id.
@@ -524,20 +525,20 @@ def create_completion_delivery(original_delivery_id, user_id, iar_number,
         sql_header = """
             INSERT INTO iar
             (pr_id, user_id, iar_number, po_reference_number, po_date, supplier_name,
-             inspected_by, supply_officer, remarks, is_partial, iar_date, status)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'Pending')
+             inspected_by, supply_officer, is_partial, iar_date, status)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'Pending')
         """
         cursor.execute(sql_header, (pr_id, user_id, iar_number,
                                     po_reference_number, po_date_val, supplier_name,
-                                    inspected_by, supply_officer, remarks or "",
+                                    inspected_by, supply_officer,
                                     is_partial_flag, iar_date))
         new_id = cursor.lastrowid
 
         sql_item = """
             INSERT INTO iar_items
             (iar_id, pr_id, user_id, product_id, item_name, ordered_quantity,
-             received_quantity, category, details, unit, size, price, total_price)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+             received_quantity, category, details, unit, size, price, total_price, fund_source)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
         """
         for it in received_items:
             pid = int(it['product_id'])
@@ -551,7 +552,8 @@ def create_completion_delivery(original_delivery_id, user_id, iar_number,
                                       ordered_for_display, recv,
                                       pr_map[pid].get('category'), pr_map[pid].get('details'),
                                       pr_map[pid].get('unit'), pr_map[pid].get('size'),
-                                      price, total))
+                                      price, total,
+                                      (pr_map[pid].get('fund_source') or '').strip()))
 
         conn.commit()
         return True, new_id
@@ -586,7 +588,7 @@ def get_all_deliveries(search_query="", status_filter="All", date_filter="All", 
                    d.supplier_name,
                    d.inspected_by, d.supply_officer,
                    d.is_partial, d.iar_date, d.iar_date AS delivery_date,
-                   d.status, d.approved_by, d.remarks,
+                   d.status, d.approved_by,
                    pr.pr_number,
                    u.Firstname, u.Lastname, u.username,
                    approver.Firstname AS approver_first, approver.Lastname AS approver_last
@@ -876,3 +878,62 @@ create_completion_iar = create_completion_delivery
 get_all_iars = get_all_deliveries
 get_iar_details = get_delivery_details
 approve_iar = approve_delivery
+
+
+def delete_delivery(delivery_id):
+    """Deletes a Pending IAR and its received lines in one transaction.
+
+    Guards (no writes on abort — received stock stays immutable):
+    1. Record must exist and still be Pending (nothing credited yet).
+    2. No `items`-ledger children (physical stock rows).
+    `iar_items` rows cascade on the parent delete. The parent PR is untouched.
+    Returns (ok, code, info) mirroring delete_purchase_request().
+    """
+    conn = None
+    cursor = None
+    try:
+        try:
+            did = int(delivery_id)
+        except (TypeError, ValueError):
+            return False, "error", "Invalid IAR reference."
+        conn = get_db_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute("SELECT iar_number, status FROM iar WHERE iar_id = %s", (did,))
+        row = cursor.fetchone()
+        if not row:
+            return False, "not_found", "IAR not found — nothing was deleted."
+        label = str(row.get("iar_number") or ("IAR-%03d" % did))
+        if str(row.get("status") or "") != "Pending":
+            return False, "not_pending", (
+                "Action Denied: only Pending IARs can be deleted — "
+                "received stock is immutable history.")
+        cursor.execute("SELECT 1 FROM items WHERE iar_id = %s LIMIT 1", (did,))
+        if cursor.fetchone():
+            return False, "has_children", {"label": label, "scope": "Inventory ledger"}
+        cursor.execute("DELETE FROM iar WHERE iar_id = %s", (did,))
+        conn.commit()
+        if cursor.rowcount > 0:
+            return True, "deleted", f"IAR {label} deleted permanently."
+        return False, "not_found", "IAR not found — nothing was deleted."
+    except Exception as err:
+        if conn:
+            try:
+                conn.rollback()
+            except:
+                pass
+        print(f"[delete_delivery] DB error: {err}")
+        return False, "error", str(err)
+    finally:
+        if cursor:
+            try:
+                cursor.close()
+            except:
+                pass
+        if conn:
+            try:
+                conn.close()
+            except:
+                pass
+
+
+delete_iar = delete_delivery

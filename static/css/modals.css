@@ -29,8 +29,8 @@
 
 /* --- Fixed spacious PR modals: header top, buttons pinned bottom --- */
 .modal-box.pr-modal-large {
-    width: 90vw;
-    max-width: 1200px;
+    width: 94vw;
+    max-width: 1320px;
     height: 85vh;
     display: flex;
     flex-direction: column;
@@ -280,6 +280,85 @@
         transition: none;
     }
 }
+
+/* --- auth-box: login-style input box for modal fields (password gate first) ---
+   The wrapper IS the visible box (gray fill, real border); the inner input
+   is transparent, borderless, and full-width — so the fx21 border-draw can
+   never trace a different box than the one on screen. Ported from login.css
+   .input-wrapper; lives here so every modal adopts it markup-only later. */
+.auth-box {
+    display: flex;
+    align-items: center;
+    background-color: #f0f0f0;
+    border: 1.5px solid transparent;
+    border-radius: 4px;
+    padding: 0 10px;
+    transition: all 0.25s ease;
+    position: relative;
+    max-width: 240px;
+}
+.auth-box:hover { background-color: #e8e8e8; border-color: #d0d0d0; }
+.auth-box:focus-within {
+    background-color: #ffffff;
+    border-color: #53c5f1;
+    box-shadow: none;
+}
+.auth-box > input.effect-21 {
+    width: 100%;
+    padding: 9px 0;
+    border: none;
+    background: transparent;
+    outline: none;
+    font-size: 13px;
+    color: #333;
+    font-family: sans-serif;
+    box-sizing: border-box;
+}
+.auth-box.fx21-field > .focus-border { border-radius: 4px; }
+/* Chrome autofill: follow the box (gray idle, white focused), never the wash. */
+.auth-box > input.effect-21:-webkit-autofill,
+.auth-box > input.effect-21:-webkit-autofill:hover,
+.auth-box > input.effect-21:-webkit-autofill:focus {
+    -webkit-box-shadow: 0 0 0 100px #f0f0f0 inset;
+    -webkit-text-fill-color: #333;
+    caret-color: #333;
+    transition: background-color 9999s ease-in-out 0s;
+}
+.auth-box:focus-within > input.effect-21:-webkit-autofill {
+    -webkit-box-shadow: 0 0 0 100px #ffffff inset;
+}
+
+/* --- password reveal toggle (shared, all password boxes) ---
+   Sits inside the box, vertically centered; always visible (never
+   focus-gated — that was the vanishing-eye bug). The input keeps right
+   padding so typed text never slides under the glyph. */
+.pw-toggle {
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 22px;
+    height: 22px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: none;
+    border: none;
+    padding: 0;
+    margin: 0;
+    cursor: pointer;
+    color: #8a9ba8;
+    z-index: 2;
+}
+.pw-toggle:hover { color: #0277bd; }
+.pw-toggle .act-icon { width: 16px; height: 16px; }
+.fx21-field > input[type="password"],
+.auth-box > input[type="password"],
+.auth-box > input[data-pw-on="1"],
+.input-wrapper > input[type="password"],
+.input-wrapper > input[data-pw-on="1"] { padding-right: 30px; }
+/* Our toggle replaces the browser's (Edge) reveal eye everywhere. */
+input[type="password"]::-ms-reveal { display: none; }
 
 /* --- fx21 vertical rhythm: raised labels (-18px + ~11px text) need 26px
    between stacked boxes so floats never touch the field above. Covers the

@@ -1,0 +1,174 @@
+/* glass-theme.css — GLASS PILOT (admin dashboard + admin PR only).
+ *
+ * Add-on layer, never a rewrite: linked AFTER the page sheets, it only
+ * re-skins surfaces (backgrounds, borders, blur). Layout, bindings,
+ * motion and all per-page rules keep working underneath. Rollback = delete
+ * the one <link> tag on the page.
+ *
+ * Variant B (sidebar): if beige-glass is rejected, flip --glass-sidebar to
+ * rgba(255,255,255,.74) — full frosted-white, zero other changes.
+ * Dark mode later rides these same tokens via [data-theme="dark"].
+ */
+
+:root {
+    --glass-bg-hi: #f4fafd;          /* gradient zenith (near-white sky) */
+    --glass-bg-mid: #e2f1fa;        /* morph-transition + shim tone */
+    --glass-bg-lo: #d3e8f6;         /* gradient horizon */
+    --glass-panel: rgba(255, 255, 255, .68);
+    --glass-panel-strong: rgba(255, 255, 255, .84);
+    --glass-sidebar: rgba(247, 240, 232, .74);  /* beige-glass (variant A) */
+    --glass-header: rgba(170, 224, 247, .55);   /* sky tint, translucent */
+    --glass-border: rgba(255, 255, 255, .85);   /* top-light hairline */
+    --glass-edge: #cfe6f5;
+    --glass-shadow: 0 8px 24px rgba(13, 71, 161, .10);
+    --glass-blur: blur(10px) saturate(1.25);
+    --glass-nav-fill: #53c5f1;   /* table-header blue; white text rides it */
+}
+
+/* --- backdrop: soft sky gradient (static, no animation) --- */
+body {
+    background: linear-gradient(180deg, var(--glass-bg-hi) 0%, #eaf3f8 45%, var(--glass-bg-lo) 100%);
+    padding: 14px;
+    gap: 14px;
+}
+
+/* --- photo depth: blurred CPSC backdrop (ghost) + sky veil above it,
+       dashboards float in front. Both fixed, click-through. --- */
+body::before {
+    content: "";
+    position: fixed;
+    inset: -24px;
+    background: url("../cpsc_bg.jpg") center / cover no-repeat;
+    filter: blur(14px) saturate(1.15);
+    opacity: .55;
+    z-index: -2;
+    pointer-events: none;
+}
+
+body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    background: linear-gradient(180deg, rgba(244, 250, 253, .68) 0%, rgba(234, 243, 248, .74) 45%, rgba(211, 232, 246, .80) 100%);
+    z-index: -1;
+    pointer-events: none;
+}
+
+/* --- morph-transition match: no flat patch while crossing pages --- */
+::view-transition {
+    background: var(--glass-bg-mid);
+}
+
+/* --- header/shim spacing: page defaults kept (owner verdict 2026-10-17).
+       The shim keeps its exact height so rhythm never shifts — only its flat
+       color is made invisible, so no strip renders above the header. --- */
+.main-wrapper::before {
+    background: transparent;
+}
+
+/* --- sidebar: floating beige frosted panel, structure untouched --- */
+.sidebar {
+    background: var(--glass-sidebar);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    border: 1px solid var(--glass-border);
+    border-radius: 18px;
+    box-shadow: 2px 0 16px rgba(13, 71, 161, .08);
+}
+
+/* --- nav: uniform black icons + labels, left-aligned; logout stays red,
+       active sky pill untouched --- */
+.sidebar .nav-btn {
+    color: #111;
+    justify-content: flex-start;
+    text-align: left;
+    /* instant snap — the 0.2s color fade is removed on glass because
+       mid-fade frames read as lag */
+    transition: none;
+}
+
+.sidebar .nav-btn .nav-icon {
+    color: #111;
+}
+
+.sidebar .logout-btn,
+.sidebar .logout-btn .nav-icon {
+    color: #c62828;
+}
+
+/* --- nav hover + active: logout mechanics in deep sky blue (identical fill
+       for both states). White text stays readable on #0277bd. --- */
+.sidebar .nav-btn:not(.logout-btn):hover,
+.sidebar .nav-btn:not(.logout-btn).active {
+    background: var(--glass-nav-fill);
+    border-color: var(--glass-nav-fill);
+    color: #ffffff;
+    box-shadow: 0 4px 10px rgba(83, 197, 241, .35);
+}
+
+.sidebar .nav-btn:not(.logout-btn):hover .nav-icon,
+.sidebar .nav-btn:not(.logout-btn).active .nav-icon {
+    color: #ffffff;
+}
+
+/* --- header card: translucent sky --- */
+.top-header {
+    background: var(--glass-header);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-shadow);
+}
+
+/* --- KPI cards: frosted white, badges/text keep exact colors --- */
+.metric-card {
+    background: var(--glass-panel);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-shadow);
+}
+
+/* --- dashboard chart + activity cards --- */
+.chart-box {
+    background: var(--glass-panel);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-shadow);
+}
+
+/* --- toolbelt / control bar + table frames: translucent but UNBLURRED.
+       backdrop-filter over these giant repaint areas is what made hovering
+       feel laggy — translucency alone keeps the glass read without the cost.
+       Blur stays only on small chrome (sidebar, header, KPI cards). --- */
+.control-card,
+.toolbelt-container,
+.table-card,
+.chart-box {
+    background: var(--glass-panel-strong);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-shadow);
+}
+
+/* --- entrance: snappier settle on glass (stagger delays untouched —
+       they live inline from JS; only the flight itself shortens) --- */
+.cascade-unveil {
+    animation-duration: .35s !important;
+}
+
+/* --- motion + print safety: blur never animates, paper stays opaque --- */
+@media (prefers-reduced-motion: reduce) {
+    .sidebar,
+    .top-header,
+    .metric-card,
+    .chart-box,
+    .control-card,
+    .toolbelt-container,
+    .table-card {
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
+}

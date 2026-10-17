@@ -215,7 +215,7 @@
             fetch('/returns/details/'+id).then(r=>r.json()).then(data=>{
                 if(data.error){ c.innerHTML=data.error; return; }
                 document.getElementById('view-return-number').innerText=shortRetNum(data.header.return_number) + ' Details';
-                let html=`<div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; background:#f8fcff; border:1px solid #e2f0fb; border-radius:8px; padding:12px; margin-bottom:12px; font-size:12px;">`;
+                let html=`<div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; background:#f8fcff; border:1px solid #e2f0fb; border-radius:8px; padding:12px; margin-bottom:12px;">`;
                 html+=`<div><strong>Return Number:</strong> <span title="${data.header.return_number||''}">${shortRetNum(data.header.return_number)}</span></div><div><strong>Ref Withdrawal:</strong> <span title="${data.header.ris_number||''}">${shortRetNum(data.header.ris_number) || '— Direct'}</span></div>`;
                 html+=`<div><strong>Department:</strong> ${data.header.department}</div><div><strong>Returned By:</strong> ${data.header.Firstname} ${data.header.Lastname}</div>`;
                 html+=`<div><strong>Reason:</strong> ${data.header.reason}</div><div><strong>Date:</strong> ${data.header.date_returned}</div>`;

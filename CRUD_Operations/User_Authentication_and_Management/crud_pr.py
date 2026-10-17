@@ -144,12 +144,14 @@ def _resolve_product_id(cursor, item):
 
 def _normalize_pr_dup_key(item):
     """Identity key mirroring _resolve_product_id (explicit product_id wins,
-    else the 5-field composite). Lowercased: MySQL's default collation treats
-    'Bond Paper' and 'bond paper' as the same row."""
+    else the 5-field composite) PLUS per-row fund_source. Lowercased:
+    MySQL's default collation treats 'Bond Paper' and 'bond paper' as the
+    same row. Same product on different funds is allowed (distinct keys)."""
+    fund = ((item.get('fund_source') or item.get('fund') or '').strip() or '').lower()
     try:
         pid = item.get('product_id')
         if pid is not None and str(pid).strip() != '':
-            return ('id', int(pid))
+            return ('id', int(pid), fund)
     except (TypeError, ValueError):
         pass
     parts = [
@@ -158,6 +160,7 @@ def _normalize_pr_dup_key(item):
         ((item.get('unit') or '').strip() or 'pcs').lower(),
         ((item.get('size') or '').strip() or 'N/A').lower(),
         (item.get('details') or '').strip().lower(),
+        fund,
     ]
     return ('spec',) + tuple(parts)
 
@@ -176,20 +179,25 @@ def find_duplicate_pr_item(items_list):
     return None
 
 
-def create_purchase_request(user_id, items_list, fund_source="Fund 05", date_requested=None):
+def create_purchase_request(user_id, items_list, fund_source="Fund 05", date_requested=None, source="Encoded"):
     """
     Inserts a purchase_requests header and pr_items line items in a single transaction.
     `items_list` expects a list of dicts with:
     [{'product_id': 2 (optional legacy link),
-      'item_name': 'Paper', 'category': 'Supplies',
+      'item_name': 'Paper', 'fund_source': 'Fund 05' (REQUIRED per row),
+      'category': 'Supplies',
       'unit': 'ream', 'details': '', 'size': 'A4', 'price': 250.00, 'quantity': 5}, ...]
     Composite identity: lines link by exact (item_name, category, unit,
     size, details) — price ignored; any spec difference creates a NEW
-    product variant. Matched draft rows are spec-normalized (established
-    rows untouched); catalog prices change only via delivery approval
-    (weighted-average of actual invoice costs).
-    `fund_source` defaults to 'Fund 05'; `date_requested` ('YYYY-MM-DD' or
-    'YYYY-MM-DD HH:MM:SS') defaults to the DB CURRENT_TIMESTAMP when omitted.
+    product variant. Fund is NOT part of product identity (a product is a
+    product regardless of who pays) but IS part of the duplicate key, so the
+    same product may appear twice under different funds. Matched draft rows
+    are spec-normalized (established rows untouched); catalog prices change
+    only via delivery approval (weighted-average of actual invoice costs).
+    `fund_source` is the legacy header value (callers pass the distinct row
+    funds joined); per-row funds are REQUIRED — blank funds abort with zero
+    writes. `date_requested` ('YYYY-MM-DD' or 'YYYY-MM-DD HH:MM:SS')
+    defaults to the DB CURRENT_TIMESTAMP when omitted.
     NOTE: supplier_id is intentionally ignored (no supplier table; supplier captured
     later as free-text deliveries.supplier_name). Any 'supplier_id' key present for
     backwards compatibility is silently dropped.
@@ -197,6 +205,9 @@ def create_purchase_request(user_id, items_list, fund_source="Fund 05", date_req
     dup = find_duplicate_pr_item(items_list)
     if dup:
         return False, f"This product is already in the request ('{dup}'). Please adjust the quantity of the existing item instead."
+    for _idx, _it in enumerate(items_list or []):
+        if not ((_it.get('fund_source') or _it.get('fund') or '').strip()):
+            return False, f"Row {_idx + 1}: Fund Source is required. Type the fund for this item."
     conn = None
     cursor = None
     try:
@@ -205,7 +216,17 @@ def create_purchase_request(user_id, items_list, fund_source="Fund 05", date_req
 
         pr_number = generate_pr_number()
         grand_total = sum(float(item.get('price', 0)) * int(item.get('quantity', 1)) for item in items_list)
-        fund_source = (fund_source or 'Fund 05').strip() or 'Fund 05'
+        if not (fund_source or '').strip():
+            _seen = []
+            for _it in items_list or []:
+                _f = ((_it.get('fund_source') or _it.get('fund')) or '').strip()
+                if _f and _f not in _seen:
+                    _seen.append(_f)
+            fund_source = ", ".join(_seen)[:50]
+        fund_source = (fund_source or '').strip()[:50]
+        origin = (source or 'Encoded').strip() or 'Encoded'
+        if origin not in ('Encoded', 'Imported'):
+            origin = 'Encoded'
 
         # Normalize optional date_requested ('YYYY-MM-DD' -> full timestamp)
         date_val = (date_requested or '').strip() if date_requested else ''
@@ -217,16 +238,16 @@ def create_purchase_request(user_id, items_list, fund_source="Fund 05", date_req
         # global suffix; regenerate and retry instead of failing.
         if date_val:
             sql_pr = """
-            INSERT INTO purchase_requests (user_id, pr_number, fund_source, date_requested, total_price, status)
-            VALUES (%s, %s, %s, %s, %s, 'Pending');
+            INSERT INTO purchase_requests (user_id, pr_number, fund_source, date_requested, total_price, status, source)
+            VALUES (%s, %s, %s, %s, %s, 'Pending', %s);
             """
-            sql_args = lambda pn: (user_id, pn, fund_source, date_val, grand_total)
+            sql_args = lambda pn: (user_id, pn, fund_source, date_val, grand_total, origin)
         else:
             sql_pr = """
-            INSERT INTO purchase_requests (user_id, pr_number, fund_source, total_price, status)
-            VALUES (%s, %s, %s, %s, 'Pending');
+            INSERT INTO purchase_requests (user_id, pr_number, fund_source, total_price, status, source)
+            VALUES (%s, %s, %s, %s, 'Pending', %s);
             """
-            sql_args = lambda pn: (user_id, pn, fund_source, grand_total)
+            sql_args = lambda pn: (user_id, pn, fund_source, grand_total, origin)
         pr_id = None
         for _attempt in range(3):
             try:
@@ -252,14 +273,15 @@ def create_purchase_request(user_id, items_list, fund_source="Fund 05", date_req
         # B. Insert Items into pr_items (no supplier_id column in finalized schema)
         sql_item = """
         INSERT INTO pr_items
-        (pr_id, user_id, product_id, item_name, category, unit, details, size, price, quantity, total_price)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s);
+        (pr_id, user_id, product_id, item_name, fund_source, category, unit, details, size, price, quantity, total_price)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s);
         """
 
         for item in items_list:
             item_price = float(item.get('price', 0))
             item_qty = int(item.get('quantity', 1))
             item_total = item_price * item_qty
+            item_fund = (item.get('fund_source') or item.get('fund') or '').strip()
             product_id, is_new = _resolve_product_id(cursor, item)
             if not is_new:
                 # Draft-spec sync: normalize a matched draft row (established ignored).
@@ -267,7 +289,7 @@ def create_purchase_request(user_id, items_list, fund_source="Fund 05", date_req
 
             cursor.execute(sql_item, (
                 pr_id, user_id, product_id,
-                item['item_name'], item.get('category', ''), item.get('unit', 'pcs'),
+                item['item_name'], item_fund, item.get('category', ''), item.get('unit', 'pcs'),
                 item.get('details', ''), item.get('size', ''),
                 item_price, item_qty, item_total
             ))
@@ -301,6 +323,7 @@ def get_all_purchase_requests(search_query="", status_filter="All", date_filter=
 
         sql = """
         SELECT pr.pr_id, pr.pr_number, pr.date_requested, pr.status, pr.po_status, pr.total_price,
+               COALESCE(pr.source, 'Encoded') AS source,
                u.id AS user_id, u.Firstname, u.Lastname, u.username, u.Role
         FROM purchase_requests pr
         JOIN users u ON pr.user_id = u.id
@@ -313,8 +336,13 @@ def get_all_purchase_requests(search_query="", status_filter="All", date_filter=
             params.append(user_id)
 
         if status_filter != "All":
-            sql += " AND pr.status = %s"
-            params.append(status_filter)
+            if status_filter == "Rejected":
+                # Rejected-at-any-stage: director-rejected OR procurement-rejected
+                # (KPI + filter agree; approved history is never matched here).
+                sql += " AND (pr.status = 'Rejected' OR COALESCE(pr.po_status, 'Pending') = 'Rejected')"
+            else:
+                sql += " AND pr.status = %s"
+                params.append(status_filter)
 
         if po_status_filter != "All":
             sql += " AND COALESCE(pr.po_status, 'Pending') = %s"
@@ -649,7 +677,17 @@ def update_purchase_request(pr_id, fund_source="Fund 05", date_requested=None, i
         items_list = items_list or []
         if not items_list:
             return False, "A Purchase Request must keep at least one line item."
-        fund_source = (fund_source or 'Fund 05').strip() or 'Fund 05'
+        for _idx, _it in enumerate(items_list):
+            if not ((_it.get('fund_source') or _it.get('fund') or '').strip()):
+                return False, f"Row {_idx + 1}: Fund Source is required. Type the fund for this item."
+        if not (fund_source or '').strip():
+            _seen = []
+            for _it in items_list:
+                _f = ((_it.get('fund_source') or _it.get('fund')) or '').strip()
+                if _f and _f not in _seen:
+                    _seen.append(_f)
+            fund_source = ", ".join(_seen)[:50]
+        fund_source = (fund_source or '').strip()[:50]
         grand_total = sum(float(i.get('price', 0)) * int(i.get('quantity', 1))
                           for i in items_list)
         date_val = (date_requested or '').strip() if date_requested else ''
@@ -697,13 +735,14 @@ def update_purchase_request(pr_id, fund_source="Fund 05", date_requested=None, i
             # retires the abandoned draft when truly orphaned).
             pid, _ = _link_edit_item(cursor, item, unclaimed_drafts)
             new_pids.append(pid)
+            item_fund = ((item.get('fund_source') or item.get('fund')) or '').strip()
             cursor.execute(
                 """INSERT INTO pr_items
-                   (pr_id, user_id, product_id, item_name, category, unit,
+                   (pr_id, user_id, product_id, item_name, fund_source, category, unit,
                     details, size, price, quantity, total_price)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
                 (pr_id, pr['user_id'], pid,
-                 item['item_name'], item.get('category', ''),
+                 item['item_name'], item_fund, item.get('category', ''),
                  item.get('unit', 'pcs'), item.get('details', ''),
                  item.get('size', ''), price, qty, price * qty))
 
@@ -789,3 +828,94 @@ def set_po_status(pr_id, new_status):
     finally:
         if cursor: cursor.close()
         if conn: conn.close()
+
+
+# --- 8. DELETE: Remove a Pending PR (admin password gate lives in the route) ---
+def delete_purchase_request(pr_id):
+    """Deletes a Pending PR and its line items in one transaction.
+
+    Guards (no writes on abort — approved records stay immutable history):
+    1. Record must exist and still be Pending (server re-check).
+    2. No child history: no `iar`, `iar_items`, or `items` rows reference it.
+    `pr_items` rows cascade on the parent delete. Draft catalog products left
+    orphaned by the delete are garbage-collected (`_delete_orphan_draft`:
+    `is_active = 0` + zero references everywhere); established/history
+    products are never touched (catalog has its own guarded delete).
+    Returns (ok, code, info) mirroring delete_product():
+      (True,  "deleted",      success message),
+      (False, "not_pending",  denial message),
+      (False, "has_children", {"label": "PR-001", "scope": "..."}),
+      (False, "not_found",    message),
+      (False, "error",        message).
+    """
+    conn = None
+    cursor = None
+    try:
+        try:
+            pid = int(pr_id)
+        except (TypeError, ValueError):
+            return False, "error", "Invalid PR reference."
+        conn = get_db_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute("SELECT pr_number, status FROM purchase_requests WHERE pr_id = %s", (pid,))
+        row = cursor.fetchone()
+        if not row:
+            return False, "not_found", "PR not found — nothing was deleted."
+        label = str(row.get("pr_number") or ("PR-%03d" % pid))
+        if str(row.get("status") or "") != "Pending":
+            return False, "not_pending", (
+                "Action Denied: only Pending PRs can be deleted — "
+                "approved records are immutable history.")
+        child_checks = [
+            ("iar", "IAR"),
+            ("iar_items", "IAR lines"),
+            ("items", "Inventory ledger"),
+        ]
+        for table, scope in child_checks:
+            cursor.execute(f"SELECT 1 FROM {table} WHERE pr_id = %s LIMIT 1", (pid,))
+            if cursor.fetchone():
+                return False, "has_children", {"label": label, "scope": scope}
+        # Snapshot line links BEFORE the parent delete so orphaned draft
+        # catalog rows can be garbage-collected after (mirrors the edit path).
+        cursor.execute("SELECT product_id FROM pr_items WHERE pr_id = %s", (pid,))
+        orphan_pids = []
+        for _r in cursor.fetchall():
+            try:
+                orphan_pids.append(int(_r["product_id"] if isinstance(_r, dict) else _r[0]))
+            except (TypeError, ValueError):
+                continue
+        cursor.execute("DELETE FROM purchase_requests WHERE pr_id = %s", (pid,))
+        parent_gone = cursor.rowcount > 0
+        collected = 0
+        if parent_gone:
+            for _pid in set(orphan_pids):
+                try:
+                    if _delete_orphan_draft(cursor, _pid):
+                        collected += 1
+                except Exception:
+                    continue
+        conn.commit()
+        if parent_gone:
+            if collected:
+                return True, "deleted", f"PR {label} deleted permanently ({collected} unused draft item(s) cleaned)."
+            return True, "deleted", f"PR {label} deleted permanently."
+        return False, "not_found", "PR not found — nothing was deleted."
+    except Exception as err:
+        if conn:
+            try:
+                conn.rollback()
+            except:
+                pass
+        print(f"[delete_purchase_request] DB error: {err}")
+        return False, "error", str(err)
+    finally:
+        if cursor:
+            try:
+                cursor.close()
+            except:
+                pass
+        if conn:
+            try:
+                conn.close()
+            except:
+                pass

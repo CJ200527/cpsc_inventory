@@ -7,7 +7,7 @@ from db import get_db_connection
 
 
 def get_all_products_filtered(search_query="", date_filter="All", custom_date="", date_from="", date_to="",
-                              category_filter="All"):
+                              category_filter="All", stock_filter="All"):
     conn = None
     cursor = None
     try:
@@ -34,6 +34,10 @@ def get_all_products_filtered(search_query="", date_filter="All", custom_date=""
         if category_filter and category_filter != "All":
             sql += " AND p.category = %s"
             params.append(category_filter)
+        if stock_filter == "Stocked":
+            sql += " AND COALESCE(p.current_stock, p.quantity, 0) > 0"
+        elif stock_filter == "Unstocked":
+            sql += " AND COALESCE(p.current_stock, p.quantity, 0) <= 0"
         if date_filter == "Today":
             sql += " AND DATE(p.created_at) = CURDATE()"
         elif date_filter == "Last Month":
@@ -83,6 +87,130 @@ def get_distinct_units():
         if conn is not None:
             try: conn.close()
             except: pass
+
+
+def get_distinct_funds():
+    """Unique non-empty fund sources for the PR per-row fund datalist.
+
+    Reads pr_items.fund_source first, unions the legacy
+    purchase_requests.fund_source header so old values survive until the
+    header column is retired. Type-new + pick-existing.
+    """
+    conn = None
+    cursor = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        funds = set()
+        try:
+            cursor.execute("SELECT DISTINCT fund_source FROM pr_items "
+                           "WHERE fund_source IS NOT NULL AND fund_source != ''")
+            for row in cursor.fetchall():
+                funds.add(row[0])
+        except Exception:
+            pass
+        try:
+            cursor.execute("SELECT DISTINCT fund_source FROM purchase_requests "
+                           "WHERE fund_source IS NOT NULL AND fund_source != ''")
+            for row in cursor.fetchall():
+                funds.add(row[0])
+        except Exception:
+            pass
+        return sorted(funds)
+    except Exception as err:
+        print(f"[get_distinct_funds] DB error: {err}")
+        return []
+    finally:
+        if cursor is not None:
+            try: cursor.close()
+            except: pass
+        if conn is not None:
+            try: conn.close()
+            except: pass
+
+
+def get_distinct_values(table, column, limit=100):
+    """Generic suggestion feed: unique non-empty values of one column.
+
+    Suggestion-only memory for free-typed header boxes (never auto-fill,
+    never validation). table/column must be in the allowlist below, so
+    callers can never inject SQL. Returns an alpha-sorted list (cap 100).
+    """
+    allow = {
+        "iar": ("supplier_name", "inspected_by", "supply_officer",
+                "po_reference_number"),
+        "withdraw": ("department", "purpose", "received_by"),
+        "return": ("department", "reason"),
+    }
+    cols = allow.get(table)
+    if not cols or column not in cols:
+        return []
+    try:
+        limit = max(1, min(int(limit), 500))
+    except (TypeError, ValueError):
+        limit = 100
+    conn = None
+    cursor = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            f"SELECT DISTINCT `{column}` FROM `{table}` "
+            f"WHERE `{column}` IS NOT NULL AND `{column}` != '' "
+            f"ORDER BY `{column}` ASC LIMIT {limit}")
+        return [row[0] for row in cursor.fetchall()]
+    except Exception as err:
+        print(f"[get_distinct_values:{table}.{column}] DB error: {err}")
+        return []
+    finally:
+        if cursor is not None:
+            try: cursor.close()
+            except: pass
+        if conn is not None:
+            try: conn.close()
+            except: pass
+
+
+def get_distinct_suppliers():
+    """Previously typed IAR supplier names (suggestion feed)."""
+    return get_distinct_values("iar", "supplier_name")
+
+
+def get_distinct_inspected_by():
+    """Previously typed inspector names (suggestion feed)."""
+    return get_distinct_values("iar", "inspected_by")
+
+
+def get_distinct_supply_officers():
+    """Previously typed supply-officer names (suggestion feed)."""
+    return get_distinct_values("iar", "supply_officer")
+
+
+def get_distinct_po_refs():
+    """Previously typed P.O. reference numbers (suggestion feed)."""
+    return get_distinct_values("iar", "po_reference_number")
+
+
+def get_distinct_departments():
+    """Previously typed departments across Withdraw + Return (one vocabulary)."""
+    seen = set(get_distinct_values("withdraw", "department"))
+    seen.update(get_distinct_values("return", "department"))
+    return sorted(seen)
+
+
+def get_distinct_purposes():
+    """Previously typed withdrawal purposes (suggestion feed)."""
+    return get_distinct_values("withdraw", "purpose")
+
+
+def get_distinct_received_by():
+    """Previously typed received-by names (suggestion feed)."""
+    return get_distinct_values("withdraw", "received_by")
+
+
+def get_distinct_reasons():
+    """Previously typed return reasons (suggestion feed)."""
+    return get_distinct_values("return", "reason")
 
 
 def get_distinct_categories():

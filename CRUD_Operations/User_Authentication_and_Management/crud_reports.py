@@ -97,6 +97,106 @@ def get_comparative_rows(search_query="", date_from="", date_to=""):
                 pass
 
 
+def get_pr_fulfillment(pr_id):
+    """Per-line fulfillment for ONE PR: requested vs delivered vs remaining.
+
+    One row per pr_items line (same product on different funds stays on
+    separate lines — fund joins the match key, never product identity).
+    Delivered = SUM(iar_items.received_quantity) for this PR grouped by
+    (product_id, fund_source), all IARs, any status. No status gate: PRs
+    with no deliveries yet simply report delivered 0 (callers show their
+    "No deliveries yet" note). Read-only, no DDL. Returns
+    {"lines": [...], "totals": {...}} (empty lines + zero totals on miss).
+    """
+    empty_totals = {"requested_qty": 0, "delivered_qty": 0,
+                    "outstanding_qty": 0, "fulfillment_pct": 0.0}
+    try:
+        pid = int(pr_id)
+    except (TypeError, ValueError):
+        return {"lines": [], "totals": dict(empty_totals)}
+    conn = None
+    cursor = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """SELECT pr_item_id, product_id, item_name, unit,
+                      COALESCE(fund_source, '') AS fund_source,
+                      COALESCE(quantity, 0) AS requested_qty
+               FROM pr_items
+               WHERE pr_id = %s
+               ORDER BY pr_item_id ASC""",
+            (pid,),
+        )
+        requested_rows = cursor.fetchall() or []
+        cursor.execute(
+            """SELECT product_id,
+                      COALESCE(fund_source, '') AS fund_source,
+                      COALESCE(SUM(received_quantity), 0) AS delivered_qty
+               FROM iar_items
+               WHERE pr_id = %s
+               GROUP BY product_id, fund_source""",
+            (pid,),
+        )
+        delivered = {}
+        for r in cursor.fetchall() or []:
+            try:
+                key = (int(r["product_id"]),
+                       (r.get("fund_source") or "").strip().lower())
+                delivered[key] = int(r["delivered_qty"] or 0)
+            except (TypeError, ValueError):
+                continue
+        lines = []
+        total_req = total_del = 0
+        for r in requested_rows:
+            try:
+                requested = int(r.get("requested_qty") or 0)
+            except (TypeError, ValueError):
+                requested = 0
+            try:
+                key = (int(r["product_id"]),
+                       (r.get("fund_source") or "").strip().lower())
+            except (TypeError, ValueError):
+                key = (0, (r.get("fund_source") or "").strip().lower())
+            del_qty = delivered.get(key, 0)
+            out = max(0, requested - del_qty)
+            pct = round((del_qty / requested) * 100, 1) if requested > 0 else 0.0
+            lines.append({
+                "pr_item_id": r.get("pr_item_id"),
+                "product_id": r.get("product_id"),
+                "item_name": r.get("item_name") or "—",
+                "unit": r.get("unit") or "",
+                "fund_source": (r.get("fund_source") or "").strip() or "—",
+                "requested_qty": requested,
+                "delivered_qty": del_qty,
+                "outstanding_qty": out,
+                "fulfillment_pct": pct,
+            })
+            total_req += requested
+            total_del += del_qty
+        totals = {
+            "requested_qty": total_req,
+            "delivered_qty": total_del,
+            "outstanding_qty": max(0, total_req - total_del),
+            "fulfillment_pct": round((total_del / total_req) * 100, 1) if total_req > 0 else 0.0,
+        }
+        return {"lines": lines, "totals": totals}
+    except Exception as err:
+        print(f"[get_pr_fulfillment] DB error: {err}")
+        return {"lines": [], "totals": dict(empty_totals)}
+    finally:
+        if cursor:
+            try:
+                cursor.close()
+            except Exception:
+                pass
+        if conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
 def get_merged_comparison(pr_ids):
     """Virtual merged PR-vs-IAR compare (presentation only, no DDL).
 
@@ -150,16 +250,16 @@ def get_merged_comparison(pr_ids):
             return [], {}, numbers, skipped
         vfmt = ",".join(["%s"] * len(valid))
 
-        # Requested per product per fund (fund lives on the PR header).
+        # Requested per product per fund (fund lives on the pr_items line).
         cursor.execute(
             f"""SELECT pi.product_id, pi.item_name, pi.unit, pi.details, pi.size,
-                       pr.fund_source AS fund,
+                       pi.fund_source AS fund,
                        COALESCE(SUM(pi.quantity), 0) AS requested_qty
                 FROM pr_items pi
                 JOIN purchase_requests pr ON pr.pr_id = pi.pr_id
                 WHERE pi.pr_id IN ({vfmt})
                 GROUP BY pi.product_id, pi.item_name, pi.unit, pi.details,
-                         pi.size, pr.fund_source
+                         pi.size, pi.fund_source
                 ORDER BY pi.item_name ASC""",
             tuple(valid),
         )

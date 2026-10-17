@@ -77,6 +77,25 @@
         .user-profile-box .user-name{font-size:14px;font-weight:700;color:#0d233a;}
         .user-profile-box .user-role{font-size:11px;color:#0277bd;font-weight:600;}
         .dashboard-container{padding:22px 28px;overflow:visible;flex:1;display:flex;flex-direction:column;gap:18px;}
+        /* ROW 0: Return KPI Cards (4-column grid, icon-left layout — ported verbatim from admin_dashboard.css; badge-green added) */
+        .dashboard-card-container.transparent-section{background:transparent;border:none;box-shadow:none;padding:0;}
+        .cards-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;}
+        .metric-card{background-color:#ffffff;border-radius:12px;padding:20px 18px;box-shadow:0 4px 15px rgba(0,0,0,0.04);border:1px solid #e0e0e0;display:flex;flex-direction:column;justify-content:space-between;gap:8px;min-height:140px;transition:transform 0.2s ease,box-shadow 0.2s ease;}
+        .metric-card:hover{transform:translateY(-3px);box-shadow:0 8px 22px rgba(0,0,0,0.08);}
+        .metric-main{display:flex;align-items:center;justify-content:center;gap:16px;margin-top:6px;text-align:center;}
+        .metric-text{display:flex;flex-direction:column;gap:6px;min-width:0;align-items:center;}
+        .metric-title{font-size:11.5px;font-weight:700;text-transform:uppercase;text-align:center;color:#333333;letter-spacing:0.5px;}
+        .metric-icon-box{display:flex;align-items:center;justify-content:center;flex-shrink:0;}
+        .metric-badge{width:44px;height:44px;border-radius:8px;border:1px solid #d0dbe5;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;}
+        .metric-badge .kpi-icon{width:24px;height:24px;}
+        .metric-badge.badge-red{background:#fdecea;border-color:#f5c6cb;color:#c62828;}
+        .metric-badge.badge-blue{background:#e1f3fe;border-color:#b6dcf5;color:#0277bd;}
+        .metric-badge.badge-amber{background:#fef6e0;border-color:#ffe082;color:#b26a00;}
+        .metric-badge.badge-green{background:#e8f5e9;border-color:#c8e6c9;color:#2e7d32;}
+        .metric-value{font-size:28px;font-style:italic;font-weight:700;color:#2c3e50;}
+        .metric-sub{font-size:11.5px;color:#888888;text-align:center;margin-top:10px;}
+        @media (max-width:1100px){.cards-grid{grid-template-columns:repeat(2,1fr);}}
+        @media (max-width:640px){.cards-grid{grid-template-columns:1fr;}.metric-main{gap:10px;}}
         .control-card{background:#fff;border-radius:12px;padding:16px 22px;box-shadow:0 4px 15px rgba(0,0,0,0.04);border:1px solid #eef2f5;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;}
         .search-form{display:flex;align-items:center;gap:10px;flex:1;max-width:480px;}
         .search-input-box{display:flex;align-items:center;background:#f0f4f8;border:1.5px solid #d0dbe5;border-radius:8px;padding:6px 12px;width:100%;}

@@ -541,3 +541,55 @@ def update_return(return_id, department, reason, date_returned, items_list, user
         if conn:
             try: conn.close()
             except: pass
+
+
+def delete_return(return_id):
+    """Deletes a Pending return slip and its lines in one transaction.
+
+    Guards (no writes on abort — restocked/approved history stays immutable):
+    1. Record must exist and still be Pending (no restock happened yet).
+    Return slips have no child tables; `return_items` cascade on the parent.
+    Returns (ok, code, info) mirroring delete_purchase_request().
+    """
+    conn = None
+    cur = None
+    try:
+        try:
+            rid = int(return_id)
+        except (TypeError, ValueError):
+            return False, "error", "Invalid return reference."
+        conn = get_db_connection()
+        cur = conn.cursor(dictionary=True)
+        cur.execute("SELECT return_number, status FROM `return` WHERE return_id = %s", (rid,))
+        row = cur.fetchone()
+        if not row:
+            return False, "not_found", "Return slip not found — nothing was deleted."
+        label = str(row.get("return_number") or ("RET-%03d" % rid))
+        if str(row.get("status") or "") != "Pending":
+            return False, "not_pending", (
+                "Action Denied: only Pending returns can be deleted — "
+                "processed returns are immutable history.")
+        cur.execute("DELETE FROM `return` WHERE return_id = %s", (rid,))
+        conn.commit()
+        if cur.rowcount > 0:
+            return True, "deleted", f"Return {label} deleted permanently."
+        return False, "not_found", "Return slip not found — nothing was deleted."
+    except Exception as e:
+        if conn:
+            try:
+                conn.rollback()
+            except:
+                pass
+        print(f"[delete_return] {e}")
+        return False, "error", str(e)
+    finally:
+        if cur:
+            try:
+                cur.close()
+            except:
+                pass
+        if conn:
+            try:
+                conn.close()
+            except:
+                pass

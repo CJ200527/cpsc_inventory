@@ -7,6 +7,8 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/input_box_enlargement.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/modals.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_withdraw.css') }}">
+    <!-- GLASS THEME (remove this line to revert to the flat theme) -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/glass-theme.css') }}?v=3">
 </head>
 <body>
     <div id="toast-container" class="toast-container">
@@ -32,15 +34,13 @@
                 <div><div class="school-title">Camiguin Polytechnic State College</div><div class="school-subtitle">Balbagon, Mambajao, Camiguin</div></div>
             </div>
                         <div class="nav-menu">
-                <div class="nav-group-label">Dashboard</div>
                 <a href="{{ url_for('admin_dashboard') }}" class="nav-btn nav-sec-admin"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-dashboard"/></svg></span><span>Dashboard</span></a>
-                <div class="nav-group-label">Procurement</div>
+                <div class="nav-group-label">Operations</div>
                 <a href="{{ url_for('pr_management') }}" class="nav-btn nav-sec-procurement"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-pr"/></svg></span><span>Submit PR</span></a>
                 <a href="{{ url_for('delivery_dashboard') }}" class="nav-btn nav-sec-procurement"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-iar"/></svg></span><span>Receive IAR</span></a>
-                <div class="nav-group-label">Operations</div>
                 <a href="{{ url_for('admin_withdraw_dashboard') }}" class="nav-btn nav-sec-operations active"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-withdraw"/></svg></span><span>Withdraw</span></a>
                 <a href="{{ url_for('admin_return_dashboard') }}" class="nav-btn nav-sec-operations"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-return"/></svg></span><span>Return</span></a>
-                <div class="nav-group-label">Stocks</div>
+                <div class="nav-group-label">Inventory</div>
                 <a href="{{ url_for('admin_inventory_dashboard') }}" class="nav-btn nav-sec-stocks"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-inventory"/></svg></span><span>Stock Inventory</span></a>
                 <a href="{{ url_for('admin_products') }}" class="nav-btn nav-sec-stocks"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-product"/></svg></span><span>Product</span></a>
                 <div class="nav-group-label">Others</div>
@@ -83,6 +83,55 @@
         </div>
 
         <div class="dashboard-container">
+
+            <!-- ROW 0: Withdraw KPI Cards (4-in-line, click filters the ledger) -->
+            <section class="dashboard-card-container transparent-section">
+                <div class="cards-grid">
+                    <a href="{{ url_for('admin_withdraw_dashboard') }}" class="metric-card" style="text-decoration:none;color:inherit;cursor:pointer;" title="View all withdrawals">
+                        <div class="metric-main">
+                            <div class="metric-icon-box"><span class="metric-badge badge-blue"><svg class="kpi-icon" aria-hidden="true"><use href="#k-withdraw"/></svg></span></div>
+                            <div class="metric-text">
+                                <div class="metric-title">Total Withdrawn</div>
+                                <div class="metric-value">{{ wd_kpi.total | default(0) }}</div>
+                            </div>
+                        </div>
+                        <div class="metric-sub">Count of all withdrawal records</div>
+                    </a>
+
+                    <a href="{{ url_for('admin_withdraw_dashboard', status_filter='Pending') }}" class="metric-card" style="text-decoration:none;color:inherit;cursor:pointer;" title="View pending withdrawals">
+                        <div class="metric-main">
+                            <div class="metric-icon-box"><span class="metric-badge badge-amber"><svg class="kpi-icon" aria-hidden="true"><use href="#k-pending"/></svg></span></div>
+                            <div class="metric-text">
+                                <div class="metric-title">Pending Withdrawal</div>
+                                <div class="metric-value">{{ wd_kpi.pending | default(0) }}</div>
+                            </div>
+                        </div>
+                        <div class="metric-sub">Awaiting issuance decision</div>
+                    </a>
+
+                    <a href="{{ url_for('admin_withdraw_dashboard', status_filter='Approved') }}" class="metric-card" style="text-decoration:none;color:inherit;cursor:pointer;" title="View approved withdrawals">
+                        <div class="metric-main">
+                            <div class="metric-icon-box"><span class="metric-badge badge-green"><svg class="kpi-icon" aria-hidden="true"><use href="#k-checks"/></svg></span></div>
+                            <div class="metric-text">
+                                <div class="metric-title">Approved Withdrawal</div>
+                                <div class="metric-value">{{ wd_kpi.approved | default(0) }}</div>
+                            </div>
+                        </div>
+                        <div class="metric-sub">Issued — stock deducted</div>
+                    </a>
+
+                    <a href="{{ url_for('admin_withdraw_dashboard', status_filter='Rejected') }}" class="metric-card" style="text-decoration:none;color:inherit;cursor:pointer;" title="View rejected withdrawals">
+                        <div class="metric-main">
+                            <div class="metric-icon-box"><span class="metric-badge badge-red"><svg class="kpi-icon" aria-hidden="true"><use href="#k-reject"/></svg></span></div>
+                            <div class="metric-text">
+                                <div class="metric-title">Rejected Withdrawal</div>
+                                <div class="metric-value">{{ wd_kpi.rejected | default(0) }}</div>
+                            </div>
+                        </div>
+                        <div class="metric-sub">Disapproved requests</div>
+                    </a>
+                </div>
+            </section>
 
             <!-- ===== CONTROL BAR (Search + Date Filter + Refresh + Add) ===== -->
             <div class="control-card">
@@ -156,6 +205,7 @@
                                         <button type="button" class="btn-action btn-edit" title="Edit Withdrawal (Pending only)" onclick="openEditWithdrawModal({{ w.withdraw_id }})"><svg class="act-icon" aria-hidden="true"><use href="#i-edit"/></svg></button>
                                         <button type="button" class="btn-action btn-approve" title="Approve & Issue Stock" onclick="openApproveModal({{ w.withdraw_id }}, '{{ w.ris_number }}')"><svg class="act-icon" aria-hidden="true"><use href="#i-check"/></svg></button>
                                         <button type="button" class="btn-action btn-reject" title="Disapprove" onclick="openRejectModal({{ w.withdraw_id }}, '{{ w.ris_number }}')"><svg class="act-icon" aria-hidden="true"><use href="#i-disapprove"/></svg></button>
+                                        <button type="button" class="btn-action btn-delete" title="Delete Withdrawal (Pending only)" onclick="openDeleteWithdrawModal({{ w.withdraw_id }}, '{{ w.ris_number }}')"><svg class="act-icon" aria-hidden="true"><use href="#i-trash"/></svg></button>
                                         {% else %}
                                             <small style="color:#888;">{% if w.issuer_first %}by {{ w.issuer_first }} {{ w.issuer_last }}{% endif %}</small>
                                         {% endif %}
@@ -198,7 +248,7 @@
                             <div class="fx21-field fx21-inline">
                                 <label for="withdraw-department">Department / Office:</label>
                                 <div class="fx21-box">
-                                <input type="text" name="department" id="withdraw-department" class="effect-21" placeholder="e.g. Production Office" required autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
+                                <input type="text" name="department" id="withdraw-department" list="dept-options" data-remember="dept-options" class="effect-21" placeholder="e.g. Production Office" required autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
                                 <span class="focus-border"><i></i></span>
                                 </div>
                             </div>
@@ -208,14 +258,14 @@
                             <div class="fx21-field fx21-inline">
                                 <label for="withdraw-received-by">Received By:</label>
                                 <div class="fx21-box">
-                                <input type="text" name="received_by" id="withdraw-received-by" class="effect-21" placeholder="Receiver name" required autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
+                                <input type="text" name="received_by" id="withdraw-received-by" list="receivedby-options" data-remember="receivedby-options" class="effect-21" placeholder="Receiver name" required autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
                                 <span class="focus-border"><i></i></span>
                                 </div>
                             </div>
                             <div class="fx21-field fx21-inline">
                                 <label for="withdraw-purpose">Purpose of Request:</label>
                                 <div class="fx21-box">
-                                <input type="text" name="purpose" id="withdraw-purpose" class="effect-21" placeholder="e.g. Office Use" required autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
+                                <input type="text" name="purpose" id="withdraw-purpose" list="purpose-options" data-remember="purpose-options" class="effect-21" placeholder="e.g. Office Use" required autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
                                 <span class="focus-border"><i></i></span>
                                 </div>
                             </div>
@@ -279,7 +329,7 @@
                             <div class="fx21-field fx21-inline">
                                 <label for="edit-withdraw-department">Department / Office:</label>
                                 <div class="fx21-box">
-                                <input type="text" name="department" id="edit-withdraw-department" class="effect-21" required autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
+                                <input type="text" name="department" id="edit-withdraw-department" list="dept-options" data-remember="dept-options" class="effect-21" required autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
                                 <span class="focus-border"><i></i></span>
                                 </div>
                             </div>
@@ -288,14 +338,14 @@
                             <div class="fx21-field fx21-inline">
                                 <label for="edit-withdraw-received-by">Received By:</label>
                                 <div class="fx21-box">
-                                <input type="text" name="received_by" id="edit-withdraw-received-by" class="effect-21" required autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
+                                <input type="text" name="received_by" id="edit-withdraw-received-by" list="receivedby-options" data-remember="receivedby-options" class="effect-21" required autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
                                 <span class="focus-border"><i></i></span>
                                 </div>
                             </div>
                             <div class="fx21-field fx21-inline">
                                 <label for="edit-withdraw-purpose">Purpose of Request:</label>
                                 <div class="fx21-box">
-                                <input type="text" name="purpose" id="edit-withdraw-purpose" class="effect-21" required autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
+                                <input type="text" name="purpose" id="edit-withdraw-purpose" list="purpose-options" data-remember="purpose-options" class="effect-21" required autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
                                 <span class="focus-border"><i></i></span>
                                 </div>
                             </div>
@@ -331,17 +381,15 @@
 
     <!-- VIEW MODAL -->
     <div id="view-modal" class="modal-overlay hidden">
-        <div class="modal-box">
+        <div class="modal-box" style="width:1320px;max-width:94vw;">
             <div class="modal-header">
                 <h3 id="view-ris-number">RIS Details</h3>
             </div>
-            <div id="view-modal-content" style="font-size:12px;">Loading...</div>
-            <div class="modal-buttons">
-                <div style="display:flex;flex-direction:column;gap:8px;align-items:stretch;">
-                    <div id="view-approve-area" class="hidden" style="display:flex;gap:8px;"></div>
-                    <a id="view-print-btn" href="#" class="btn-modal-save" style="text-decoration:none;">🖨 Print</a>
-                    <button type="button" class="btn-modal-cancel" onclick="closeViewModal()">Close</button>
-                </div>
+            <div id="view-modal-content" style="">Loading...</div>
+            <div class="modal-buttons" style="display:flex;justify-content:flex-end;gap:8px;align-items:center;">
+                <div id="view-approve-area" class="hidden" style="display:flex;gap:8px;"></div>
+                <a id="view-print-btn" href="#" class="btn-modal-save" style="text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;">🖨 Print</a>
+                <button type="button" class="btn-modal-cancel" onclick="closeViewModal()">Close</button>
             </div>
         </div>
     </div>
@@ -365,6 +413,22 @@
             </div>
         </div>
     </div>
+    <!-- Header suggestion memory: previously typed values, still typable for new values -->
+    <datalist id="dept-options">
+        {% for d in existing_departments %}
+        <option value="{{ d }}"></option>
+        {% endfor %}
+    </datalist>
+    <datalist id="purpose-options">
+        {% for p in existing_purposes %}
+        <option value="{{ p }}"></option>
+        {% endfor %}
+    </datalist>
+    <datalist id="receivedby-options">
+        {% for r in existing_receivedby %}
+        <option value="{{ r }}"></option>
+        {% endfor %}
+    </datalist>
     <form id="approve-hidden-form" method="POST" style="display:none;"></form>
 
     <!-- REJECT CONFIRM MODAL -->
@@ -388,10 +452,53 @@
     </div>
     <form id="reject-hidden-form" method="POST" style="display:none;"></form>
 
+    <!-- WITHDRAW DELETE CONFIRM MODAL (step 1: explicit yes, 520px decision shell) -->
+    <div id="delete-withdraw-modal" class="modal-overlay hidden" data-bs-backdrop="static" data-bs-keyboard="false">
+        <div class="modal-box" style="width:520px; max-width:95%;">
+            <div class="modal-header">
+                <div style="display:flex; align-items:center; gap:10px;">
+                    <div style="width:38px; height:38px; background:#fdecea; border:1px solid #f5c6cb; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:18px; color:#c62828;"><svg class="act-icon" aria-hidden="true"><use href="#i-trash"/></svg></div>
+                    <div>
+                        <h3 style="font-size:17px; margin:0;">Delete Withdrawal</h3>
+                        <p style="font-size:11px; color:#666; margin:0;">Pending records only — this is permanent</p>
+                    </div>
+                </div>
+            </div>
+            <div style="font-size:12.5px;color:#333;background:#fff8e1;border:1px solid #ffe082;border-radius:8px;padding:14px;margin-bottom:6px;">
+                <p style="margin:0;">Are you sure you want to delete <strong id="delete-withdraw-number-text">WD-000</strong>? Its request lines go with it. This cannot be undone.</p>
+            </div>
+            <div class="modal-buttons" style="justify-content:flex-end;">
+                <button type="button" class="btn-modal-cancel" onclick="closeDeleteWithdrawModal()">Cancel</button>
+                <button type="button" class="btn-modal-save btn-confirm-go" onclick="confirmDeleteWithdraw()">Yes, Delete</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- WITHDRAW DELETE PASSWORD MODAL (step 2: admin password gate) -->
+    <div id="delete-withdraw-password-modal" class="modal-overlay hidden" data-bs-backdrop="static" data-bs-keyboard="false">
+        <div class="modal-box" style="width:520px; max-width:95%;">
+            <div class="modal-header">
+                <h3>Admin Password Required</h3>
+            </div>
+            <form method="POST" action="" id="delete-withdraw-form">
+                <div style="font-size:12.5px;color:#333;background:#f8fcff;border:1px solid #e2f0fb;border-radius:8px;padding:14px;margin-bottom:14px;">
+                    <p style="margin:0;">Enter an admin password to delete <strong id="delete-withdraw-password-number-text">WD-000</strong>.</p>
+                </div>
+                <label for="delete-withdraw-password" style="display:block;font-size:12px;font-weight:600;color:#333;margin-bottom:6px;">Admin password</label>
+                <div class="auth-box fx21-field" style="margin-bottom:6px;"><input type="password" id="delete-withdraw-password" name="admin_password" class="effect-21" required autocomplete="new-password"><span class="focus-border"><i></i></span><button type="button" class="pw-toggle" title="Show password" aria-label="Show password" onmousedown="event.preventDefault()" onclick="togglePwVisibility(this)"><svg class="act-icon" aria-hidden="true"><use href="#i-eye"/></svg></button></div>
+                <div class="modal-buttons" style="justify-content:flex-end;">
+                    <button type="button" class="btn-modal-cancel" onclick="backToDeleteWithdrawModal()">Cancel</button>
+                    <button type="submit" class="btn-modal-save btn-confirm-go">Confirm</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     
     <script src="{{ url_for('static', filename='js/ui_helpers.js') }}"></script>
     <script src="{{ url_for('static', filename='js/action-icons.js') }}"></script>
     <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/kpi-icons.js') }}"></script>
     <script src="{{ url_for('static', filename='js/filter-panel.js') }}"></script>
     <script src="{{ url_for('static', filename='js/admin_withdraw_logic.js') }}"></script>
 

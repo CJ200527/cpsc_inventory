@@ -28,6 +28,89 @@
         }
         function closeAddModal() { document.getElementById('add-modal').classList.add('hidden'); }
 
+        /* ===== EXCEL IMPORT — paper-mirror .xlsx upload (validate-first, split by Source) ===== */
+        function openImportModal() {
+            var dateEl = document.getElementById('import-date');
+            if (dateEl) {
+                const n = new Date();
+                const p = x => String(x).padStart(2, '0');
+                const today = `${n.getFullYear()}-${p(n.getMonth() + 1)}-${p(n.getDate())}`;
+                dateEl.max = today;
+                if (!dateEl.value) dateEl.value = today;
+            }
+            document.getElementById('import-modal').classList.remove('hidden');
+        }
+        function closeImportModal() { document.getElementById('import-modal').classList.add('hidden'); }
+
+        /* ===== EXCEL IMPORT PREVIEW — fetch upload (JSON, no redirect), native confirm =====
+           Fetch here never touches flashes: the server answers JSON either way,
+           and the state-changing Confirm stays a native POST (flash-safe). */
+        function fmtPeso(n) {
+            const v = Number(n || 0);
+            return '\u20B1 ' + v.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        }
+        function showImportErrors(errors) {
+            const box = document.getElementById('import-errors');
+            box.innerHTML = '<strong>Import blocked — fix and re-upload:</strong><br>' +
+                errors.map(e => '\u2022 ' + escHtml(e)).join('<br>');
+            box.classList.remove('hidden');
+        }
+        function backToImportModal() {
+            document.getElementById('import-preview-modal').classList.add('hidden');
+            document.getElementById('import-modal').classList.remove('hidden');
+        }
+        async function submitImportForm(ev) {
+            ev.preventDefault();
+            const form = document.getElementById('import-form');
+            const btn = form.querySelector('button[type="submit"]');
+            const fileEl = document.getElementById('import-file');
+            document.getElementById('import-errors').classList.add('hidden');
+            if (!fileEl.files.length) { showImportErrors(['Choose an .xlsx file first.']); return false; }
+            btn.disabled = true;
+            const oldLabel = btn.innerHTML;
+            btn.innerHTML = '\u23F3 Uploading...';
+            try {
+                const res = await fetch(form.action, { method: 'POST', body: new FormData(form) });
+                const data = await res.json();
+                if (!data.ok) { showImportErrors(data.errors || ['Import failed.']); return false; }
+                const groups = data.groups || [];
+                document.getElementById('import-preview-sub').textContent =
+                    `${groups.length} PR${groups.length !== 1 ? 's' : ''} will be created \u00B7 Date: ${data.date_requested || 'today'} \u00B7 Status: Pending / Pending \u00B7 Origin: Imported`;
+                document.getElementById('import-preview-body').innerHTML = groups.map(g => `
+                    <div style="margin-bottom:18px;">
+                        <div style="font-size:14px;font-weight:700;color:#0d47a1;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid #e3f2fd;">${escHtml(g.fund)} \u2014 ${g.items.length} item${g.items.length !== 1 ? 's' : ''}</div>
+                        <div style="overflow-x:auto;"><table style="min-width:720px;">
+                            <thead><tr><th>#</th><th>Item</th><th>Category</th><th>Unit</th><th>Size</th><th>Specification</th><th style="text-align:right;">Price</th><th style="text-align:right;">Qty</th><th style="text-align:right;">Total</th></tr></thead>
+                            <tbody>
+                                ${g.items.map((it, i) => `
+                                <tr>
+                                    <td>${i + 1}</td>
+                                    <td>${escHtml(it.item_name)}</td>
+                                    <td>${escHtml(it.category)}</td>
+                                    <td>${escHtml(it.unit)}</td>
+                                    <td>${escHtml(it.size)}</td>
+                                    <td>${escHtml(it.details || '\u2014')}</td>
+                                    <td style="text-align:right;">${fmtPeso(it.price)}</td>
+                                    <td style="text-align:right;">${it.quantity}</td>
+                                    <td style="text-align:right;">${fmtPeso(it.price * it.quantity)}</td>
+                                </tr>`).join('')}
+                                <tr><td colspan="8" style="font-weight:700;">Group total</td><td style="text-align:right;font-weight:700;">${fmtPeso(g.total)}</td></tr>
+                            </tbody>
+                        </table></div>
+                    </div>`).join('') +
+                    `<div style="text-align:right;font-size:14px;font-weight:700;color:#2e7d32;">Grand total: ${fmtPeso(data.grand_total)}</div>`;
+                document.getElementById('import-preview-token').value = data.token;
+                document.getElementById('import-modal').classList.add('hidden');
+                document.getElementById('import-preview-modal').classList.remove('hidden');
+            } catch (e) {
+                showImportErrors(['Upload failed (network). Try again.']);
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = oldLabel;
+            }
+            return false;
+        }
+
         /* Rich catalog store (replaces the native datalist). */
         let catalogProducts = [];
 
@@ -73,7 +156,8 @@
             if(list) setTimeout(() => list.classList.add('hidden'), 150);
         }
         /* Duplicate guard: normalized composite key mirrors the backend
-           _resolve_product_id identity (name+category+unit+size+details).
+           _resolve_product_id identity (name+category+unit+size+details)
+           PLUS per-row fund_source (same item on different funds is allowed).
            Blank names return null (required-field validation owns them). */
         function prRowKey(tr){
             const pick = sel => { const el = tr.querySelector(sel); return el ? (el.value || '').trim() : ''; };
@@ -83,7 +167,8 @@
             const unit = (pick('input[name="unit[]"]') || 'pcs').toLowerCase();
             const size = (pick('input[name="size[]"]') || 'N/A').toLowerCase();
             const det = pick('input[name="details[]"]').toLowerCase();
-            return [name, cat, unit, size, det].join('‖');
+            const fund = pick('input[name="fund_source[]"]').toLowerCase();
+            return [name, cat, unit, size, det, fund].join('‖');
         }
         function findDuplicatePrRow(tbodyId, selfTr){
             const key = prRowKey(selfTr);
@@ -120,8 +205,9 @@
             const list = tr.querySelector('.custom-dropdown-list');
             if(list) list.classList.add('hidden');
             if(!p) return;
-            // Abort before mutating: the picked product is already listed.
-            const pickedKey = [p.product_name || '', p.category || 'General', p.unit || 'pcs', p.size || 'N/A', p.details || '']
+            // Abort before mutating: the picked product is already listed (same fund).
+            const rowFund = (tr.querySelector('input[name="fund_source[]"]') || {}).value || '';
+            const pickedKey = [p.product_name || '', p.category || 'General', p.unit || 'pcs', p.size || 'N/A', p.details || '', rowFund]
                 .map(s => String(s).trim().toLowerCase()).join('‖');
             const tb = tr.closest('tbody');
             if(tb){
@@ -247,6 +333,7 @@
             const priceVal = (priceNum === null || isNaN(priceNum)) ? '' : priceNum.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
             tr.innerHTML = `
                 <td><div class="custom-dropdown-wrap fx21-field"><input type="text" name="item_name[]" class="effect-21" placeholder="Select or type new item" required autocomplete="off" value="${escAttr(it.name || '')}" oninput="onPrItemNameInput(this)" onfocus="showCatalogDropdown(this)" onblur="hideCatalogDropdown(this)"><span class="focus-border"><i></i></span><div class="custom-dropdown-list hidden"></div></div></td>
+                <td><div class="fx21-field"><input type="text" name="fund_source[]" class="effect-21" placeholder="e.g. Fund 05" required autocomplete="off" list="fund-source-options" value="${escAttr(it.fund_source || it.fund || '')}" oninput="this.classList.toggle('has-content',this.value.trim()!=='')"><span class="focus-border"><i></i></span></div></td>
                 <td><div class="fx21-field"><select name="category[]" class="effect-21" required>${catOpts}</select><span class="focus-border"><i></i></span></div></td>
                 <td><div class="fx21-field"><input type="text" name="unit[]" class="effect-21" placeholder="pcs" autocomplete="off" list="unit-options" value="${escAttr(it.unit || '')}"><span class="focus-border"><i></i></span></div></td>
                 <td><div class="fx21-field"><input type="text" name="size[]" class="effect-21" placeholder="Size" autocomplete="off" value="${escAttr(it.size || '')}"><span class="focus-border"><i></i></span></div></td>
@@ -329,19 +416,41 @@
             const seen = {};
             for (const [idx, tr] of [...rows].entries()) {
                 const name = tr.querySelector('input[name="item_name[]"]').value.trim();
+                const fundEl = tr.querySelector('input[name="fund_source[]"]');
+                const fund = fundEl ? fundEl.value.trim() : '';
                 const price = parseFloat((tr.querySelector('input[name="price[]"]').value || '').replace(/,/g, ''));
                 const qty = parseInt(tr.querySelector('input[name="quantity[]"]').value);
                 if (!name) { alert(`Row ${idx + 1}: Item Name is required.`); return false; }
+                if (!fund) { alert(`Row ${idx + 1}: Fund Source is required. Type the fund for this item.`); if (fundEl) fundEl.focus(); return false; }
                 if (isNaN(price) || price < 0) { alert(`Row ${idx + 1}: Price must be 0 or more.`); return false; }
                 if (isNaN(qty) || qty < 1) { alert(`Row ${idx + 1}: Quantity must be at least 1.`); return false; }
-                // Final gate: no two rows may resolve to the same product.
+                // Final gate: no two rows may resolve to the same product + fund.
                 const key = prRowKey(tr);
                 if (key) {
                     if (seen[key] !== undefined) { showDuplicateItemModal(`Rows ${seen[key] + 1} and ${idx + 1}: ${DEFAULT_DUP_MSG}`); return false; }
                     seen[key] = idx;
                 }
             }
+            rememberFundSources(tbodyId);
             return true;
+        }
+
+        /* Fund memory: every typed fund value is saved into the shared
+           datalist so the next row / next PR offers it as a suggestion.
+           Typing is still required — suggestions never auto-fill. */
+        function rememberFundSources(tbodyId) {
+            const dl = document.getElementById('fund-source-options');
+            if (!dl) return;
+            const known = new Set([...dl.querySelectorAll('option')].map(o => (o.value || '').trim().toLowerCase()));
+            document.querySelectorAll('#' + tbodyId + ' input[name="fund_source[]"]').forEach(inp => {
+                const v = (inp.value || '').trim();
+                if (v && !known.has(v.toLowerCase())) {
+                    known.add(v.toLowerCase());
+                    const opt = document.createElement('option');
+                    opt.value = v;
+                    dl.appendChild(opt);
+                }
+            });
         }
 
         /* Collects Header + Item array and submits natively to the PR creation route
@@ -362,25 +471,24 @@
         async function openEditPrModal(prId) {
             editingPrId = prId;
             const tbody = document.getElementById('pr-edit-items-body');
-            tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;padding:12px;color:#888;">Loading PR...</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:12px;color:#888;">Loading PR...</td></tr>';
             document.getElementById('edit-modal').classList.remove('hidden');
             try {
                 const res = await fetch('/pr/details/' + prId);
                 const data = await res.json();
-                if (data.error) { tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;color:#c62828;">${data.error}</td></tr>`; return; }
+                if (data.error) { tbody.innerHTML = `<tr><td colspan="10" style="text-align:center;color:#c62828;">${data.error}</td></tr>`; return; }
                 if (data.header.status !== 'Pending') {
                     alert(`PR ${data.header.pr_number} is '${data.header.status}' and locked as an immutable record. Only Pending PRs can be edited.`);
                     closeEditPrModal();
                     return;
                 }
                 document.getElementById('edit-pr-number').value = shortRefNum(data.header.pr_number) || '';
-                document.getElementById('edit-fund-source').value = data.header.fund_source || 'Fund 05';
                 document.getElementById('edit-date-requested').value = fmtPhDateTime(data.header.date_requested);
                 document.getElementById('edit-date-requested-value').value = data.header.date_requested || '';
                 syncFx21Labels('pr-edit-form');
                 tbody.innerHTML = '';
                 (data.items || []).forEach(it => addPrEditRow({
-                    name: it.item_name, category: it.category, unit: it.unit,
+                    name: it.item_name, fund_source: it.fund_source || it.fund || '', category: it.category, unit: it.unit,
                     size: it.size, details: it.details, price: it.price,
                     quantity: it.quantity
                 }));
@@ -394,7 +502,7 @@
                 });
                 updateGrandTotalFor('pr-edit-items-body', 'pr-edit-grand-total');
             } catch (err) {
-                tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:#c62828;">Failed to load PR.</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;color:#c62828;">Failed to load PR.</td></tr>';
             }
         }
         function closeEditPrModal() {
@@ -459,22 +567,41 @@
                 .then(data => {
                     if (data.error) { content.innerHTML = data.error; return; }
                     document.getElementById('view-pr-number').innerText = shortRefNum(data.header.pr_number) + " Details";
-                    /* Master header (read-only) */
+                    /* Master header (read-only): col 1 = identity, col 2 =
+                       Procurement / Status / Total Price (fund lives per row). */
                     let html = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;background:#f8fcff;border:1px solid #e2f0fb;border-radius:8px;padding:12px;margin-bottom:12px;">`;
                     html += `<div><strong>PR Number:</strong> ${shortRefNum(data.header.pr_number)}</div>`;
-                    html += `<div><strong>Fund Source:</strong> ${data.header.fund_source || 'Fund 05'}</div>`;
-                    html += `<div><strong>Date Requested:</strong> ${fmtPhDateTime(data.header.date_requested)}</div>`;
-                    html += `<div><strong>Total Price:</strong> <span class="price-badge">₱ ${fmtPeso(data.header.total_price)}</span></div>`;
-                    html += `<div><strong>Requested By:</strong> ${data.header.Firstname} ${data.header.Lastname} (${data.header.username})</div>`;
-                    html += `<div><strong>Status:</strong> <span class="badge badge-${(data.header.status || '').toLowerCase()}">${data.header.status}</span></div>`;
                     html += `<div><strong>Procurement:</strong> <span class="badge badge-${((data.header.po_status || 'Pending') + '').toLowerCase()}">${data.header.po_status || 'Pending'}</span></div>`;
+                    html += `<div><strong>Date Requested:</strong> ${fmtPhDateTime(data.header.date_requested)}</div>`;
+                    html += `<div><strong>Status:</strong> <span class="badge badge-${(data.header.status || '').toLowerCase()}">${data.header.status}</span></div>`;
+                    html += `<div><strong>Requested By:</strong> ${data.header.Firstname} ${data.header.Lastname} (${data.header.username})</div>`;
+                    html += `<div><strong>Total Price:</strong> <span class="price-badge">₱ ${fmtPeso(data.header.total_price)}</span></div>`;
                     html += `</div>`;
                     /* Detail: full line-items table */
-                    html += `<table class="item-table"><thead><tr><th>Item Name</th><th>Category</th><th>Unit</th><th>Specification</th><th>Size</th><th>Price (₱)</th><th>Qty</th><th>Total (₱)</th></tr></thead><tbody>`;
+                    html += `<table class="item-table"><thead><tr><th>Item Name</th><th>Fund Source</th><th>Category</th><th>Unit</th><th>Specification</th><th>Size</th><th>Price (₱)</th><th>Qty</th><th>Total (₱)</th></tr></thead><tbody>`;
                     data.items.forEach(i => {
-                        html += `<tr><td><strong>${i.item_name}</strong></td><td>${i.category || '-'}</td><td>${i.unit || '-'}</td><td>${i.details || '-'}</td><td>${i.size || '-'}</td><td>₱ ${fmtPeso(i.price)}</td><td>${i.quantity}</td><td>₱ ${fmtPeso(i.total_price)}</td></tr>`;
+                        html += `<tr><td><strong>${i.item_name}</strong></td><td>${(i.fund_source || i.fund) || '—'}</td><td>${i.category || '-'}</td><td>${i.unit || '-'}</td><td>${i.details || '-'}</td><td>${i.size || '-'}</td><td>₱ ${fmtPeso(i.price)}</td><td>${i.quantity}</td><td>₱ ${fmtPeso(i.total_price)}</td></tr>`;
                     });
                     html += `</tbody></table>`;
+                    /* Fulfillment scoreboard: per-line Asked / Arrived /
+                       Missing + bar (same product on different funds stays
+                       on separate lines). PRs with nothing delivered yet
+                       get the quiet note instead of zero rows. */
+                    const ful = data.fulfillment || {};
+                    const fulLines = ful.lines || [];
+                    const fulTotals = ful.totals || {requested_qty: 0, delivered_qty: 0, outstanding_qty: 0, fulfillment_pct: 0};
+                    if (!fulLines.length || !(fulTotals.delivered_qty > 0)) {
+                        html += `<div style="margin-top:12px;padding:8px 10px;background:#f8fcff;border:1px solid #e2f0fb;border-radius:8px;font-size:12px;color:#54677a;">No deliveries yet — fulfillment will appear here once an IAR receives items.</div>`;
+                    } else {
+                        html += `<h4 style="margin:16px 0 8px;font-size:13px;color:#0d233a;">Fulfillment — Requested vs Delivered</h4>`;
+                        html += `<table class="item-table fulfill-table"><thead><tr><th>Item Name</th><th>Fund Source</th><th>Requested</th><th>Delivered</th><th>Outstanding</th><th>Fulfillment</th></tr></thead><tbody>`;
+                        fulLines.forEach(f => {
+                            const rc = f.outstanding_qty > 0 ? '#c62828' : '#2e7d32';
+                            html += `<tr><td><strong>${f.item_name}</strong></td><td>${f.fund_source}</td><td style="text-align:center;">${f.requested_qty}</td><td style="text-align:center;">${f.delivered_qty}</td><td style="text-align:center;font-weight:700;color:${rc};">${f.outstanding_qty}</td><td><div class="fulfill-wrap" title="${f.fulfillment_pct}% fulfilled"><div class="fulfill-bar"><div class="fulfill-fill" style="width:${Math.min(100, f.fulfillment_pct)}%;"></div></div><span class="fulfill-pct">${f.fulfillment_pct}%</span></div></td></tr>`;
+                        });
+                        html += `<tr><td colspan="2" style="text-align:right;font-weight:700;">TOTAL =</td><td style="text-align:center;font-weight:700;">${fulTotals.requested_qty}</td><td style="text-align:center;font-weight:700;">${fulTotals.delivered_qty}</td><td style="text-align:center;font-weight:700;">${fulTotals.outstanding_qty}</td><td><div class="fulfill-wrap" title="${fulTotals.fulfillment_pct}% fulfilled"><div class="fulfill-bar"><div class="fulfill-fill" style="width:${Math.min(100, fulTotals.fulfillment_pct)}%;"></div></div><span class="fulfill-pct">${fulTotals.fulfillment_pct}%</span></div></td></tr>`;
+                        html += `</tbody></table>`;
+                    }
                     content.innerHTML = html;
                 });
         }
@@ -561,4 +688,30 @@
                 refreshMergeBtn();
             }
         });
+
+        /* ===== PR DELETE — confirm modal, then admin-password gate (native POST) ===== */
+        let deletePrId = null;
+        function openDeletePrModal(prId, prNumber) {
+            deletePrId = prId;
+            document.getElementById('delete-pr-number-text').textContent = prNumber || ('PR-' + prId);
+            document.getElementById('delete-pr-modal').classList.remove('hidden');
+        }
+        function closeDeletePrModal() {
+            deletePrId = null;
+            document.getElementById('delete-pr-modal').classList.add('hidden');
+        }
+        function confirmDeletePr() {
+            if (!deletePrId) return;
+            document.getElementById('delete-pr-password-number-text').textContent =
+                document.getElementById('delete-pr-number-text').textContent;
+            document.getElementById('delete-pr-password').value = '';
+            document.getElementById('delete-pr-form').action = '/admin/pr/delete/' + deletePrId;
+            document.getElementById('delete-pr-modal').classList.add('hidden');
+            document.getElementById('delete-pr-password-modal').classList.remove('hidden');
+            setTimeout(function () { document.getElementById('delete-pr-password').focus(); }, 60);
+        }
+        function backToDeletePrModal() {
+            document.getElementById('delete-pr-password-modal').classList.add('hidden');
+            if (deletePrId) document.getElementById('delete-pr-modal').classList.remove('hidden');
+        }
     

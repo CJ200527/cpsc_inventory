@@ -5,12 +5,266 @@ Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Ver
 
 ---
 
-## [Unreleased] — Import Buttons (Stub) (2026-09-26 nightcap)
+## [Unreleased] — Test-data bugfix: printer stock repair + twin-PR cleanup (2026-10-16)
 
-> Import buttons land on PR + Inventory toolbelts (both roles) wired to flash-and-redirect stubs — modal + openpyxl backend next session.
+> Two user-reported issues, both traced with live data (no code defects found):
+> (1) Inventory showed 1 of 2 received items — root cause was the
+> `verify_noremarks.py` cleanup grabbing live product 1 (`LIMIT 1`) and
+> zeroing it; the approval itself was a correct all-or-nothing commit
+> (ledger + movements intact). Repaired `products(1)` to stock 1 / active
+> (price kept) to match its own ledger — no double credit. Standing rule:
+> e2e fixtures must be isolated `ZZZ-` rows cleaned by ID, never shared state.
+> (2) Twin PRs 004/005 (identical lines, 16s apart, `Encoded`) — double form
+> submission, not import (no `Imported` badge) and not a code duplicator
+> (none exists); "self-approval" is impossible in code (statuses change only
+> via the 4 explicit approve/reject routes). Both twins deleted at owner
+> request (no downstream children; established product kept); next PR number
+> verified `...-004` via natural MAX+1 (no counter reset).
+
+---
+
+## [Unreleased] — Header suggestion memory, all modules (2026-10-15)
+
+> Every free-typed header box now offers previously typed values as a
+> dropdown (same recipe as fund-source): IAR supplier / inspected-by /
+> supply-officer / PO-ref, Withdraw department / received-by / purpose,
+> Return department / reason (both roles, create + edit + receive + complete).
+> PR needs nothing (headers auto/readonly; line Unit + Fund already covered).
+> Suggestions only — never auto-fill, free-typing still allowed.
 
 #### Added
-- **Import stub buttons** — `Import` text (`btn-add-primary`, free Create-PR-exact green hover) on both PR toolbelts; 32px `btn-action btn-import` icon (new `i-upload` tray glyph) after Print on both Inventory toolbelts (Filter, Print, Import) with green hover; `GET /pr/import` + `GET /inventory/import` flash "lands next session" and redirect role-aware. URLs are forward-compatible (same routes gain modal + POST next).
+- **`get_distinct_values()` + 8 wrappers** (`crud_products.py`, allowlisted,
+  capped 100); department feed unions Withdraw + Return.
+- **Shared `data-remember` memory** (`ui_helpers.js`): typed values join the
+  page datalist live; server feeds the baseline on every render.
+- **9 datalists + `list=` wiring** across the 6 dashboard templates.
+
+#### Verified
+- `py_compile` + `node --check` clean; divs balanced; 8 page renders 200
+  with populated datalists; seeded values surface in helpers + pages;
+  fixtures cleaned, product state restored.
+
+---
+
+## [Unreleased] — Glassmorphism pilot (admin dashboard + admin PR, 2026-10-17)
+
+> Frosted-glass pilot as a pure add-on layer (`glass-theme.css`, one `<link>`
+> per page — deleting it restores the flat theme untouched). Soft sky
+> gradient backdrop, beige-glass sidebar (variant A), frosted header/KPI/
+> chart/table frames with solid-readable rows, morph-transition backdrop
+> matched (no flat flash on crossing). Staff side untouched (control group).
+> Print/login/modals excluded this round.
+> Round 2 (pilot pages): blurred `cpsc_bg.jpg` photo depth behind a sky veil
+> (photo → veil → dashboards), floating rounded sidebar, regrouped nav
+> (Dashboard / Operations: PR·IAR·Withdraw·Return / Inventory / Others:
+> Product·Report·Users·Settings), uniform black icons+labels (logout stays
+> red, sky active pill kept). Positions and structure untouched.
+> Round 3 (2026-10-17) — full rollout, both roles: `glass-theme.css` linked
+> on all 16 app sheets (print/login excluded) + new nav order everywhere
+> (staff Others = Product·Report). Nav hover/active = table-header blue
+> `#53c5f1` + white (logout mechanics); button color snaps instantly
+> (0.2s fade removed — mid-fade frames read as lag); entrance shortened
+> 0.6s → 0.35s; big-card blur dropped (translucency kept) after hover lag.
+> Next: flicker hardening (photo preload, backdrop unification, sprite timing).
+
+---
+
+## [Unreleased] — Per-PR fulfillment scoreboard (Task A, 2026-10-17)
+
+> Every PR View modal (both roles) now carries a Fulfillment section below
+> the items table: per-line Requested / Delivered / Outstanding + bar, plus
+> PR totals. Same product on different funds stays on separate lines. PRs
+> with nothing delivered yet show a quiet "No deliveries yet" note instead
+> of zero rows. Items table untouched; no DDL; approvals/IAR flow untouched.
+
+#### Added
+- **`get_pr_fulfillment(pr_id)`** (`crud_reports.py`, read-only) — per-line
+  match on (product + fund); delivered sums all IARs any-status (same
+  convention as the comparative ledger); safe empty on miss/bad id.
+- **`/pr/details` fulfillment block** + shared `openViewModal` section
+  (6-col table + ported `.fulfill-*` bar language in both PR sheets).
+
+#### Verified
+- Live-data e2e (read-only): PR-001 3/3/0/100% (laminator's 1 rides the
+  pending completion IAR, any-status convention), Pending PR-003 zeros →
+  note path, staff endpoint identical; `py_compile` + `node --check` clean.
+
+---
+
+## [Unreleased] — View-modal uniformity + validation polish (2026-10-16)
+
+> All four View modals (PR/IAR/Withdraw/Return, both roles) now share one
+> language: 1320px boxes, inherited header size (forced 12px removed),
+> right-aligned button rows with centered Print icon+word, totals once in the
+> footer-left (IAR) and never faked (withdraw/return carry no money, so no
+> totals and the dead reset code is gone). IAR tables trimmed (Inspected By +
+> P.O. Date live in See Details); Return approve/reject rebuilt on the
+> Withdraw button concept; stray emoji purged.
+
+#### Added
+- **PR create table rebalance** — 10 fixed columns (Spec widest 22%, Size 7%),
+  X column fixed so the button never clips; `pr-modal-large` 1200 → 1320px.
+- **Field-anchored bubbles** — IAR qty/price errors use `setCustomValidity` +
+  `reportValidity` on the offending input (native bubbles render above
+  modals); `notifyErr()` keeps toasts for form-level errors only.
+- **`fmtViewDate` RFC form** — parses `Fri, 16 Oct 2026...` PO dates (backend
+  serializes DATE that way); all shapes verified to `October 16, 2026 | 12:00 AM`.
+
+#### Verified
+- `node --check` clean; divs balanced; renders 200; user eyeball-verified
+  each modal from screenshots.
+
+---
+
+## [Unreleased] — IAR print skips zero-delivered lines (2026-10-15)
+
+> A printed IAR is an official inspection record — lines with Qty 0 claimed
+> inspections that never happened. `_normalize_delivery_for_print()` now
+> drops `received_quantity <= 0` rows (single + merged sheets; numbering
+> re-flows, TOTAL sums printed rows). Stored zero rows kept for completion
+> math; View modal / tables / stock logic untouched.
+
+#### Verified
+- Partial-IAR print e2e: 0-qty line absent, numbering contiguous, TOTAL
+  correct, details still carry all stored lines; fixtures cleaned.
+
+---
+
+## [Unreleased] — IAR remarks removed (2026-10-15)
+
+> Remarks had no use — status says it all. Removed from Receive + Complete
+> modals (both roles), both routes, `create_delivery` /
+> `create_completion_delivery` (signatures, INSERTs, details SELECT),
+> legacy `crud_iar` pass-through, IAR View modal, and the `iar` table
+> (`remarks` column dropped live via `Database_Tables.py` migration).
+
+#### Verified
+- `py_compile` + `node --check` clean; divs balanced; `/delivery` 200 with
+  zero remarks inputs; full chain e2e (PR → dual approve → receive →
+  approve → details 200, header carries no remarks); fixtures cleaned.
+
+---
+
+## [Unreleased] — PR delete draft cleanup + wipe hardening (2026-10-15)
+
+> Deleting a PR no longer litters the catalog, and wiping can no longer leave
+> phantom stock. Root causes: `delete_purchase_request()` never ran the orphan
+> GC the edit path had (5 orphan drafts found live), and the Temp one-off wipe
+> skipped the stock zeroing the keep-script already did (960 phantom units).
+
+#### Added
+- **PR delete orphan sweep** — `delete_purchase_request()` snapshots line
+  `product_id`s, then `_delete_orphan_draft()` each in the same transaction
+  (draft-only + 6-table zero-reference gate); flash reports the sweep count.
+- **Keep-script deactivation** — `PR_Delivery_Inventory_Withdraw_Return_Record_Clean.py`
+  now zeroes stock AND sets `is_active = 0`, so a wiped DB renders an empty
+  ledger; products re-wake automatically on the next IAR approval. No sweep
+  lives in the keep-script (it would eat the retained catalog) — litter is
+  prevented at the source by the PR-delete GC.
+
+#### Fixed
+- **Phantom stock after wipe** — 960 ghost units zeroed; 5 users kept.
+- **Incident: sweep-order bug ate the catalog** — the first keep-script run
+  swept AFTER deactivating, deleting all 9 retained products. Fixed by
+  removing the sweep from the script; the 9 catalog rows were recreated
+  (names exact, prices/specs reset to defaults and self-heal on next IAR —
+  zero-stock adopts the latest invoice cost). Lesson recorded in AGENTS.md.
+- **AGENTS.md clean-slate law** — script files are now mandatory (hand-SQL banned).
+
+#### Verified
+- `py_compile` clean; delete e2e (draft collected, established survives);
+  9 products inactive + zero stock, 10 routes render 200 both roles;
+  inventory ledger empty, catalog intact; fixtures cleaned.
+
+---
+
+## [Unreleased] — PR fund-per-line (2026-10-15, replaces family/batch)
+
+> One paper PR = one system PR with per-line fund sources. `fund_source`
+> moved from the `purchase_requests` header to `pr_items`/`iar_items` lines
+> (REQUIRED per row, free-typed with datalist memory, blank blocks the save
+> with zero writes). Same item on different funds is allowed (fund joins the
+> duplicate key, not product identity). Import now creates ONE mixed-fund PR
+> (preview groups stay per-fund for display). Header column kept warm with
+> the distinct row funds until prints/reports fully move to line funds.
+> Family/batch (`batch_group`) is dropped — no longer needed.
+
+#### Added
+- **`pr_items.fund_source` + `iar_items.fund_source` (NOT NULL)** — CREATEs +
+  live backfill from the header in `Database_Tables.py` (33 + 22 rows, zero blanks).
+- **Per-row Fund Source column** in both PR create/edit tables (both roles) —
+  `fund_source[]` input after Item Name, `required`, `list="fund-source-options"`;
+  `get_distinct_funds()` feeds the datalist (lines ∪ legacy header);
+  typed values are remembered into the datalist (`rememberFundSources()`).
+- **Required-fund gates** — `validatePrRows()` (client) + `_parse_pr_items()` /
+  `create/update_purchase_request()` (server, blank aborts zero-writes).
+- **IAR carry-through** — receive/complete copy the PR line fund into `iar_items`.
+- **View modal** — per-row Fund Source column + `Fund Source(s)` distinct header.
+
+#### Changed
+- **Header fund inputs removed** from both PR templates (create + edit, both roles).
+- **Import confirm** creates one mixed-fund PR instead of one-PR-per-fund.
+- **Merged comparison** groups requested funds from `pi.fund_source` (was `pr` header).
+- **Single PR print** `Source` column reads the line fund (header fallback kept).
+
+#### Verified
+- `py_compile` + `node --check` clean; `/pr` renders 200 both roles, divs balanced;
+  mixed-fund create/edit/print e2e green (staff), dup same-fund blocked,
+  blank-fund blocked zero-writes on add + edit, import parser mixed/dup green;
+  test PRs cleaned (fixtures: pr 26–30 removed, real PRs 24/25 intact).
+
+---
+
+## [Final Stage] — Approved Scope (2026-10-12, docs only — build starts fresh session)
+
+> Midterm freeze lifted for final-stage scope. Per-PR views, PR family/batch (decide-first), reports dashboard hub, dark mode, visual overhaul. No code changed in this entry — see SESSION for the work plan and decision log.
+
+---
+
+## [Midterms] — Pre-Checking Freeze (2026-09-27)
+
+> Code frozen for midterm checking. Owner-scoped exception: PR delete pilot (below) — nothing else.
+
+#### Shipped this cycle
+- **Settings thresholds that actually work** — Global + per-category reorder levels drive Inventory statuses, dashboard KPIs, bell, and picker snapshots at read-time; left-card UI with hide-until-dirty bar and Global→category cascade mirror.
+- **PR delete pilot (admin password gate)** — new `i-trash` tray glyph (straight segments, same 32px box + red hover, zero new CSS); trash button on Pending rows (Admin only, staff sees none); two-step modal (red confirm → password gate with red-Cancel/green-Confirm); `POST /admin/pr/delete/<id>` re-checks role + own admin password (`BINARY`) + still-Pending + no IAR/ledger children, then deletes (`pr_items` cascade, catalog untouched); wrong-password/non-pending/crafted-URL all blocked zero-writes. E2E matrix green, fixtures cleaned.
+- **PR delete pilot refinements** — shared `.auth-box` login-style input component (`modals.css`: wrapper-is-the-box, fx21 draw can never miss; markup-only adoption for later modals) now carries the password gate; `i-trash` widened to full-bleed (x3–21) for sibling visual mass, same 2.2 weight.
+- **Delete rollout (all modules, admin password gate)** — login autocomplete hardening (forms `off`, passwords `new-password`); Users (trash sprite + confirm→password modals, `delete_user` now guarded: self-delete + history-owning blocked); Products (trash sprite, naked POST wrapped in confirm→password, guards unchanged); IAR / Withdraw / Return (trash on Pending rows, two modals each, new `delete_iar`/`delete_withdrawal`/`delete_return` + routes, Pending-only, child-blocks, zero stock math). Staff pages untouched. E2E per-module matrix green (wrong-pw/staff/non-Pending/children blocked, happy paths cascade, fixtures cleaned); product-template Jinja quote bug caught + fixed via data-attributes.
+- **PR Excel import, end to end** — paper-mirror template, validate-first upload, in-dashboard confirm in the PR-creation shell, one `Pending/Pending` PR per fund Source with `Imported` badges, then the normal approve → IAR → stock flow.
+- **Uniform motion + filters + bells + prints** across all dashboards (see entries below).
+- **Ops hard-won:** MySQL `mysql.db` corruption diagnosed and repaired (`REPAIR USE_FRM`, zero data loss).
+- **PR KPI row (owner-scoped):** 5 click-to-filter cards both roles (All / Pending / Director Approved / Fully Approved / Rejected-any-stage with info subs); one aggregate query; `status_filter=Rejected` now means rejected-at-any-stage (dropdown relabeled); new `k-check`/`k-checks`/`k-reject` glyphs + `badge-green`; cards CSS ported to both PR sheets. Counts reconcile with ledger rows; `DUAL`-alias SQL bug caught live.
+- **IAR KPI row (owner-scoped, both roles):** 5 click-to-filter cards (Count / Complete / Partial / Pending-not-injected / Injected-Received) + one aggregate; new `k-pending` hourglass; cards CSS ported to both delivery sheets. Reconciled `[6,3,3,1,5]` both roles with all four filtered queues.
+- **Withdraw KPI row (owner-scoped, both roles):** 4 cards (Total / Pending / Approved / Rejected — full status coverage, no dead 5th; `Issued` never set by code) + shared `_withdraw_kpi()` helper; zero new glyphs; cards CSS ported to both withdraw sheets. Reconciled `[5,0,4,1]` both roles with all three filtered queues.
+- **Return KPI row (owner-scoped, both roles):** 4 cards (Total / Pending / Approved / Rejected) + shared `_return_kpi()` helper; zero new glyphs; cards CSS ported to both return sheets. Reconciled `[2,0,2,0]` both roles with all three filtered queues.
+- **Product KPI row (owner-scoped, both roles):** 5 cards (Total / Stocked-on-hand / Consumables / Tools / Equipment) + `_product_kpi()`; new `k-consumable`/`k-tools`/`k-equipment` glyphs; new `stock` presence filter (Stocked/Unstocked, backend + panel option) so the stocked card lands on matching rows; cards CSS ported to shared `product_catalog.css`. Reconciled `[13,8,7,2,4]` both roles, categories sum to Total.
+- **Users rejected state + KPI row (owner-scoped, Admin page):** real third state (`Approved_By`: 1 active, 0/NULL pending, 2 rejected — no DDL, TINYINT holds it); login now admits `== 1` only; reject route sets 2 (re-approve restores); Rejected filter option + badge + re-admit button; 4 cards (Total / Active / Pending / Rejected) + `_user_kpi()` + new `k-users` glyph. Auth matrix green (pending/rejected blocked, re-approve works); reconciled `[4,3,0,1]` with all three queues; test account cleaned.
+- **Signup field helpers (owner-scoped):** in-box `e.g.` placeholders on every signup field, tooltips teaching the real rules (case-sensitive unique username, one-number-per-account contact, role meaning), plus an approval-wait hint under Role; one `.field-hint` rule in `login.css`. Rules described, none added.
+- **Login field helpers (owner-scoped):** username/password placeholders + case-sensitivity tooltip + approval hint under Log In (mirrors the failure toast). Same dialect, zero CSS.
+- **Password reveal toggle (owner-scoped):** custom eye (the vanishing eye was Edge's native button, not our code) — new `i-eye`/`i-eye-off` glyphs + shared `togglePwVisibility()` (`mousedown`-guarded, focus never drops) in all 9 password boxes (login, signup, forgot, 6 delete gates); native Edge reveal suppressed; always visible. Logic unit-tested, renders verified.
+- **Password floor 6 + strength meter (owner-scoped):** server gates on `/register` + `/forgot_password` (existing accounts grandfathered, login untouched); live meter on signup (Too short/Fair/Good/Strong) with client-side `<6` block; placeholder teaches the floor. Scorer unit-verified, gates e2e-verified, test account cleaned.
+
+#### Verified
+- `py_compile` + `node --check` clean; template divs balanced; routes render 200 both roles; import JSON-contract e2e green with test rows cleaned; live user tests (Settings cascade, full import run, real 007/008/009 imports approved).
+
+---
+
+## [Unreleased] — PR Excel Import Live (2026-09-26 nightcap → 2026-09-27)
+
+> Paper-mirror PR import end to end: modal upload → validate-first → in-dashboard confirm → Pending/Pending Imported PRs. Inventory import REMOVED by decision (imports without history are meaningless — stock enters only via PR → IAR).
+
+#### Added
+- **PR Excel import (live)** — droplet `Import` modal on both PR toolbelts (file + backdate-guarded date + template link); `POST /pr/import` answers JSON only (fetch never touches flashes; native submit lives on Confirm) → in-dashboard split-preview CONFIRM MODAL in the exact PR-creation shell (`pr-modal-large` 90vw/1200px/85vh, pinned header, scrolling fund tables, pinned footer), populated by `pr_logic.js`, errors render in-modal.
+- **Parser** — new `crud_pr_import.py` (paper-mirror headers + aliases, Php/comma stripping, strict categories, whole-unit qty, per-fund duplicate scan, ≥1 row > 0 per fund; zero writes on any error).
+- **Create path** — `POST /pr/import/confirm` (one-shot token, refresh-safe) creates one `Pending/Pending` PR per Source via the normal create path (numbering + variant rules intact) with `source='Imported'`; slate `Imported` badge on both PR tables (new `badge-imported`); `create_purchase_request(..., source)` param + `source` in list SELECT; `GET /pr/import/template` serves in-memory bytes (`build_pr_template_bytes()`; try/except → flash + redirect, lock-proof).
+- **Import origin foundation** — `source VARCHAR(20) DEFAULT 'Encoded'` backfilled on live `purchase_requests` + `products` (all existing rows `Encoded`) and added to `Database_Tables.py` CREATEs + backfill block for fresh installs; workflow ENUMs untouched.
+- **`PR_Import_Template.xlsx`** (project root, sheet `PR_Items`) — paper-mirror columns `Source | Item | Qty | Unit | Price` plus `Category | Size | Details`, styled header, frozen panes, 5 sample rows from the office paper (multi-fund: Fund 05 / Fund 05 ID / Fund 06).
+
+#### Removed
+- **Inventory Import** — button, `/inventory/import` route, pill base, icon hover, `i-upload` glyph all deleted (decision: stock without PR→IAR history breaks the audit trail; zero references repo-wide).
+
+#### Verified
+- E2E: bad JSON zero-writes, preview groups, confirm creates, token replay expired, badge + both modals render, locked-download 200; test rows cleaned. Divs balanced; `py_compile` + `node --check` clean.
 
 ---
 
@@ -28,8 +282,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Ver
 #### Fixed
 - **Settings values had no effect** — root cause: hardcoded `COALESCE(reorder_level,10)` in inventory/notifications/picker; verified `Global 50` moves all, `Tools 20` moves Tools only.
 
-#### Pending (in order)
-1. **Import backend** (modal + openpyxl templates + `source` backfill + badges; spec archived in session) → 2. Merged compare + print user test (carried) → 3. Settings right-side block (reserved) → 4. Product edit flash → 5. Nav-toggle (user sourcing).
+#### Status
+- Complete and frozen for midterms (see top entry).
 
 ---
 

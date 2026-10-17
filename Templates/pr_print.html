@@ -99,7 +99,7 @@
                 {% for it in items %}
                 <tr>
                     <td class="num">{{ loop.index }}</td>
-                    <td>{{ it.row_fund if merged else (header.fund_source or '') }}</td>
+                    <td>{{ it.row_fund if merged else (it.fund_source or header.fund_source or '') }}</td>
                     <td class="item">{{ it.item_name }}{% if it.details %} {{ it.details }}{% endif %}{% if it.size and it.size != 'N/A' %} ({{ it.size }}){% endif %}</td>
                     <td class="ctr">{{ it.quantity }}</td>
                     <td class="ctr">{{ it.unit or '' }}</td>

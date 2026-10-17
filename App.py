@@ -19,12 +19,13 @@ Run: python App.py  (requires XAMPP MySQL, mysql-connector-python)
 
 # --- Standard Library Imports (PEP8: stdlib first) ---
 import os
-import sys
 import re
+import secrets
+import sys
 from datetime import datetime, date, timedelta
 
 # --- Third-Party Imports ---
-from flask import Flask, render_template, request, redirect, url_for, session, flash  # Flask = micro-framework, Jinja2 templating, session
+from flask import Flask, render_template, request, redirect, url_for, session, flash, send_file, jsonify  # Flask = micro-framework, Jinja2 templating, session
 
 # --- Local Application Imports (after sys.path setup) ---
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -43,6 +44,7 @@ from crud_users import (
     delete_user,
     update_user_info,
     reset_password_verified,
+    verify_user_password,
 )
 # Supplier module retired: supplier table removed; supplier captured as
 # free-text deliveries.supplier_name. No crud_suppliers import.
@@ -51,6 +53,15 @@ from crud_products import (
     get_all_products_filtered,
     get_products_for_pr_picker,
     get_distinct_units,
+    get_distinct_funds,
+    get_distinct_suppliers,
+    get_distinct_inspected_by,
+    get_distinct_supply_officers,
+    get_distinct_po_refs,
+    get_distinct_departments,
+    get_distinct_purposes,
+    get_distinct_received_by,
+    get_distinct_reasons,
     get_distinct_categories,
     add_product,
     update_product,
@@ -66,6 +77,7 @@ from crud_pr import (
     get_approved_prs_for_delivery,
     generate_pr_number,
     find_duplicate_pr_item,
+    delete_purchase_request,
 )
 
 # --- PO MODULE RETIRED (PR-to-IAR workflow) ---
@@ -82,6 +94,7 @@ from crud_delivery import (
     get_all_deliveries,
     get_delivery_details,
     approve_delivery,
+    delete_delivery,
     get_deliverable_prs,
     search_deliverable_prs,
     get_pr_remaining,
@@ -94,7 +107,7 @@ from crud_delivery import (
 )
 
 # --- IMPORTS FOR COMPARATIVE REPORT (per-PR fulfillment ledger, read-only) ---
-from crud_reports import get_comparative_rows, get_merged_comparison
+from crud_reports import get_comparative_rows, get_merged_comparison, get_pr_fulfillment
 
 # --- IMPORTS FOR INVENTORY MODULE (Live ledger) ---
 from crud_inventory import get_inventory_summary, get_inventory_items, get_inventory_categories
@@ -104,6 +117,7 @@ from crud_withdrawal import (
     get_available_products as get_withdraw_products,
     create_withdrawal,
     update_withdrawal,
+    delete_withdrawal,
     get_all_withdrawals,
     get_withdrawal_details,
     approve_withdrawal,
@@ -117,6 +131,7 @@ from crud_returns import (
     get_return_products,
     create_return,
     update_return,
+    delete_return,
     get_all_returns,
     get_return_details,
     approve_return,
@@ -124,6 +139,9 @@ from crud_returns import (
     generate_return_number,
 )
 from crud_settings import get_all_settings, save_settings, ensure_settings_table, init_default_settings
+
+# --- IMPORTS FOR PR EXCEL IMPORT (paper-mirror template, validate-first) ---
+from crud_pr_import import parse_pr_workbook, build_pr_template_bytes
 
 # Initialize Flask Application
 app = Flask(__name__)
@@ -278,6 +296,9 @@ def forgot_password():
         if not all([username, contact_number, new_password]):
             flash("All fields are required to reset password.", "error")
             return safe_render_template("LogIn and Registration/forgot_password.html")
+        if len(new_password) < 6:
+            flash("New password must be at least 6 characters.", "error")
+            return safe_render_template("LogIn and Registration/forgot_password.html")
         if not re.fullmatch(r"09\d{9}", contact_number):
             flash("Contact number must be 11 digits starting with 09.", "error")
             return safe_render_template("LogIn and Registration/forgot_password.html")
@@ -308,6 +329,10 @@ def register():
 
     if not all([username, password, first_name, middle_initial, last_name, contact_number]):
         flash("All fields are required. Please fill in all textboxes before signing up.", "error")
+        return redirect(url_for("login"))
+
+    if len(password) < 6:
+        flash("Password must be at least 6 characters.", "error")
         return redirect(url_for("login"))
 
     if not re.fullmatch(r"09\d{9}", contact_number):
@@ -1056,6 +1081,32 @@ def comparative_print_view():
                            merged_numbers=compared_numbers, back_endpoint=back)
 
 # --- ROUTE: Admin User Management View & Filters ---
+def _user_kpi():
+    """Information totals for the Users KPI row (Admin only page)."""
+    kpi = {"total": 0, "active": 0, "pending": 0, "rejected": 0}
+    try:
+        _kconn = get_db_connection()
+        _kcur = _kconn.cursor(dictionary=True)
+        _kcur.execute("""
+            SELECT COUNT(*) AS total,
+                   SUM(Approved_By = 1) AS active,
+                   SUM(Approved_By = 0 OR Approved_By IS NULL) AS pending,
+                   SUM(Approved_By = 2) AS rejected
+            FROM users
+        """)
+        _krow = _kcur.fetchone() or {}
+        for _k in kpi:
+            try:
+                kpi[_k] = int(_krow.get(_k) or 0)
+            except (TypeError, ValueError):
+                kpi[_k] = 0
+        _kcur.close()
+        _kconn.close()
+    except Exception as err:
+        print(f"[admin_users] KPI error: {err}")
+    return kpi
+
+
 @app.route("/admin/users")
 def admin_users():
     if "user_id" not in session or session.get("role") != "Admin":
@@ -1081,7 +1132,7 @@ def admin_users():
     if bool(date_from) != bool(date_to):
         date_from = date_to = ""
     approval_filter = request.args.get("approval_filter", "All")
-    if approval_filter not in ("All", "Approved", "Pending"):
+    if approval_filter not in ("All", "Approved", "Pending", "Rejected"):
         approval_filter = "All"
     role_filter = request.args.get("role_filter", "All")
     if role_filter not in ("All", "Admin", "Staff"):
@@ -1097,6 +1148,7 @@ def admin_users():
     return safe_render_template("Admin Dashboards/user_management.html", user=session, users=users, search=search, date_filter=date_filter, custom_date=custom_date,
                                 date_from=date_from, date_to=date_to,
                                 approval_filter=approval_filter, role_filter=role_filter,
+                                usr_kpi=_user_kpi(),
                                 active_filter_count=(2 if date_from and date_to else 0) + (1 if approval_filter != "All" else 0) + (1 if role_filter != "All" else 0),
                                 current_date=datetime.now().strftime("%Y-%m-%d"))
 
@@ -1124,11 +1176,19 @@ def admin_reject_user_action(target_id):
 @app.route("/admin/users/delete/<int:target_id>", methods=["POST"])
 def admin_delete_user_action(target_id):
     if session.get("role") == "Admin":
-        try:
-            delete_user(target_id)
-            flash(f"User account USR-{'%03d' % target_id} removed permanently.", "error")
-        except Exception as err:
-            flash(f"Delete failed: {err}", "error")
+        if not verify_user_password(session.get("user_id"), request.form.get("admin_password", "")):
+            flash("Wrong admin password — nothing was deleted.", "error")
+        else:
+            try:
+                ok, code, info = delete_user(target_id, requester_id=session.get("user_id"))
+                if ok:
+                    flash(info, "error")
+                elif code == "has_history":
+                    flash("Action Denied: %s still owns %s records." % (info["label"], info["scope"]), "error")
+                else:
+                    flash(info if isinstance(info, str) else "Delete failed.", "error")
+            except Exception as err:
+                flash(f"Delete failed: {err}", "error")
     return redirect(url_for("admin_users", search=request.args.get("search", ""), date_filter=request.args.get("date_filter", "All")))
 
 # --- ACTION ROUTE: Update User Information ---
@@ -1231,6 +1291,33 @@ def admin_delete_supplier_action(target_id):
     return redirect(url_for("admin_dashboard"))
 
 # --- PRODUCT MANAGEMENT ---
+def _product_kpi():
+    """Information totals for the Product KPI row (shared workspace)."""
+    kpi = {"total": 0, "stocked": 0, "consumables": 0, "tools": 0, "equipment": 0}
+    try:
+        _kconn = get_db_connection()
+        _kcur = _kconn.cursor(dictionary=True)
+        _kcur.execute("""
+            SELECT COUNT(*) AS total,
+                   SUM(COALESCE(current_stock, quantity, 0) > 0) AS stocked,
+                   SUM(category = 'Consumables') AS consumables,
+                   SUM(category = 'Tools') AS tools,
+                   SUM(category = 'Equipment') AS equipment
+            FROM products
+        """)
+        _krow = _kcur.fetchone() or {}
+        for _k in kpi:
+            try:
+                kpi[_k] = int(_krow.get(_k) or 0)
+            except (TypeError, ValueError):
+                kpi[_k] = 0
+        _kcur.close()
+        _kconn.close()
+    except Exception as err:
+        print(f"[products] KPI error: {err}")
+    return kpi
+
+
 @app.route("/admin/products")
 def admin_products():
     if "user_id" not in session or session.get("role") != "Admin":
@@ -1262,10 +1349,13 @@ def admin_products():
         categories = []
     if category_filter != "All" and category_filter not in categories and category_filter not in ("Consumables", "Tools", "Equipment"):
         category_filter = "All"
+    stock_filter = request.args.get("stock", "All")
+    if stock_filter not in ("All", "Stocked", "Unstocked"):
+        stock_filter = "All"
     try:
         products = get_all_products(search_query=search, date_filter=date_filter, custom_date=custom_date,
                                     date_from=date_from, date_to=date_to,
-                                    category_filter=category_filter)
+                                    category_filter=category_filter, stock_filter=stock_filter)
         suppliers_list = []
     except Exception as err:
         print(f"[admin_products] DB error: {err}")
@@ -1276,7 +1366,8 @@ def admin_products():
     return safe_render_template("Admin Dashboards/product_management.html", user=session, products=products, suppliers_list=suppliers_list, search=search, date_filter=date_filter, custom_date=custom_date, blocked_product=blocked_product,
                                 date_from=date_from, date_to=date_to,
                                 category_filter=category_filter, categories=categories,
-                                active_filter_count=(2 if date_from and date_to else 0) + (1 if category_filter != "All" else 0),
+                                stock_filter=stock_filter, prod_kpi=_product_kpi(),
+                                active_filter_count=(2 if date_from and date_to else 0) + (1 if category_filter != "All" else 0) + (1 if stock_filter != "All" else 0),
                                 current_date=datetime.now().strftime("%Y-%m-%d"))
 
 # --- ROUTE: Staff Product Catalog View (Staff + Admin) ---
@@ -1314,10 +1405,13 @@ def staff_products():
         categories = []
     if category_filter != "All" and category_filter not in categories and category_filter not in ("Consumables", "Tools", "Equipment"):
         category_filter = "All"
+    stock_filter = request.args.get("stock", "All")
+    if stock_filter not in ("All", "Stocked", "Unstocked"):
+        stock_filter = "All"
     try:
         products = get_all_products(search_query=search, date_filter=date_filter, custom_date=custom_date,
                                     date_from=date_from, date_to=date_to,
-                                    category_filter=category_filter)
+                                    category_filter=category_filter, stock_filter=stock_filter)
         suppliers_list = []
     except Exception as err:
         print(f"[staff_products] DB error: {err}")
@@ -1326,7 +1420,8 @@ def staff_products():
     return safe_render_template("Staff Dashboards/staff_product_management.html", user=session, products=products, suppliers_list=suppliers_list, search=search, date_filter=date_filter, custom_date=custom_date,
                                 date_from=date_from, date_to=date_to,
                                 category_filter=category_filter, categories=categories,
-                                active_filter_count=(2 if date_from and date_to else 0) + (1 if category_filter != "All" else 0),
+                                stock_filter=stock_filter, prod_kpi=_product_kpi(),
+                                active_filter_count=(2 if date_from and date_to else 0) + (1 if category_filter != "All" else 0) + (1 if stock_filter != "All" else 0),
                                 current_date=datetime.now().strftime("%Y-%m-%d"))
 
 @app.route("/admin/products/add", methods=["POST"])
@@ -1396,6 +1491,9 @@ def admin_delete_product(target_id):
             return redirect(url_for("staff_products"))
         flash("Admin access required.", "error")
         return redirect(url_for("login"))
+    if not verify_user_password(session.get("user_id"), request.form.get("admin_password", "")):
+        flash("Wrong admin password — nothing was deleted.", "error")
+        return redirect(url_for("admin_products", search=request.args.get("search","")))
     try:
         ok, code, info = delete_product(target_id)
         if code == "referenced":
@@ -1443,6 +1541,7 @@ def pr_management():
     user_id_scope = None
 
     existing_units = []
+    existing_funds = []
     try:
         requests_list = get_all_purchase_requests(
             search_query=search,
@@ -1456,12 +1555,41 @@ def pr_management():
         )
         products_list = get_all_products()
         existing_units = get_distinct_units()
+        existing_funds = get_distinct_funds()
     except Exception as err:
         print(f"[pr_management] DB error: {err}")
         flash("Database error loading Purchase Requests.", "error")
         requests_list = []
         products_list = []
         existing_units = []
+        existing_funds = []
+
+    # --- PR KPI row (information totals, shared workspace, both roles) ---
+    pr_kpi = {"total": 0, "pending": 0, "approved": 0, "dual": 0, "rejected": 0}
+    try:
+        _kconn = get_db_connection()
+        _kcur = _kconn.cursor(dictionary=True)
+        _kcur.execute("""
+            SELECT COUNT(*) AS total,
+                   SUM(status = 'Pending') AS pending,
+                   SUM(status = 'Approved') AS approved,
+                   SUM(status = 'Approved' AND COALESCE(po_status, 'Pending') = 'Approved') AS dual_approved,
+                   SUM(status = 'Rejected' OR COALESCE(po_status, 'Pending') = 'Rejected') AS rejected
+            FROM purchase_requests
+        """)
+        _krow = _kcur.fetchone() or {}
+        try:
+            pr_kpi["total"] = int(_krow.get("total") or 0)
+            pr_kpi["pending"] = int(_krow.get("pending") or 0)
+            pr_kpi["approved"] = int(_krow.get("approved") or 0)
+            pr_kpi["dual"] = int(_krow.get("dual_approved") or 0)
+            pr_kpi["rejected"] = int(_krow.get("rejected") or 0)
+        except (TypeError, ValueError):
+            pass
+        _kcur.close()
+        _kconn.close()
+    except Exception as err:
+        print(f"[pr_management] KPI error: {err}")
 
     template_file = "Admin Dashboards/admin_pr_management.html" if user_role == "Admin" else "Staff Dashboards/staff_pr_management.html"
 
@@ -1471,6 +1599,8 @@ def pr_management():
         requests=requests_list,
         products=products_list,
         existing_units=existing_units,
+        existing_funds=existing_funds,
+        pr_kpi=pr_kpi,
         search=search,
         status_filter=status_filter,
         date_filter=date_filter,
@@ -1486,13 +1616,16 @@ def pr_management():
 def _parse_pr_items():
     """Parses the Master-Detail PR form into (fund_source, date_requested, items_payload).
 
-    product_id[] is optional (legacy); rows without one are JIT-matched/created
-    by item_name in crud. Rows missing name/price/qty (or qty < 1) are skipped.
+    fund_source[] is PER ROW and REQUIRED — a named row with a blank fund is
+    kept with fund_source="" so callers block the save (never silently drop
+    the row, never auto-fill). product_id[] is optional (legacy); rows
+    without one are JIT-matched/created by item_name in crud. Rows missing
+    name/price/qty (or qty < 1) are skipped.
     """
-    fund_source = request.form.get("fund_source", "Fund 05").strip() or "Fund 05"
     date_requested = request.form.get("date_requested", "").strip()
     product_ids = request.form.getlist("product_id[]")  # optional (legacy)
     item_names = request.form.getlist("item_name[]")
+    fund_sources = request.form.getlist("fund_source[]")
     categories = request.form.getlist("category[]")
     units = request.form.getlist("unit[]")
     sizes = request.form.getlist("size[]")
@@ -1518,6 +1651,7 @@ def _parse_pr_items():
                 continue
             row = {
                 "item_name": iname,
+                "fund_source": _safe(fund_sources, i),
                 "category": _safe(categories, i),
                 "unit": _safe(units, i, "pcs"),
                 "size": _safe(sizes, i),
@@ -1530,7 +1664,20 @@ def _parse_pr_items():
             items_payload.append(row)
         except (ValueError, IndexError, AttributeError):
             continue
-    return fund_source, date_requested, items_payload
+    # Header fund is retired (per-row fund_source[] replaced it). The legacy
+    # purchase_requests.fund_source column is kept warm with the distinct
+    # row funds until its readers (prints/reports) move to line funds.
+    header_fund = ""
+    try:
+        seen = []
+        for _r in items_payload:
+            _f = (_r.get("fund_source") or "").strip()
+            if _f and _f not in seen:
+                seen.append(_f)
+        header_fund = ", ".join(seen)[:50]
+    except Exception:
+        header_fund = ""
+    return header_fund, date_requested, items_payload
 
 
 @app.route("/pr/add", methods=["POST"])
@@ -1543,6 +1690,12 @@ def add_pr_action():
 
     if not items_payload:
         flash("Please add at least one valid item to your purchase request.", "error")
+        return redirect(url_for("pr_management"))
+
+    missing_fund = next((idx + 1 for idx, r in enumerate(items_payload)
+                         if not (r.get("fund_source") or "").strip()), None)
+    if missing_fund:
+        flash(f"Row {missing_fund}: Fund Source is required. Type the fund for this item.", "error")
         return redirect(url_for("pr_management"))
 
     dup = find_duplicate_pr_item(items_payload)
@@ -1570,6 +1723,12 @@ def update_pr_action(pr_id):
 
     if not items_payload:
         flash("A Purchase Request must keep at least one valid item.", "error")
+        return redirect(url_for("pr_management"))
+
+    missing_fund = next((idx + 1 for idx, r in enumerate(items_payload)
+                         if not (r.get("fund_source") or "").strip()), None)
+    if missing_fund:
+        flash(f"Row {missing_fund}: Fund Source is required. Type the fund for this item.", "error")
         return redirect(url_for("pr_management"))
 
     dup = find_duplicate_pr_item(items_payload)
@@ -1616,7 +1775,14 @@ def get_pr_details_api(pr_id):
             item["total_price"] = float(item.get("total_price") or 0)
         except Exception:
             item["total_price"] = 0.0
-    return {"header": header, "items": items}
+    # Per-line fulfillment scoreboard (read-only; safe empty on error).
+    try:
+        fulfillment = get_pr_fulfillment(pr_id)
+    except Exception:
+        fulfillment = {"lines": [], "totals": {"requested_qty": 0,
+                       "delivered_qty": 0, "outstanding_qty": 0,
+                       "fulfillment_pct": 0.0}}
+    return {"header": header, "items": items, "fulfillment": fulfillment}
 
 # --- PRINT ROUTE: PR A4 form (single record, follows official paper layout) ---
 @app.route("/pr/print/<int:pr_id>")
@@ -1709,7 +1875,7 @@ def pr_print_merged_view():
                 it["total_price"] = float(it.get("total_price") or it["price"] * it["quantity"] or 0)
             except Exception:
                 it["total_price"] = 0.0
-            it["row_fund"] = fund
+            it["row_fund"] = (it.get("fund_source") or fund)
             merged_items.append(it)
         try:
             merged_numbers.append(short_pr(header.get("pr_number") or f"PR-{pid:03d}"))
@@ -1801,7 +1967,15 @@ def delivery_print_merged_view():
 
 
 def _normalize_delivery_for_print(header, items):
-    """Normalize one delivery header + items for the IAR print sheet."""
+    """Normalize one delivery header + items for the IAR print sheet.
+
+    Paper rule: lines with zero received quantity are NOT printed — an
+    official IAR may only list actually inspected units (even a partial
+    delivery prints its received lines; untouched lines wait for their own
+    completion IAR). Numbering re-flows via loop.index; grand_total sums
+    printed rows only. Stored data is untouched (completion math still
+    needs the zero rows).
+    """
     if not header:
         return None
     header = dict(header)
@@ -1833,6 +2007,8 @@ def _normalize_delivery_for_print(header, items):
             row["total_price"] = float(row.get("total_price") or row["received_quantity"] * row["price"] or 0)
         except Exception:
             row["total_price"] = 0.0
+        if row["received_quantity"] <= 0:
+            continue  # paper rule: zero-delivered lines never print
         grand += float(row["total_price"] or 0)
         norm_items.append(row)
     header["grand_total"] = round(grand, 2)
@@ -1927,6 +2103,25 @@ def reject_pr_action(pr_id):
         flash("Failed to update Purchase Request.", "error")
 
     return redirect(url_for("pr_management"))
+
+# --- ACTION ROUTE: Delete PR (Admin Only + own-password gate, Pending only) ---
+@app.route("/admin/pr/delete/<int:pr_id>", methods=["POST"])
+def delete_pr_action(pr_id):
+    if session.get("role") != "Admin":
+        flash("Admin permission required.", "error")
+        return redirect(url_for("pr_management"))
+    if not verify_user_password(session.get("user_id"), request.form.get("admin_password", "")):
+        flash("Wrong admin password — nothing was deleted.", "error")
+        return redirect(url_for("pr_management"))
+    ok, code, info = delete_purchase_request(pr_id)
+    if ok:
+        flash(info, "success")
+    elif code == "has_children":
+        flash("Action Denied: %s is already linked to %s records." % (info["label"], info["scope"]), "error")
+    else:
+        flash(info if isinstance(info, str) else "Delete failed.", "error")
+    return redirect(url_for("pr_management"))
+
 
 # --- ACTION ROUTES: Procurement-office decision (second approval stage, Admin only) ---
 @app.route("/admin/pr/po_approve/<int:pr_id>", methods=["POST"])
@@ -2086,14 +2281,56 @@ def delivery_dashboard():
         deliverable_pos = []
         deliverable_prs = []
 
+    # --- IAR KPI row (information totals, shared workspace, both roles) ---
+    iar_kpi = {"total": 0, "complete": 0, "partial": 0, "pending": 0, "injected": 0}
+    try:
+        _kconn = get_db_connection()
+        _kcur = _kconn.cursor(dictionary=True)
+        _kcur.execute("""
+            SELECT COUNT(*) AS total,
+                   SUM(COALESCE(is_partial, 0) = 0) AS complete,
+                   SUM(COALESCE(is_partial, 0) = 1) AS partial,
+                   SUM(status = 'Pending') AS pending,
+                   SUM(status = 'Received') AS injected
+            FROM iar
+        """)
+        _krow = _kcur.fetchone() or {}
+        try:
+            iar_kpi["total"] = int(_krow.get("total") or 0)
+            iar_kpi["complete"] = int(_krow.get("complete") or 0)
+            iar_kpi["partial"] = int(_krow.get("partial") or 0)
+            iar_kpi["pending"] = int(_krow.get("pending") or 0)
+            iar_kpi["injected"] = int(_krow.get("injected") or 0)
+        except (TypeError, ValueError):
+            pass
+        _kcur.close()
+        _kconn.close()
+    except Exception as err:
+        print(f"[delivery_dashboard] KPI error: {err}")
+
     template_file = "Admin Dashboards/admin_delivery_dashboard.html" if user_role == "Admin" else "Staff Dashboards/staff_delivery_dashboard.html"
+
+    # Suggestion feeds for free-typed IAR header boxes (never auto-fill).
+    existing_suppliers, existing_inspected, existing_officers, existing_porefs = [], [], [], []
+    try:
+        existing_suppliers = get_distinct_suppliers()
+        existing_inspected = get_distinct_inspected_by()
+        existing_officers = get_distinct_supply_officers()
+        existing_porefs = get_distinct_po_refs()
+    except Exception as err:
+        print(f"[delivery_dashboard] suggest error: {err}")
 
     return safe_render_template(
         template_file,
         user=session,
         deliveries=deliveries,
+        iar_kpi=iar_kpi,
         deliverable_pos=deliverable_pos,
         deliverable_prs=deliverable_pos,
+        existing_suppliers=existing_suppliers,
+        existing_inspected=existing_inspected,
+        existing_officers=existing_officers,
+        existing_porefs=existing_porefs,
         search=search,
         status_filter=status_filter,
         date_filter=date_filter,
@@ -2123,7 +2360,6 @@ def create_delivery_action():
     inspected_by = request.form.get("inspected_by", "").strip()
     supply_officer = request.form.get("supply_officer", "").strip()
     iar_date = request.form.get("iar_date", "").strip() or request.form.get("delivery_date", "").strip()
-    remarks = request.form.get("remarks", "").strip()
     # is_partial AUTO-computed inside create_delivery — checkbox removed per new spec
 
     if not all([pr_id, iar_number, po_date, supplier_name, inspected_by, supply_officer, iar_date]):
@@ -2190,7 +2426,6 @@ def create_delivery_action():
         inspected_by=inspected_by,
         supply_officer=supply_officer,
         iar_date=iar_date,
-        remarks=remarks,
         received_items=received_items
     )
 
@@ -2284,6 +2519,25 @@ def approve_delivery_action(delivery_id):
     return redirect(url_for("delivery_dashboard"))
 
 
+# --- ACTION ROUTE: Delete IAR (Admin Only + own-password gate, Pending only) ---
+@app.route("/delivery/delete/<int:delivery_id>", methods=["POST"])
+def delete_delivery_action(delivery_id):
+    if session.get("role") != "Admin":
+        flash("Admin permission required.", "error")
+        return redirect(url_for("delivery_dashboard"))
+    if not verify_user_password(session.get("user_id"), request.form.get("admin_password", "")):
+        flash("Wrong admin password — nothing was deleted.", "error")
+        return redirect(url_for("delivery_dashboard"))
+    ok, code, info = delete_delivery(delivery_id)
+    if ok:
+        flash(info, "success")
+    elif code == "has_children":
+        flash("Action Denied: %s is already linked to %s records." % (info["label"], info["scope"]), "error")
+    else:
+        flash(info if isinstance(info, str) else "Delete failed.", "error")
+    return redirect(url_for("delivery_dashboard"))
+
+
 # --- LIVE SEARCH for Approved PRs in Receive modal (PR-direct) ---
 @app.route("/delivery/search_pos")
 @app.route("/delivery/search_prs")
@@ -2344,7 +2598,6 @@ def complete_delivery_action(delivery_id):
     inspected_by = request.form.get("inspected_by", "").strip()
     supply_officer = request.form.get("supply_officer", "").strip()
     iar_date = request.form.get("iar_date", "").strip() or request.form.get("delivery_date", "").strip()
-    remarks = request.form.get("remarks", "").strip()
 
     if not all([iar_number, po_date, inspected_by, supply_officer, iar_date]):
         flash("IAR Number, P.O. Date, Inspected By, Supply Officer, IAR Date required for completion.", "error")
@@ -2396,7 +2649,6 @@ def complete_delivery_action(delivery_id):
         inspected_by=inspected_by,
         supply_officer=supply_officer,
         iar_date=iar_date,
-        remarks=remarks,
         received_items=received_items
     )
     if success:
@@ -2523,6 +2775,34 @@ def inventory_dashboard():
 # ============================================================
 # WITHDRAWAL & REQUISITION MODULE (RIS) — Separate Admin/Staff
 # ============================================================
+def _withdraw_kpi():
+    """Information totals for the Withdraw KPI row (shared workspace)."""
+    kpi = {"total": 0, "pending": 0, "approved": 0, "rejected": 0}
+    try:
+        _kconn = get_db_connection()
+        _kcur = _kconn.cursor(dictionary=True)
+        _kcur.execute("""
+            SELECT COUNT(*) AS total,
+                   SUM(status = 'Pending') AS pending,
+                   SUM(status = 'Approved') AS approved,
+                   SUM(status = 'Rejected') AS rejected
+            FROM `withdraw`
+        """)
+        _krow = _kcur.fetchone() or {}
+        try:
+            kpi["total"] = int(_krow.get("total") or 0)
+            kpi["pending"] = int(_krow.get("pending") or 0)
+            kpi["approved"] = int(_krow.get("approved") or 0)
+            kpi["rejected"] = int(_krow.get("rejected") or 0)
+        except (TypeError, ValueError):
+            pass
+        _kcur.close()
+        _kconn.close()
+    except Exception as err:
+        print(f"[withdraw_dashboard] KPI error: {err}")
+    return kpi
+
+
 @app.route("/admin/withdraw")
 def admin_withdraw_dashboard():
     if "user_id" not in session:
@@ -2540,6 +2820,13 @@ def admin_withdraw_dashboard():
         print(f"[admin_withdraw_dashboard] {err}")
         flash("Database error loading Withdrawals.", "error")
         withdrawals=[]; available=[]
+    try:
+        existing_departments = get_distinct_departments()
+        existing_purposes = get_distinct_purposes()
+        existing_receivedby = get_distinct_received_by()
+    except Exception as err:
+        print(f"[admin_withdraw_dashboard] suggest error: {err}")
+        existing_departments = []; existing_purposes = []; existing_receivedby = []
     return safe_render_template(
         "Admin Dashboards/admin_withdraw_dashboard.html",
         user=session,
@@ -2547,6 +2834,10 @@ def admin_withdraw_dashboard():
         available_products=available,
         search=search,
         status_filter=status_filter,
+        wd_kpi=_withdraw_kpi(),
+        existing_departments=existing_departments,
+        existing_purposes=existing_purposes,
+        existing_receivedby=existing_receivedby,
         active_filter_count=(1 if status_filter != "All" else 0)
     )
 
@@ -2566,6 +2857,13 @@ def staff_withdraw_dashboard():
         print(f"[staff_withdraw_dashboard] {err}")
         flash("Database error loading Withdrawals.", "error")
         withdrawals=[]; available=[]
+    try:
+        existing_departments = get_distinct_departments()
+        existing_purposes = get_distinct_purposes()
+        existing_receivedby = get_distinct_received_by()
+    except Exception as err:
+        print(f"[staff_withdraw_dashboard] suggest error: {err}")
+        existing_departments = []; existing_purposes = []; existing_receivedby = []
     return safe_render_template(
         "Staff Dashboards/staff_withdraw_dashboard.html",
         user=session,
@@ -2573,6 +2871,10 @@ def staff_withdraw_dashboard():
         available_products=available,
         search=search,
         status_filter=status_filter,
+        wd_kpi=_withdraw_kpi(),
+        existing_departments=existing_departments,
+        existing_purposes=existing_purposes,
+        existing_receivedby=existing_receivedby,
         active_filter_count=(1 if status_filter != "All" else 0)
     )
 
@@ -2770,9 +3072,56 @@ def reject_withdrawal_action(withdraw_id):
     flash(msg, "success" if ok else "error")
     return redirect(url_for("admin_withdraw_dashboard"))
 
+
+# --- ACTION ROUTE: Delete Withdrawal (Admin Only + own-password gate, Pending only) ---
+@app.route("/withdraw/delete/<int:withdraw_id>", methods=["POST"])
+def delete_withdrawal_action(withdraw_id):
+    if session.get("role") != "Admin":
+        flash("Admin required.", "error")
+        return redirect(url_for("admin_withdraw_dashboard"))
+    if not verify_user_password(session.get("user_id"), request.form.get("admin_password", "")):
+        flash("Wrong admin password — nothing was deleted.", "error")
+        return redirect(url_for("admin_withdraw_dashboard"))
+    ok, code, info = delete_withdrawal(withdraw_id)
+    if ok:
+        flash(info, "success")
+    elif code == "has_children":
+        flash("Action Denied: %s is already linked to %s records." % (info["label"], info["scope"]), "error")
+    else:
+        flash(info if isinstance(info, str) else "Delete failed.", "error")
+    return redirect(url_for("admin_withdraw_dashboard"))
+
 # ============================================================
 # RETURN MODULE — Separate Admin/Staff
 # ============================================================
+def _return_kpi():
+    """Information totals for the Return KPI row (shared workspace)."""
+    kpi = {"total": 0, "pending": 0, "approved": 0, "rejected": 0}
+    try:
+        _kconn = get_db_connection()
+        _kcur = _kconn.cursor(dictionary=True)
+        _kcur.execute("""
+            SELECT COUNT(*) AS total,
+                   SUM(status = 'Pending') AS pending,
+                   SUM(status = 'Approved') AS approved,
+                   SUM(status = 'Rejected') AS rejected
+            FROM `return`
+        """)
+        _krow = _kcur.fetchone() or {}
+        try:
+            kpi["total"] = int(_krow.get("total") or 0)
+            kpi["pending"] = int(_krow.get("pending") or 0)
+            kpi["approved"] = int(_krow.get("approved") or 0)
+            kpi["rejected"] = int(_krow.get("rejected") or 0)
+        except (TypeError, ValueError):
+            pass
+        _kcur.close()
+        _kconn.close()
+    except Exception as err:
+        print(f"[return_dashboard] KPI error: {err}")
+    return kpi
+
+
 @app.route("/admin/returns")
 def admin_return_dashboard():
     if "user_id" not in session:
@@ -2793,6 +3142,12 @@ def admin_return_dashboard():
         print(f"[admin_return] {err}")
         flash("Database error loading Returns.", "error")
         returns=[]; issued=[]; products=[]
+    try:
+        existing_departments = get_distinct_departments()
+        existing_reasons = get_distinct_reasons()
+    except Exception as err:
+        print(f"[admin_return] suggest error: {err}")
+        existing_departments = []; existing_reasons = []
     return safe_render_template(
         "Admin Dashboards/admin_return_dashboard.html",
         user=session,
@@ -2801,6 +3156,9 @@ def admin_return_dashboard():
         available_products=products,
         search=search,
         status_filter=status_filter,
+        ret_kpi=_return_kpi(),
+        existing_departments=existing_departments,
+        existing_reasons=existing_reasons,
         active_filter_count=(1 if status_filter != "All" else 0)
     )
 
@@ -2822,6 +3180,12 @@ def staff_return_dashboard():
         print(f"[staff_return] {err}")
         flash("Database error loading Returns.", "error")
         returns=[]; issued=[]; products=[]
+    try:
+        existing_departments = get_distinct_departments()
+        existing_reasons = get_distinct_reasons()
+    except Exception as err:
+        print(f"[staff_return] suggest error: {err}")
+        existing_departments = []; existing_reasons = []
     return safe_render_template(
         "Staff Dashboards/staff_return_dashboard.html",
         user=session,
@@ -2830,6 +3194,9 @@ def staff_return_dashboard():
         available_products=products,
         search=search,
         status_filter=status_filter,
+        ret_kpi=_return_kpi(),
+        existing_departments=existing_departments,
+        existing_reasons=existing_reasons,
         active_filter_count=(1 if status_filter != "All" else 0)
     )
 
@@ -3049,6 +3416,23 @@ def reject_return_action(return_id):
     flash(msg, "success" if ok else "error")
     return redirect(url_for("admin_return_dashboard"))
 
+
+# --- ACTION ROUTE: Delete Return (Admin Only + own-password gate, Pending only) ---
+@app.route("/returns/delete/<int:return_id>", methods=["POST"])
+def delete_return_action(return_id):
+    if session.get("role") != "Admin":
+        flash("Admin required.", "error")
+        return redirect(url_for("admin_return_dashboard"))
+    if not verify_user_password(session.get("user_id"), request.form.get("admin_password", "")):
+        flash("Wrong admin password — nothing was deleted.", "error")
+        return redirect(url_for("admin_return_dashboard"))
+    ok, code, info = delete_return(return_id)
+    if ok:
+        flash(info, "success")
+    else:
+        flash(info if isinstance(info, str) else "Delete failed.", "error")
+    return redirect(url_for("admin_return_dashboard"))
+
 # --- PRINT ROUTE: Return Slip (any status, incl. Pending) ---
 @app.route("/returns/print/<int:return_id>")
 def return_print_view(return_id):
@@ -3142,24 +3526,120 @@ def api_settings():
 
 
 # --- IMPORT STUBS (buttons land first; modal + openpyxl backend next session) ---
-@app.route("/pr/import")
+@app.route("/pr/import/template")
+def pr_import_template():
+    if "user_id" not in session:
+        flash("Please log in to access Purchase Requests.", "error")
+        return redirect(url_for("login"))
+    try:
+        buf = build_pr_template_bytes()
+    except Exception as err:
+        print(f"[pr_import_template] build error: {err}")
+        flash("Could not build the template — try again.", "error")
+        return redirect(url_for("pr_management"))
+    return send_file(buf, as_attachment=True, download_name="PR_Import_Template.xlsx")
+
+
+@app.route("/pr/import", methods=["GET"])
 def pr_import():
     if "user_id" not in session:
         flash("Please log in to access Purchase Requests.", "error")
         return redirect(url_for("login"))
-    flash("Excel PR import lands next session — button reserved.", "info")
     return redirect(url_for("pr_management"))
 
 
-@app.route("/inventory/import")
-def inventory_import():
+# One-shot split-preview store: token -> {user_id, date_requested, groups}.
+# Confirm pops the token, so refresh/resubmit can never double-create.
+_PR_IMPORT_PREVIEWS = {}
+
+
+def _valid_import_date(raw):
+    """YYYY-MM-DD, never future. Empty -> '' (upload day)."""
+    raw = (raw or "").strip()[:10]
+    if not raw:
+        return "", None
+    try:
+        parsed = datetime.strptime(raw, "%Y-%m-%d").date()
+    except (TypeError, ValueError):
+        return None, "Date must be YYYY-MM-DD."
+    if parsed > datetime.now().date():
+        return None, "Date must not be in the future."
+    return raw, None
+
+
+@app.route("/pr/import", methods=["POST"])
+def pr_import_upload():
+    """Fetch-driven upload (no redirect, no flashes — JSON only).
+    The dashboard stays put; pr_logic.js renders groups/errors into modals.
+    Native submit lives only on the confirm step (flash-safe)."""
     if "user_id" not in session:
-        flash("Please log in to access Inventory.", "error")
+        return jsonify({"ok": False, "errors": ["Session expired — log in again."]}), 401
+    if (request.content_length or 0) > 5 * 1024 * 1024:
+        return jsonify({"ok": False, "errors": ["File too large (5 MB limit)."]})
+    upload = request.files.get("import_file")
+    if upload is None or not (upload.filename or "").strip():
+        return jsonify({"ok": False, "errors": ["Choose an .xlsx file first."]})
+    if not upload.filename.lower().endswith((".xlsx", ".xlsm")):
+        return jsonify({"ok": False, "errors": ["Excel files only (.xlsx)."]})
+    date_requested, date_err = _valid_import_date(request.form.get("date_requested", ""))
+    if date_err:
+        return jsonify({"ok": False, "errors": [date_err]})
+    groups, errors = parse_pr_workbook(upload.stream)
+    if errors:
+        return jsonify({"ok": False, "errors": errors[:12]})
+    token = secrets.token_hex(8)
+    _PR_IMPORT_PREVIEWS[token] = {
+        "user_id": session.get("user_id"),
+        "date_requested": date_requested,
+        "groups": groups,
+    }
+    return jsonify({
+        "ok": True,
+        "token": token,
+        "date_requested": date_requested,
+        "groups": groups,
+        "grand_total": round(sum(g["total"] for g in groups), 2),
+    })
+
+
+@app.route("/pr/import/confirm", methods=["POST"])
+def pr_import_confirm():
+    if "user_id" not in session:
+        flash("Please log in to access Purchase Requests.", "error")
         return redirect(url_for("login"))
-    flash("Excel inventory import lands next session — button reserved.", "info")
-    if session.get("role") == "Admin":
-        return redirect(url_for("admin_inventory_dashboard"))
-    return redirect(url_for("staff_inventory_dashboard"))
+    token = (request.form.get("preview_token") or "").strip()
+    preview = _PR_IMPORT_PREVIEWS.pop(token, None)
+    if not preview or preview.get("user_id") != session.get("user_id"):
+        flash("Import preview expired — upload again.", "error")
+        return redirect(url_for("pr_management"))
+    made, failed = [], []
+    # One mixed-fund PR per import (per-row fund_source rides on each line;
+    # the preview groups stay per-fund for display only).
+    all_items = []
+    for group in preview.get("groups", []):
+        all_items.extend(group.get("items", []))
+    if all_items:
+        _funds = []
+        for _it in all_items:
+            _f = ((_it.get("fund_source")) or "").strip()
+            if _f and _f not in _funds:
+                _funds.append(_f)
+        ok, result = create_purchase_request(
+            session.get("user_id"), all_items,
+            fund_source=", ".join(_funds)[:50],
+            date_requested=preview.get("date_requested") or None,
+            source="Imported")
+        if ok:
+            made.append("%s (%s)" % (short_pr(result), ", ".join(_funds)))
+        else:
+            failed.append("%s: %s" % (", ".join(_funds), result))
+    if made:
+        flash("Imported %s." % ", ".join(made), "success")
+    for msg in failed[:3]:
+        flash("Import failed — %s." % msg, "error")
+    if not made and not failed:
+        flash("Nothing to import.", "error")
+    return redirect(url_for("pr_management"))
 
 
 if __name__ == "__main__":

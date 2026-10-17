@@ -7,6 +7,8 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/input_box_enlargement.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/modals.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/staff_delivery.css') }}">
+    <!-- GLASS THEME (remove this line to revert to the flat theme) -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/glass-theme.css') }}?v=3">
 </head>
 <body>
     <div id="toast-container" class="toast-container">
@@ -35,15 +37,13 @@
                 </div>
             </div>
                         <div class="nav-menu">
-                <div class="nav-group-label">Dashboard</div>
                 <a href="{{ url_for('staff_dashboard') }}" class="nav-btn nav-sec-admin"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-dashboard"/></svg></span><span>Dashboard</span></a>
-                <div class="nav-group-label">Procurement</div>
+                <div class="nav-group-label">Operations</div>
                 <a href="{{ url_for('pr_management') }}" class="nav-btn nav-sec-procurement"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-pr"/></svg></span><span>Submit PR</span></a>
                 <a href="{{ url_for('delivery_dashboard') }}" class="nav-btn nav-sec-procurement active"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-iar"/></svg></span><span>Receive IAR</span></a>
-                <div class="nav-group-label">Operations</div>
                 <a href="{{ url_for('staff_withdraw_dashboard') }}" class="nav-btn nav-sec-operations"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-withdraw"/></svg></span><span>Withdraw</span></a>
                 <a href="{{ url_for('staff_return_dashboard') }}" class="nav-btn nav-sec-operations"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-return"/></svg></span><span>Return</span></a>
-                <div class="nav-group-label">Stocks</div>
+                <div class="nav-group-label">Inventory</div>
                 <a href="{{ url_for('staff_inventory_dashboard') }}" class="nav-btn nav-sec-stocks"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-inventory"/></svg></span><span>Stock Inventory</span></a>
                 <a href="{{ url_for('staff_products') }}" class="nav-btn nav-sec-stocks"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-product"/></svg></span><span>Product</span></a>
                 <div class="nav-group-label">Others</div>
@@ -88,6 +88,66 @@
 
         <div class="dashboard-container">
             
+
+            <!-- ROW 0: IAR KPI Cards (5-in-line, click filters the ledger) -->
+            <section class="dashboard-card-container transparent-section">
+                <div class="cards-grid">
+                    <a href="{{ url_for('delivery_dashboard') }}" class="metric-card" style="text-decoration:none;color:inherit;cursor:pointer;" title="View all inspection and acceptance reports">
+                        <div class="metric-main">
+                            <div class="metric-icon-box"><span class="metric-badge badge-blue"><svg class="kpi-icon" aria-hidden="true"><use href="#k-iar"/></svg></span></div>
+                            <div class="metric-text">
+                                <div class="metric-title">IAR Count</div>
+                                <div class="metric-value">{{ iar_kpi.total | default(0) }}</div>
+                            </div>
+                        </div>
+                        <div class="metric-sub">Count of all IAR records</div>
+                    </a>
+
+                    <a href="{{ url_for('delivery_dashboard', partial_filter='Complete') }}" class="metric-card" style="text-decoration:none;color:inherit;cursor:pointer;" title="View complete IARs">
+                        <div class="metric-main">
+                            <div class="metric-icon-box"><span class="metric-badge badge-green"><svg class="kpi-icon" aria-hidden="true"><use href="#k-checks"/></svg></span></div>
+                            <div class="metric-text">
+                                <div class="metric-title">Complete IAR</div>
+                                <div class="metric-value">{{ iar_kpi.complete | default(0) }}</div>
+                            </div>
+                        </div>
+                        <div class="metric-sub">Fully received lines</div>
+                    </a>
+
+                    <a href="{{ url_for('delivery_dashboard', partial_filter='Partial') }}" class="metric-card" style="text-decoration:none;color:inherit;cursor:pointer;" title="View partial IARs">
+                        <div class="metric-main">
+                            <div class="metric-icon-box"><span class="metric-badge badge-orange"><svg class="kpi-icon" aria-hidden="true"><use href="#k-alert"/></svg></span></div>
+                            <div class="metric-text">
+                                <div class="metric-title">Partial IAR</div>
+                                <div class="metric-value">{{ iar_kpi.partial | default(0) }}</div>
+                            </div>
+                        </div>
+                        <div class="metric-sub">Not complete — remainder outstanding</div>
+                    </a>
+
+                    <a href="{{ url_for('delivery_dashboard', status_filter='Pending') }}" class="metric-card" style="text-decoration:none;color:inherit;cursor:pointer;" title="View pending IARs">
+                        <div class="metric-main">
+                            <div class="metric-icon-box"><span class="metric-badge badge-amber"><svg class="kpi-icon" aria-hidden="true"><use href="#k-pending"/></svg></span></div>
+                            <div class="metric-text">
+                                <div class="metric-title">Pending IAR</div>
+                                <div class="metric-value">{{ iar_kpi.pending | default(0) }}</div>
+                            </div>
+                        </div>
+                        <div class="metric-sub">Not injected yet — awaiting approval</div>
+                    </a>
+
+                    <a href="{{ url_for('delivery_dashboard', status_filter='Received') }}" class="metric-card" style="text-decoration:none;color:inherit;cursor:pointer;" title="View injected IARs">
+                        <div class="metric-main">
+                            <div class="metric-icon-box"><span class="metric-badge badge-blue"><svg class="kpi-icon" aria-hidden="true"><use href="#k-check"/></svg></span></div>
+                            <div class="metric-text">
+                                <div class="metric-title">Injected IAR</div>
+                                <div class="metric-value">{{ iar_kpi.injected | default(0) }}</div>
+                            </div>
+                        </div>
+                        <div class="metric-sub">Approved — stock credited to inventory</div>
+                    </a>
+                </div>
+            </section>
 
             <!-- ===== CONTROL BAR (Search + Date Filter + Refresh + Add) ===== -->
             <div class="control-card">
@@ -152,7 +212,6 @@
                             <th>IAR Number</th>
                             <th>PR Number</th>
                             <th>PO Ref Number</th>
-                            <th>P.O. Date</th>
                             <th>Supplier</th>
                             <th>IAR Date</th>
                             <th>Status</th>
@@ -168,7 +227,6 @@
                                 <td><strong title="{{ d.iar_number }}">{{ d.iar_number | short_pr }}</strong></td>
                                 <td><strong title="{{ d.pr_number }}">{{ d.pr_number | short_pr }}</strong></td>
                                 <td>{{ d.po_reference_number or '-' }}</td>
-                                <td>{{ d.po_date or '-' }}</td>
                                 <td>{{ d.supplier_name or 'N/A' }}</td>
                                 <td>{{ d.iar_date | ph_datetime }}</td>
                                 <td><span class="badge badge-{{ d.status|lower }}">{{ d.status }}</span></td>
@@ -185,7 +243,7 @@
                             </tr>
                             {% endfor %}
                         {% else %}
-                            <tr><td colspan="10" style="text-align:center; color:#888; padding:25px;">No IARs. Click "+ Receive IAR" to start from a dual-approved PR.</td></tr>
+                            <tr><td colspan="9" style="text-align:center; color:#888; padding:25px;">No IARs. Click "+ Receive IAR" to start from a dual-approved PR.</td></tr>
                         {% endif %}
                     </tbody>
                 </table>
@@ -246,31 +304,31 @@
                     <div class="fx21-field fx21-inline">
                         <label for="receive-po-ref">PO Reference No.:</label>
                         <div class="fx21-box">
-                        <input type="text" name="po_reference_number" id="receive-po-ref" class="effect-21" placeholder="e.g. 2026-0192" autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
+                        <input type="text" name="po_reference_number" id="receive-po-ref" list="poref-options" data-remember="poref-options" class="effect-21" placeholder="e.g. 2026-0192" autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
                         <span class="focus-border"><i></i></span>
                         </div>
                     </div>
                     <div class="fx21-field fx21-inline">
                         <label for="receive-inspected-by">Inspected By:</label>
                         <div class="fx21-box">
-                        <input type="text" name="inspected_by" id="receive-inspected-by" class="effect-21" placeholder="Inspector name *" required autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
+                        <input type="text" name="inspected_by" id="receive-inspected-by" list="inspected-options" data-remember="inspected-options" class="effect-21" placeholder="Inspector name *" required autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
                         <span class="focus-border"><i></i></span>
                         </div>
                     </div>
                     <div class="fx21-field fx21-inline">
                         <label for="receive-supply-officer">Supply Officer:</label>
                         <div class="fx21-box">
-                        <input type="text" name="supply_officer" id="receive-supply-officer" class="effect-21" placeholder="Supply officer name *" required autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
+                        <input type="text" name="supply_officer" id="receive-supply-officer" list="officer-options" data-remember="officer-options" class="effect-21" placeholder="Supply officer name *" required autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
                         <span class="focus-border"><i></i></span>
                         </div>
                     </div>
                     </div>
-                    <!-- COL 3: supplier + date + remarks -->
+                    <!-- COL 3: supplier + date -->
                     <div style="display:flex;flex-direction:column;gap:14px;">
                     <div class="fx21-field fx21-inline">
                         <label for="receive-supplier">Supplier Name:</label>
                         <div class="fx21-box">
-                        <input type="text" name="supplier_name" id="receive-supplier" class="effect-21" placeholder="e.g. Bonita *" required autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
+                        <input type="text" name="supplier_name" id="receive-supplier" list="supplier-options" data-remember="supplier-options" class="effect-21" placeholder="e.g. Bonita *" required autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
                         <span class="focus-border"><i></i></span>
                         </div>
                     </div>
@@ -278,13 +336,6 @@
                         <label for="receive-iar-date">IAR Date:</label>
                         <div class="fx21-box">
                         <input type="date" name="iar_date" id="receive-iar-date" class="effect-21 has-content" max="{{ current_date }}" required oninput="this.classList.toggle('has-content',this.value.trim()!=='')" onchange="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
-                        <span class="focus-border"><i></i></span>
-                        </div>
-                    </div>
-                    <div class="fx21-field fx21-inline">
-                        <label for="receive-remarks">Remarks:</label>
-                        <div class="fx21-box">
-                        <input type="text" name="remarks" id="receive-remarks" class="effect-21" autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
                         <span class="focus-border"><i></i></span>
                         </div>
                     </div>
@@ -357,38 +408,31 @@
                     <div class="fx21-field fx21-inline">
                         <label for="complete-supplier">Supplier Name:</label>
                         <div class="fx21-box">
-                        <input type="text" name="supplier_name" id="complete-supplier" class="effect-21" placeholder="e.g. Bonita" autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
+                        <input type="text" name="supplier_name" id="complete-supplier" list="supplier-options" data-remember="supplier-options" class="effect-21" placeholder="e.g. Bonita" autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
                         <span class="focus-border"><i></i></span>
                         </div>
                     </div>
                     <div class="fx21-field fx21-inline">
                         <label for="complete-inspected-by">Inspected By:</label>
                         <div class="fx21-box">
-                        <input type="text" name="inspected_by" id="complete-inspected-by" class="effect-21" placeholder="Inspector name *" required autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
+                        <input type="text" name="inspected_by" id="complete-inspected-by" list="inspected-options" data-remember="inspected-options" class="effect-21" placeholder="Inspector name *" required autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
                         <span class="focus-border"><i></i></span>
                         </div>
                     </div>
                     <div class="fx21-field fx21-inline">
                         <label for="complete-supply-officer">Supply Officer:</label>
                         <div class="fx21-box">
-                        <input type="text" name="supply_officer" id="complete-supply-officer" class="effect-21" placeholder="Supply officer name *" required autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
+                        <input type="text" name="supply_officer" id="complete-supply-officer" list="officer-options" data-remember="officer-options" class="effect-21" placeholder="Supply officer name *" required autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
                         <span class="focus-border"><i></i></span>
                         </div>
                     </div>
                     </div>
-                    <!-- RIGHT: date + remarks -->
+                    <!-- RIGHT: date -->
                     <div style="display:flex;flex-direction:column;gap:14px;">
                     <div class="fx21-field fx21-inline">
                         <label for="complete-iar-date">IAR Date:</label>
                         <div class="fx21-box">
                         <input type="date" name="iar_date" id="complete-iar-date" class="effect-21 has-content" max="{{ current_date }}" required oninput="this.classList.toggle('has-content',this.value.trim()!=='')" onchange="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
-                        <span class="focus-border"><i></i></span>
-                        </div>
-                    </div>
-                    <div class="fx21-field fx21-inline">
-                        <label for="complete-remarks">Remarks:</label>
-                        <div class="fx21-box">
-                        <input type="text" name="remarks" id="complete-remarks" class="effect-21" autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
                         <span class="focus-border"><i></i></span>
                         </div>
                     </div>
@@ -418,17 +462,38 @@
         </div>
     </div>
 
+    <!-- Header suggestion memory: previously typed values, still typable for new values -->
+    <datalist id="supplier-options">
+        {% for s in existing_suppliers %}
+        <option value="{{ s }}"></option>
+        {% endfor %}
+    </datalist>
+    <datalist id="inspected-options">
+        {% for s in existing_inspected %}
+        <option value="{{ s }}"></option>
+        {% endfor %}
+    </datalist>
+    <datalist id="officer-options">
+        {% for s in existing_officers %}
+        <option value="{{ s }}"></option>
+        {% endfor %}
+    </datalist>
+    <datalist id="poref-options">
+        {% for s in existing_porefs %}
+        <option value="{{ s }}"></option>
+        {% endfor %}
+    </datalist>
     <!-- VIEW MODAL (delivery-modal scope: footer-total style + button hovers) -->
     <div id="view-modal" class="modal-overlay hidden delivery-modal">
-        <div class="modal-box">
+        <div class="modal-box" style="width:1320px;max-width:94vw;">
             <div class="modal-header">
                 <h3 id="view-delivery-title">IAR Details</h3>
             </div>
-            <div id="view-modal-content" style="font-size:12px;color:#333;">Loading...</div>
+            <div id="view-modal-content" style="color:#333;">Loading...</div>
             <div class="modal-buttons" style="display:flex;justify-content:space-between;align-items:center;">
                 <div class="footer-total-display" id="view-modal-grand-total">Grand Total: <span>₱ 0.00</span></div>
-                <div style="display:flex;gap:10px;align-items:center;">
-                    <a id="view-print-btn" href="#" class="btn-modal-save" style="text-decoration:none;">🖨 Print</a>
+                <div style="display:flex;gap:8px;align-items:center;">
+                    <a id="view-print-btn" href="#" class="btn-modal-save" style="text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;">🖨 Print</a>
                     <button type="button" class="btn-modal-cancel" onclick="closeViewModal()">Close</button>
                 </div>
             </div>
@@ -439,6 +504,7 @@
     <script src="{{ url_for('static', filename='js/ui_helpers.js') }}"></script>
     <script src="{{ url_for('static', filename='js/action-icons.js') }}"></script>
     <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/kpi-icons.js') }}"></script>
     <script src="{{ url_for('static', filename='js/filter-panel.js') }}"></script>
     <script src="{{ url_for('static', filename='js/delivery_logic.js') }}"></script>
 

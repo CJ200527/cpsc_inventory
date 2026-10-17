@@ -63,6 +63,53 @@
             setTimeout(syncAuthFx21, 1200);
         });
 
+        /* Signup password strength meter + 6-char floor guard.
+           Levels: <6 Too short (red, blocks submit) · 6-7 letters-only Fair
+           (amber) · 8+ or mixed classes Good (sky) · 10+ with 3+ classes
+           Strong (green). Server re-checks length regardless. */
+        var PW_LEVELS = [
+            { label: 'Too short (min 6)', color: '#ef5350', width: '25%' },
+            { label: 'Fair', color: '#ff9800', width: '50%' },
+            { label: 'Good', color: '#53c5f1', width: '75%' },
+            { label: 'Strong', color: '#4caf50', width: '100%' }
+        ];
+        function pwScore(pw) {
+            if (!pw) return -1;
+            var classes = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/]
+                .filter(function (rx) { return rx.test(pw); }).length;
+            if (pw.length < 6) return 0;
+            if (pw.length >= 10 && classes >= 3) return 3;
+            if (pw.length >= 8 || classes >= 2) return 2;
+            return 1;
+        }
+        function paintPwMeter(level) {
+            var wrap = document.getElementById('pw-strength');
+            var fill = document.getElementById('pw-meter-fill');
+            var text = document.getElementById('pw-strength-label');
+            if (!wrap || !fill || !text) return;
+            if (level < 0) { wrap.classList.add('hidden'); return; }
+            wrap.classList.remove('hidden');
+            fill.style.width = PW_LEVELS[level].width;
+            fill.style.background = PW_LEVELS[level].color;
+            text.textContent = PW_LEVELS[level].label;
+            text.style.color = PW_LEVELS[level].color;
+        }
+        document.addEventListener('DOMContentLoaded', function(){
+            var form = document.querySelector('form[action="/register"]');
+            if (!form) return;
+            var pw = form.querySelector('input[name="password"]');
+            if (!pw) return;
+            pw.addEventListener('input', function(){ paintPwMeter(pwScore(pw.value)); });
+            form.addEventListener('submit', function(ev){
+                if (pw.value.length < 6) {
+                    ev.preventDefault();
+                    paintPwMeter(0);
+                    pw.focus();
+                    return false;
+                }
+            });
+        });
+
         // Smooth transition for Forgot Password link
 
         document.addEventListener('DOMContentLoaded', function() {

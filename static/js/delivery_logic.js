@@ -32,18 +32,21 @@
             if(tot) tot.innerText=fmtPeso(grand);
         }
         function todayLocal(){ const n=new Date(); const p=x=>String(x).padStart(2,'0'); return `${n.getFullYear()}-${p(n.getMonth()+1)}-${p(n.getDate())}`; }
+        /* System toast (never native alert): client twin of server flashes.
+           Falls back to alert() only if ui_helpers.js failed to load. */
+        function notifyErr(msg){ if(typeof showToast==='function'){ showToast(msg,'error'); } else { alert(msg); } }
         /* IAR Date guard: past/present only — future dates blocked (backend double-checks). */
         function validateDeliveryDate(input){
             if(!input) return true;
             if(!input.max) input.max=todayLocal();
-            if(input.value && input.value > todayLocal()){ alert('IAR Date cannot be in the future.'); input.focus(); return false; }
+            if(input.value && input.value > todayLocal()){ notifyErr('IAR Date cannot be in the future.'); input.focus(); return false; }
             return true;
         }
         /* P.O. Date guard: required staff-typed historical date — future dates blocked. */
         function validatePODate(input){
-            if(!input || !input.value){ alert('P.O. Date is required.'); if(input) input.focus(); return false; }
+            if(!input || !input.value){ notifyErr('P.O. Date is required.'); if(input) input.focus(); return false; }
             if(!input.max) input.max=todayLocal();
-            if(input.value > todayLocal()){ alert('P.O. Date cannot be in the future.'); input.focus(); return false; }
+            if(input.value > todayLocal()){ notifyErr('P.O. Date cannot be in the future.'); input.focus(); return false; }
             return true;
         }
         function iarDateInput(formSel){
@@ -166,26 +169,34 @@
         function validateReceiveForm(){
             // A PR must be picked from the smart dropdown first.
             const prHidden=document.getElementById('pr-id-hidden');
-            if(!prHidden || !prHidden.value){ alert('Please select a dual-approved PR.'); return false; }
+            if(!prHidden || !prHidden.value){ notifyErr('Please select a dual-approved PR.'); return false; }
             // Blank or 0 = zero arriving units for that row (partial shipment); both are valid.
             if(!validateDeliveryDate(iarDateInput('#receive-form'))) return false;
             if(!validatePODate(document.querySelector('#receive-form input[name="po_date"]'))) return false;
             const inputs=document.querySelectorAll('#delivery-items-tbody input[name="received_quantity[]"]');
-            let hasPositive=false, err='';
+            let hasPositive=false, err='', badInput=null, badPrice=null;
             inputs.forEach(inp=>{
+                inp.setCustomValidity('');
                 if(inp.value.trim()==='') inp.value='0';
                 const n=parseInt(inp.value||0), mx=parseInt(inp.getAttribute('max')||0);
-                if(isNaN(n)||n<0) err='Received quantity must be a whole number 0 or more.';
-                else if(n>mx) err=`Received ${n} exceeds ordered ${mx}.`;
+                if(isNaN(n)||n<0){ err='Received quantity must be a whole number 0 or more.'; badInput=badInput||inp; }
+                else if(n>mx){ err=`Received ${n} exceeds ordered ${mx}.`; badInput=badInput||inp; }
                 if(n>0) hasPositive=true;
             });
             // Actual invoice prices: blank falls back to the PR estimate server-side.
             document.querySelectorAll('#delivery-items-tbody input.delivery-unit-price').forEach(inp=>{
+                inp.setCustomValidity('');
                 const raw=(inp.value||'').trim();
-                if(raw!=='' && (isNaN(parseFloat(raw))||parseFloat(raw)<0)) err='Unit price must be 0 or more (or blank to keep the PR estimate).';
+                if(raw!=='' && (isNaN(parseFloat(raw))||parseFloat(raw)<0)){ err='Unit price must be 0 or more (or blank to keep the PR estimate).'; badPrice=badPrice||inp; }
             });
-            if(err){ alert(err); return false; }
-            if(!hasPositive){ alert('Enter a quantity greater than 0 for at least one item.'); return false; }
+            // Field-anchored bubble (never trapped behind the modal, unlike toasts).
+            if(err){ const target=badInput||badPrice; if(target){ target.setCustomValidity(err); target.reportValidity(); target.focus(); } else { notifyErr(err); } return false; }
+            if(!hasPositive){
+                const first=inputs[0];
+                if(first){ first.setCustomValidity('Enter a quantity greater than 0 for at least one item.'); first.reportValidity(); first.focus(); }
+                else { notifyErr('Enter a quantity greater than 0 for at least one item.'); }
+                return false;
+            }
             return true;
         }
 
@@ -240,21 +251,29 @@
             if(!validateDeliveryDate(iarDateInput('#complete-form'))) return false;
             if(!validatePODate(document.querySelector('#complete-form input[name="po_date"]'))) return false;
             const inputs=document.querySelectorAll('#complete-items-tbody input[name="received_quantity[]"]');
-            let hasPositive=false, err='';
+            let hasPositive=false, err='', badInput=null, badPrice=null;
             inputs.forEach(inp=>{
+                inp.setCustomValidity('');
                 if(inp.value.trim()==='') inp.value='0';
                 const n=parseInt(inp.value||0), mx=parseInt(inp.getAttribute('max')||0);
-                if(isNaN(n)||n<0) err='Received quantity must be a whole number 0 or more.';
-                else if(n>mx) err=`Received ${n} exceeds remaining ${mx}.`;
+                if(isNaN(n)||n<0){ err='Received quantity must be a whole number 0 or more.'; badInput=badInput||inp; }
+                else if(n>mx){ err=`Received ${n} exceeds remaining ${mx}.`; badInput=badInput||inp; }
                 if(n>0) hasPositive=true;
             });
             // Actual batch prices: blank falls back to the PR estimate server-side.
             document.querySelectorAll('#complete-items-tbody input.delivery-unit-price').forEach(inp=>{
+                inp.setCustomValidity('');
                 const raw=(inp.value||'').trim();
-                if(raw!=='' && (isNaN(parseFloat(raw))||parseFloat(raw)<0)) err='Unit price must be 0 or more (or blank to keep the PR estimate).';
+                if(raw!=='' && (isNaN(parseFloat(raw))||parseFloat(raw)<0)){ err='Unit price must be 0 or more (or blank to keep the PR estimate).'; badPrice=badPrice||inp; }
             });
-            if(err){ alert(err); return false; }
-            if(!hasPositive){ alert('Enter a quantity greater than 0 for at least one item.'); return false; }
+            // Field-anchored bubble (never trapped behind the modal, unlike toasts).
+            if(err){ const target=badInput||badPrice; if(target){ target.setCustomValidity(err); target.reportValidity(); target.focus(); } else { notifyErr(err); } return false; }
+            if(!hasPositive){
+                const first=inputs[0];
+                if(first){ first.setCustomValidity('Enter a quantity greater than 0 for at least one item.'); first.reportValidity(); first.focus(); }
+                else { notifyErr('Enter a quantity greater than 0 for at least one item.'); }
+                return false;
+            }
             return true;
         }
 
@@ -263,10 +282,19 @@
         const VIEW_MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
         function fmtViewDate(s){
             s=String(s||'').trim();
-            const m=s.match(/(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?/);
-            if(!m) return s||'—';
-            let h=parseInt(m[4]||'0',10); const ap=h>=12?'PM':'AM'; h=h%12||12;
-            return `${VIEW_MONTHS[parseInt(m[2],10)-1]} ${parseInt(m[3],10)}, ${m[1]} | ${h}:${m[5]||'00'} ${ap}`;
+            const ISO=s.match(/(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?/);
+            if(ISO){
+                let h=parseInt(ISO[4]||'0',10); const ap=h>=12?'PM':'AM'; h=h%12||12;
+                return `${VIEW_MONTHS[parseInt(ISO[2],10)-1]} ${parseInt(ISO[3],10)}, ${ISO[1]} | ${h}:${ISO[5]||'00'} ${ap}`;
+            }
+            // Flask RFC form: "Fri, 16 Oct 2026 00:00:00 GMT" (DATE columns).
+            const ABBR={Jan:0,Feb:1,Mar:2,Apr:3,May:4,Jun:5,Jul:6,Aug:7,Sep:8,Oct:9,Nov:10,Dec:11};
+            const g=s.match(/^(?:[A-Za-z]{3},\s*)?(\d{1,2})\s([A-Za-z]{3})\s(\d{4})(?:\s(\d{2}):(\d{2})(?::(\d{2}))?)?/);
+            if(g && ABBR[g[2]]!==undefined){
+                let h=parseInt(g[4]||'0',10); const ap=h>=12?'PM':'AM'; h=h%12||12;
+                return `${VIEW_MONTHS[ABBR[g[2]]]} ${parseInt(g[1],10)}, ${g[3]} | ${h}:${g[5]||'00'} ${ap}`;
+            }
+            return s||'—';
         }
         function openViewModal(deliveryId){
             const content=document.getElementById('view-modal-content');
@@ -282,23 +310,25 @@
             fetch('/delivery/details/'+deliveryId).then(r=>r.json()).then(data=>{
                 if(data.error){ content.innerHTML='<span style="color:#c62828;">'+data.error+'</span>'; return; }
                 document.getElementById('view-delivery-title').innerText=`${shortDelNum(data.header.iar_number||data.header.delivery_number)} Details`;
-                let html=`<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px 14px;background:#f8fcff;border:1px solid #e2f0fb;border-radius:8px;padding:12px;margin-bottom:12px;font-size:12px;color:#333;">`;
-                html+=`<div><strong>Supplier:</strong> ${data.header.supplier_name||'N/A'}</div><div><strong>Supply Officer:</strong> ${data.header.supply_officer||'-'}</div><div><strong>Partial:</strong> ${data.header.is_partial? 'Yes':'No'}</div>`;
-                html+=`<div><strong>PO Ref No.:</strong> ${data.header.po_reference_number||'-'}</div><div><strong>P.O. Date:</strong> ${data.header.po_date||'-'}</div><div><strong>Status:</strong> <span class="badge badge-${(data.header.status||'').toLowerCase()}">${data.header.status}</span></div>`;
-                html+=`<div><strong>IAR No.:</strong> <span title="${data.header.iar_number||''}">${shortDelNum(data.header.iar_number||'-')}</span></div><div><strong>Inspected By:</strong> ${data.header.inspected_by||'-'}</div><div><strong>IAR Date:</strong> ${fmtViewDate(data.header.iar_date||data.header.delivery_date)}</div>`;
-                html+=`<div><strong>Remarks:</strong> ${data.header.remarks||'-'}</div>`;
+                /* Header: col 1 = Supplier / PO Ref / PO Date,
+                   col 2 = IAR Number / IAR Date / Partial,
+                   col 3 = Supply Officer / Inspected By / Status. */
+                let html=`<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px 14px;background:#f8fcff;border:1px solid #e2f0fb;border-radius:8px;padding:12px;margin-bottom:12px;color:#333;">`;
+                html+=`<div><strong>Supplier:</strong> ${data.header.supplier_name||'N/A'}</div><div><strong>IAR No.:</strong> <span title="${data.header.iar_number||''}">${shortDelNum(data.header.iar_number||'-')}</span></div><div><strong>Supply Officer:</strong> ${data.header.supply_officer||'-'}</div>`;
+                html+=`<div><strong>PO Ref No.:</strong> ${data.header.po_reference_number||'-'}</div><div><strong>IAR Date:</strong> ${fmtViewDate(data.header.iar_date||data.header.delivery_date)}</div><div><strong>Inspected By:</strong> ${data.header.inspected_by||'-'}</div>`;
+                html+=`<div><strong>P.O. Date:</strong> ${fmtViewDate(data.header.po_date)}</div><div><strong>Partial:</strong> ${data.header.is_partial? 'Yes':'No'}</div><div><strong>Status:</strong> <span class="badge badge-${(data.header.status||'').toLowerCase()}">${data.header.status}</span></div>`;
                 html+=`</div>`;
                 html+=`<table class="item-table"><thead><tr><th>Item</th><th>Ordered</th><th>Received</th><th>Price</th><th>Total</th></tr></thead><tbody>`;
                 data.items.forEach(i=>{
                     const clr = i.received_quantity >= i.ordered_quantity ? '#2e7d32' : '#c62828';
                     html+=`<tr><td><strong>${i.item_name}</strong></td><td>${i.ordered_quantity}</td><td style="font-weight:700;color:${clr}">${i.received_quantity} / ${i.ordered_quantity}</td><td>₱ ${Number(i.price).toLocaleString('en-US',{minimumFractionDigits:2, maximumFractionDigits:2})}</td><td>₱ ${Number(i.total_price).toLocaleString('en-US',{minimumFractionDigits:2, maximumFractionDigits:2})}</td></tr>`;
                 });
-                html+=`</tbody></table>`;
-                // Footer total: every record (partial or complete) sums its
-                // actually-delivered lines (received qty x delivery price).
+                // Footer Grand Total (left side) sums actually-delivered lines
+                // (received qty x delivery price).
                 const grandTotal=(data.items||[]).reduce((a,i)=>a+(Number(i.received_quantity||0)*Number(i.price||0)),0);
+                html+=`</tbody></table>`;
                 const gtot2=document.getElementById('view-modal-grand-total');
-                if(gtot2) gtot2.innerHTML=`Grand Total: <span>${fmtPeso(grandTotal)}</span>`;
+                if(gtot2) gtot2.innerHTML=`Grand Total: <span>₱ ${grandTotal.toLocaleString('en-US',{minimumFractionDigits:2, maximumFractionDigits:2})}</span>`;
                 if(data.header.status==='Pending'){
                     html+=`<div style="margin-top:10px;padding:8px 10px;background:#fff3cd;border:1px solid #ffe082;border-radius:6px;font-size:11px;color:#856404;">Pending — stock not credited. Approve via professional confirmation to ingest.</div>`;
                     if(approveArea){
@@ -347,6 +377,47 @@
             // Also prevent refresh double-submit: clear after 5s
             setTimeout(() => sessionStorage.removeItem(key), 5000);
             form.submit();
+        }
+
+        /* IAR delete two-step (Admin page only): confirm modal, then
+           admin-password gate posting the hidden delete form. */
+        let deleteIarId = null;
+        function openDeleteIarModal(iarId, iarNumber) {
+            deleteIarId = iarId;
+            const label = document.getElementById('delete-iar-number-text');
+            if (label) label.textContent = iarNumber || ('IAR-' + iarId);
+            const m = document.getElementById('delete-iar-modal');
+            if (m) m.classList.remove('hidden');
+        }
+        function closeDeleteIarModal() {
+            deleteIarId = null;
+            const m = document.getElementById('delete-iar-modal');
+            if (m) m.classList.add('hidden');
+        }
+        function confirmDeleteIar() {
+            if (!deleteIarId) return;
+            const src = document.getElementById('delete-iar-number-text');
+            const dst = document.getElementById('delete-iar-password-number-text');
+            if (dst) dst.textContent = src ? src.textContent : ('IAR-' + deleteIarId);
+            const pw = document.getElementById('delete-iar-password');
+            if (pw) pw.value = '';
+            const form = document.getElementById('delete-iar-form');
+            if (form) form.action = '/delivery/delete/' + deleteIarId;
+            const m1 = document.getElementById('delete-iar-modal');
+            if (m1) m1.classList.add('hidden');
+            const m2 = document.getElementById('delete-iar-password-modal');
+            if (m2) {
+                m2.classList.remove('hidden');
+                setTimeout(function () { if (pw) pw.focus(); }, 60);
+            }
+        }
+        function backToDeleteIarModal() {
+            const m2 = document.getElementById('delete-iar-password-modal');
+            if (m2) m2.classList.add('hidden');
+            if (deleteIarId) {
+                const m1 = document.getElementById('delete-iar-modal');
+                if (m1) m1.classList.remove('hidden');
+            }
         }
 
         /* Merged-print selection: Received-only checkboxes + counter button (mirrors pr_logic.js). */

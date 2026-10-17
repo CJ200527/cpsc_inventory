@@ -151,6 +151,100 @@
 
         .dashboard-container { padding: 22px 28px; overflow: visible; flex: 1; display: flex; flex-direction: column; gap: 18px; }
 
+        /* ROW 0: Users KPI Cards (4-column grid, icon-left layout — ported
+           verbatim from admin_dashboard.css; badge-green added) */
+        .dashboard-card-container.transparent-section {
+            background: transparent;
+            border: none;
+            box-shadow: none;
+            padding: 0;
+        }
+        .cards-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 14px;
+        }
+        .metric-card {
+            background-color: #ffffff;
+            border-radius: 12px;
+            padding: 20px 18px;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.04);
+            border: 1px solid #e0e0e0;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            gap: 8px;
+            min-height: 140px;
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+        }
+        .metric-card:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 8px 22px rgba(0, 0, 0, 0.08);
+        }
+        .metric-main {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 16px;
+            margin-top: 6px;
+            text-align: center;
+        }
+        .metric-text {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            min-width: 0;
+            align-items: center;
+        }
+        .metric-title {
+            font-size: 11.5px;
+            font-weight: 700;
+            text-transform: uppercase;
+            text-align: center;
+            color: #333333;
+            letter-spacing: 0.5px;
+        }
+        .metric-icon-box {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .metric-badge {
+            width: 44px;
+            height: 44px;
+            border-radius: 8px;
+            border: 1px solid #d0dbe5;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .metric-badge .kpi-icon { width: 24px; height: 24px; }
+        .metric-badge.badge-red { background: #fdecea; border-color: #f5c6cb; color: #c62828; }
+        .metric-badge.badge-blue { background: #e1f3fe; border-color: #b6dcf5; color: #0277bd; }
+        .metric-badge.badge-amber { background: #fef6e0; border-color: #ffe082; color: #b26a00; }
+        .metric-badge.badge-green { background: #e8f5e9; border-color: #c8e6c9; color: #2e7d32; }
+        .metric-value {
+            font-size: 28px;
+            font-style: italic;
+            font-weight: 700;
+            color: #2c3e50;
+        }
+        .metric-sub {
+            font-size: 11.5px;
+            color: #888888;
+            text-align: center;
+            margin-top: 10px;
+        }
+        @media (max-width: 1100px) {
+            .cards-grid { grid-template-columns: repeat(2, 1fr); }
+        }
+        @media (max-width: 640px) {
+            .cards-grid { grid-template-columns: 1fr; }
+            .metric-main { gap: 10px; }
+        }
+
         /* CONTROL BAR & SEARCH */
         .control-card {
             background-color: #ffffff; border-radius: 12px; padding: 16px 22px;
@@ -201,6 +295,7 @@
         }
         .badge-approved { background-color: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
         .badge-pending { background-color: #fff3cd; color: #856404; border: 1px solid #ffeeba; }
+        .badge-rejected { background-color: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
 
         .action-cell { display: flex; align-items: center; gap: 8px; }
         /* Minimalist ledger actions: quiet monochrome icon buttons — unified 32px refresh (matches admin_dashboard perfect) */

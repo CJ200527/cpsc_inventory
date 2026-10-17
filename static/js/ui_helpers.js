@@ -86,6 +86,29 @@ document.addEventListener('click', function (e) {
     } catch (err) {}
     setTimeout(function () { window.location.href = href; }, INTERACTIVE_TOAST_DELAY);
 }, true);
+/* ---- header suggestion memory (datalist dataset) ----
+   Any input with data-remember="<datalist-id>" saves its typed value into
+   that datalist on change, so the next form offers it as a suggestion.
+   Suggestion-only: never auto-fills, never validates. The server feeds the
+   baseline via existing_* loops; this adds session-typed values live. */
+document.addEventListener('change', function (e) {
+    var inp = e.target;
+    if (!inp || inp.tagName !== 'INPUT' || !inp.getAttribute) return;
+    var dlId = inp.getAttribute('data-remember');
+    if (!dlId) return;
+    var v = (inp.value || '').trim();
+    if (!v) return;
+    var dl = document.getElementById(dlId);
+    if (!dl) return;
+    var key = v.toLowerCase();
+    var opts = dl.querySelectorAll('option');
+    for (var i = 0; i < opts.length; i++) {
+        if ((opts[i].value || '').trim().toLowerCase() === key) return;
+    }
+    var opt = document.createElement('option');
+    opt.value = v;
+    dl.appendChild(opt);
+});
 function updateClock(){
     const now = new Date();
     const clockEl = document.getElementById('live-clock');
@@ -274,3 +297,26 @@ try {
                 setTimeout(() => { skeleton.style.display = 'none'; }, 400);
             }, 1200);
         });
+
+/* ---- password reveal toggle (shared, all password boxes) ----
+   Bound on mousedown + preventDefault so the click never blurs the field
+   (a plain click would drop focus and recreate the vanishing-eye bug).
+   Swaps type + glyph; value, focus, and fx21/meter state are untouched. */
+function togglePwVisibility(btn, ev) {
+    if (ev && ev.preventDefault) ev.preventDefault();
+    if (!btn) return false;
+    var wrap = btn.closest('.fx21-field, .input-wrapper, .auth-box') || btn.parentElement;
+    var input = wrap ? wrap.querySelector('input[type="password"], input[data-pw-on="1"]') : null;
+    if (!input) return false;
+    var show = input.getAttribute('type') === 'password';
+    input.setAttribute('type', show ? 'text' : 'password');
+    if (show) input.setAttribute('data-pw-on', '1');
+    else input.removeAttribute('data-pw-on');
+    var use = btn.querySelector('use');
+    if (use) use.setAttribute('href', show ? '#i-eye-off' : '#i-eye');
+    var label = show ? 'Hide password' : 'Show password';
+    btn.setAttribute('aria-label', label);
+    btn.setAttribute('title', label);
+    try { input.focus({ preventScroll: true }); } catch (e) { try { input.focus(); } catch (_e) {} }
+    return false;
+}

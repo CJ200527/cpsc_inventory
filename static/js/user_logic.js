@@ -63,6 +63,19 @@
         function closeDeleteUserModal() {
             document.getElementById('delete-user-modal').classList.add('hidden');
         }
+        /* Delete-user password gate (step 2): native POST carries the password. */
+        function confirmDeleteUser() {
+            document.getElementById('delete-user-password-name-text').innerText =
+                document.getElementById('delete-user-name-text').innerText || 'this account';
+            document.getElementById('delete-user-password').value = '';
+            document.getElementById('delete-user-modal').classList.add('hidden');
+            document.getElementById('delete-user-password-modal').classList.remove('hidden');
+            setTimeout(function () { document.getElementById('delete-user-password').focus(); }, 60);
+        }
+        function backToDeleteUserModal() {
+            document.getElementById('delete-user-password-modal').classList.add('hidden');
+            document.getElementById('delete-user-modal').classList.remove('hidden');
+        }
     
         document.addEventListener('DOMContentLoaded', function() {
             const isFromLogin = document.referrer.includes('/login');

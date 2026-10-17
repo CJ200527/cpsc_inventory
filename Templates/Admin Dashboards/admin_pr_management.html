@@ -7,6 +7,8 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/input_box_enlargement.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/modals.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_pr.css') }}">
+    <!-- GLASS PILOT (remove this line to revert to the flat theme) -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/glass-theme.css') }}?v=3">
 </head>
 <body>
     <div id="toast-container" class="toast-container">
@@ -41,18 +43,16 @@
             </div>
 
                         <div class="nav-menu">
-                <div class="nav-group-label">Dashboard</div>
                 <a href="{{ url_for('admin_dashboard') }}" class="nav-btn nav-sec-admin"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-dashboard"/></svg></span><span>Dashboard</span></a>
-                <div class="nav-group-label">Procurement</div>
+                <div class="nav-group-label">Operations</div>
                 <a href="{{ url_for('pr_management') }}" class="nav-btn nav-sec-procurement active"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-pr"/></svg></span><span>Submit PR</span></a>
                 <a href="{{ url_for('delivery_dashboard') }}" class="nav-btn nav-sec-procurement"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-iar"/></svg></span><span>Receive IAR</span></a>
-                <div class="nav-group-label">Operations</div>
                 <a href="{{ url_for('admin_withdraw_dashboard') }}" class="nav-btn nav-sec-operations"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-withdraw"/></svg></span><span>Withdraw</span></a>
                 <a href="{{ url_for('admin_return_dashboard') }}" class="nav-btn nav-sec-operations"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-return"/></svg></span><span>Return</span></a>
-                <div class="nav-group-label">Stocks</div>
+                <div class="nav-group-label">Inventory</div>
                 <a href="{{ url_for('admin_inventory_dashboard') }}" class="nav-btn nav-sec-stocks"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-inventory"/></svg></span><span>Stock Inventory</span></a>
-                <a href="{{ url_for('admin_products') }}" class="nav-btn nav-sec-stocks"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-product"/></svg></span><span>Product</span></a>
                 <div class="nav-group-label">Others</div>
+                <a href="{{ url_for('admin_products') }}" class="nav-btn nav-sec-stocks"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-product"/></svg></span><span>Product</span></a>
                 <a href="{{ url_for('reports_hub') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-reports"/></svg></span><span>Reports</span></a>
                 <a href="{{ url_for('admin_users') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-users"/></svg></span><span>Users</span></a>
                 <a href="{{ url_for('admin_settings') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-settings"/></svg></span><span>Settings</span></a>
@@ -102,6 +102,66 @@
         <div class="dashboard-container">
             
 
+            <!-- ROW 0: PR KPI Cards (5-in-line, click filters the ledger) -->
+            <section class="dashboard-card-container transparent-section">
+                <div class="cards-grid">
+                    <a href="{{ url_for('pr_management') }}" class="metric-card" style="text-decoration:none;color:inherit;cursor:pointer;" title="View all purchase requests">
+                        <div class="metric-main">
+                            <div class="metric-icon-box"><span class="metric-badge badge-blue"><svg class="kpi-icon" aria-hidden="true"><use href="#k-pr"/></svg></span></div>
+                            <div class="metric-text">
+                                <div class="metric-title">All PRs</div>
+                                <div class="metric-value">{{ pr_kpi.total | default(0) }}</div>
+                            </div>
+                        </div>
+                        <div class="metric-sub">Count of all PR records</div>
+                    </a>
+
+                    <a href="{{ url_for('pr_management', status_filter='Pending') }}" class="metric-card" style="text-decoration:none;color:inherit;cursor:pointer;" title="View pending purchase requests">
+                        <div class="metric-main">
+                            <div class="metric-icon-box"><span class="metric-badge badge-amber"><svg class="kpi-icon" aria-hidden="true"><use href="#k-alert"/></svg></span></div>
+                            <div class="metric-text">
+                                <div class="metric-title">Pending PR</div>
+                                <div class="metric-value">{{ pr_kpi.pending | default(0) }}</div>
+                            </div>
+                        </div>
+                        <div class="metric-sub">Awaiting director decision</div>
+                    </a>
+
+                    <a href="{{ url_for('pr_management', status_filter='Approved') }}" class="metric-card" style="text-decoration:none;color:inherit;cursor:pointer;" title="View director-approved purchase requests">
+                        <div class="metric-main">
+                            <div class="metric-icon-box"><span class="metric-badge badge-blue"><svg class="kpi-icon" aria-hidden="true"><use href="#k-check"/></svg></span></div>
+                            <div class="metric-text">
+                                <div class="metric-title">Director Approved</div>
+                                <div class="metric-value">{{ pr_kpi.approved | default(0) }}</div>
+                            </div>
+                        </div>
+                        <div class="metric-sub">Cleared by director, awaiting procurement</div>
+                    </a>
+
+                    <a href="{{ url_for('pr_management', status_filter='Approved', po_status_filter='Approved') }}" class="metric-card" style="text-decoration:none;color:inherit;cursor:pointer;" title="View fully approved purchase requests">
+                        <div class="metric-main">
+                            <div class="metric-icon-box"><span class="metric-badge badge-green"><svg class="kpi-icon" aria-hidden="true"><use href="#k-checks"/></svg></span></div>
+                            <div class="metric-text">
+                                <div class="metric-title">Fully Approved</div>
+                                <div class="metric-value">{{ pr_kpi.dual | default(0) }}</div>
+                            </div>
+                        </div>
+                        <div class="metric-sub">Director + procurement cleared — ready for IAR</div>
+                    </a>
+
+                    <a href="{{ url_for('pr_management', status_filter='Rejected') }}" class="metric-card" style="text-decoration:none;color:inherit;cursor:pointer;" title="View rejected purchase requests">
+                        <div class="metric-main">
+                            <div class="metric-icon-box"><span class="metric-badge badge-red"><svg class="kpi-icon" aria-hidden="true"><use href="#k-reject"/></svg></span></div>
+                            <div class="metric-text">
+                                <div class="metric-title">Rejected PR</div>
+                                <div class="metric-value">{{ pr_kpi.rejected | default(0) }}</div>
+                            </div>
+                        </div>
+                        <div class="metric-sub">Director-rejected plus procurement-rejected</div>
+                    </a>
+                </div>
+            </section>
+
             <!-- CONTROL BAR -->
             <!-- ===== CONTROL BAR (Search + Date Filter + Refresh + Add) ===== -->
             <div class="control-card">
@@ -136,7 +196,7 @@
                                         <option value="All" {% if status_filter == 'All' %}selected{% endif %}>All</option>
                                         <option value="Pending" {% if status_filter == 'Pending' %}selected{% endif %}>Pending</option>
                                         <option value="Approved" {% if status_filter == 'Approved' %}selected{% endif %}>Approved</option>
-                                        <option value="Rejected" {% if status_filter == 'Rejected' %}selected{% endif %}>Rejected</option>
+                                        <option value="Rejected" {% if status_filter == 'Rejected' %}selected{% endif %}>Rejected (any stage)</option>
                                     </select><span class="focus-border"><i></i></span></div>
                                 </div>
                                 <div class="filter-field">
@@ -157,7 +217,7 @@
                     </div>
 
                     <button type="button" class="btn-add-primary" onclick="openAddModal()">+ Create PR</button>
-                    <a href="{{ url_for('pr_import') }}" class="btn-add-primary" style="text-decoration:none;" title="Import a PR from Excel (coming soon)">Import</a>
+                    <button type="button" class="btn-add-primary" onclick="openImportModal()" title="Import a PR from Excel">Import</button>
                     <a id="merge-print-btn" href="#" class="btn-add-primary is-disabled" style="text-decoration:none;" title="Select 2+ Approved PRs to merge">🖨 Print Merged (0)</a>
                 </div>
             </div>
@@ -182,7 +242,7 @@
                             {% for r in requests %}
                             <tr>
                                 <td style="text-align:center;">{% if r.status == 'Approved' and (r.po_status or 'Pending') != 'Rejected' %}<input type="checkbox" class="merge-check" value="{{ r.pr_id }}" title="Include in merged print">{% endif %}</td>
-                                <td><strong>{{ r.pr_number | short_pr }}</strong></td>
+                                <td><strong>{{ r.pr_number | short_pr }}</strong>{% if (r.source or 'Encoded') == 'Imported' %}<br><span class="badge badge-imported" title="Created by Excel import" style="margin-top:4px;">Imported</span>{% endif %}</td>
                                 <td>{{ r.Lastname }} ({{ r.Role|lower }})</td>
                                 <td>{{ r.date_requested | ph_datetime }}</td>
                                 <td><span class="price-badge">₱ {{ "{:,.2f}".format(r.total_price or 0) }}</span></td>
@@ -195,6 +255,7 @@
                                             <button type="button" class="btn-action btn-edit" title="Edit PR (Pending only)" onclick="openEditPrModal({{ r.pr_id }})"><svg class="act-icon" aria-hidden="true"><use href="#i-edit"/></svg></button>
                                             <button type="button" class="btn-action btn-approve" title="Approve PR" onclick="openPrConfirmModal('approve', {{ r.pr_id }}, '{{ r.pr_number }}')"><svg class="act-icon" aria-hidden="true"><use href="#i-check"/></svg></button>
                                             <button type="button" class="btn-action btn-reject" title="Reject PR" onclick="openPrConfirmModal('reject', {{ r.pr_id }}, '{{ r.pr_number }}')"><svg class="act-icon" aria-hidden="true"><use href="#i-disapprove"/></svg></button>
+                                            <button type="button" class="btn-action btn-delete" title="Delete PR (Pending only)" onclick="openDeletePrModal({{ r.pr_id }}, '{{ r.pr_number }}')"><svg class="act-icon" aria-hidden="true"><use href="#i-trash"/></svg></button>
                                         {% elif r.status == 'Approved' and (r.po_status or 'Pending') == 'Pending' %}
                                             <button type="button" class="btn-action btn-approve" title="Procurement approved — eligible for IAR" onclick="openPrConfirmModal('po_approve', {{ r.pr_id }}, '{{ r.pr_number }}')"><svg class="act-icon" aria-hidden="true"><use href="#i-check"/></svg></button>
                                             <button type="button" class="btn-action btn-reject" title="Procurement rejected — stays history" onclick="openPrConfirmModal('po_reject', {{ r.pr_id }}, '{{ r.pr_number }}')"><svg class="act-icon" aria-hidden="true"><use href="#i-disapprove"/></svg></button>
@@ -225,19 +286,12 @@
                 <div class="form-section-card section-1">
                     <h4>Section 1: PR Header</h4>
                     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;">
-                    <!-- COL 1: number + fund -->
+                    <!-- COL 1: number -->
                     <div style="display:flex;flex-direction:column;gap:14px;">
                         <div class="fx21-field fx21-inline">
                             <label for="pr-number-preview">PR Number:</label>
                             <div class="fx21-box">
                             <input type="text" id="pr-number-preview" class="effect-21" readonly tabindex="-1" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background-color:#e9ecef;cursor:not-allowed;">
-                            <span class="focus-border"><i></i></span>
-                            </div>
-                        </div>
-                        <div class="fx21-field fx21-inline">
-                            <label for="pr-fund-source">Fund Source:</label>
-                            <div class="fx21-box">
-                            <input type="text" id="pr-fund-source" name="fund_source" class="effect-21" placeholder="e.g. Fund 05" required autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
                             <span class="focus-border"><i></i></span>
                             </div>
                         </div>
@@ -267,6 +321,7 @@
                     <thead>
                         <tr>
                             <th>Item Name *</th>
+                            <th>Fund Source *</th>
                             <th>Category</th>
                             <th>Unit</th>
                             <th>Size</th>
@@ -283,6 +338,12 @@
                 <datalist id="unit-options">
                     {% for unit in existing_units %}
                     <option value="{{ unit }}"></option>
+                    {% endfor %}
+                </datalist>
+                <!-- Fund autocomplete: previously used fund sources, still typable for new values (required per row) -->
+                <datalist id="fund-source-options">
+                    {% for f in existing_funds %}
+                    <option value="{{ f }}"></option>
                     {% endfor %}
                 </datalist>
 
@@ -315,19 +376,12 @@
                 <div class="form-section-card section-1">
                     <h4>Section 1: PR Header</h4>
                     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;">
-                    <!-- COL 1: number + fund -->
+                    <!-- COL 1: number -->
                     <div style="display:flex;flex-direction:column;gap:14px;">
                         <div class="fx21-field fx21-inline">
                             <label for="edit-pr-number">PR Number:</label>
                             <div class="fx21-box">
                             <input type="text" id="edit-pr-number" class="effect-21" readonly tabindex="-1" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background-color:#e9ecef;cursor:not-allowed;">
-                            <span class="focus-border"><i></i></span>
-                            </div>
-                        </div>
-                        <div class="fx21-field fx21-inline">
-                            <label for="edit-fund-source">Fund Source:</label>
-                            <div class="fx21-box">
-                            <input type="text" name="fund_source" id="edit-fund-source" class="effect-21 has-content" value="Fund 05" required oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
                             <span class="focus-border"><i></i></span>
                             </div>
                         </div>
@@ -357,6 +411,7 @@
                     <thead>
                         <tr>
                             <th>Item Name *</th>
+                            <th>Fund Source *</th>
                             <th>Category</th>
                             <th>Unit</th>
                             <th>Size</th>
@@ -388,7 +443,7 @@
 
     <!-- VIEW PR DETAILS MODAL -->
     <div id="view-modal" class="modal-overlay hidden pr-modal" data-bs-backdrop="static" data-bs-keyboard="false">
-        <div class="modal-box" style="width:960px;">
+        <div class="modal-box" style="width:1320px;max-width:94vw;">
             <div class="modal-header">
                 <h3 id="view-pr-number">PR Details</h3>
             </div>
@@ -439,11 +494,98 @@
     </div>
     <form id="pr-confirm-form" method="POST" style="display:none;"></form>
 
+    <!-- PR EXCEL IMPORT MODAL (paper-mirror .xlsx, validate-first, split by Source) -->
+    <div id="import-modal" class="modal-overlay hidden" data-bs-backdrop="static" data-bs-keyboard="false">
+        <div class="modal-box" style="width:520px; max-width:95%;">
+            <div class="modal-header">
+                <h3>Import PR from Excel</h3>
+            </div>
+            <form method="POST" action="{{ url_for('pr_import_upload') }}" enctype="multipart/form-data" id="import-form" onsubmit="return submitImportForm(event)">
+                <div style="font-size:12px;color:#333;background:#e8f4fd;border:1px solid #b6dcf5;border-radius:8px;padding:12px 14px;margin-bottom:14px;">
+                    Template columns: Source | Item | Qty | Unit | Price | Category | Size | Details.
+                    Rows split into one PR per Source. <a href="{{ url_for('pr_import_template') }}">Download template</a>
+                </div>
+                <div id="import-errors" class="hidden" style="font-size:12px;color:#721c24;background:#f8d7da;border:1px solid #f5c6cb;border-radius:8px;padding:12px 14px;margin-bottom:14px;"></div>
+                <label class="settings-field-label" for="import-file">Excel file (.xlsx)</label>
+                <div style="margin-bottom:16px;"><input type="file" id="import-file" name="import_file" accept=".xlsx,.xlsm" required style="font-size:12px;"></div>
+                <label class="settings-field-label" for="import-date">Date (defaults today, never future)</label>
+                <div class="fx21-field" style="max-width:240px;margin-bottom:6px;"><input type="date" id="import-date" name="date_requested" class="effect-21"><span class="focus-border"><i></i></span></div>
+                <div class="modal-buttons">
+                    <button type="button" class="btn-modal-cancel" onclick="closeImportModal()">Cancel</button>
+                    <button type="submit" class="btn-modal-save btn-confirm-go">Upload &amp; Preview</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- PR IMPORT SPLIT-PREVIEW MODAL (fetch-populated, native confirm POST) -->
+    <div id="import-preview-modal" class="modal-overlay hidden pr-modal" data-bs-backdrop="static" data-bs-keyboard="false">
+        <div class="modal-box pr-modal-large">
+            <div class="modal-header">
+                <h3>Confirm PR Import</h3>
+            </div>
+            <form method="POST" action="{{ url_for('pr_import_confirm') }}" id="import-confirm-form">
+                <div class="pr-modal-header">
+                    <p id="import-preview-sub" style="font-size:11px; color:#0d47a1; margin:0;"></p>
+                </div>
+                <div class="pr-modal-body" id="import-preview-body"></div>
+                <input type="hidden" name="preview_token" id="import-preview-token" value="">
+                <div class="modal-buttons">
+                    <button type="button" class="btn-modal-cancel" onclick="backToImportModal()">Back</button>
+                    <button type="submit" class="btn-modal-save btn-confirm-go">Confirm Import</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- PR DELETE CONFIRM MODAL (step 1: explicit yes, 520px decision shell) -->
+    <div id="delete-pr-modal" class="modal-overlay hidden" data-bs-backdrop="static" data-bs-keyboard="false">
+        <div class="modal-box" style="width:520px; max-width:95%;">
+            <div class="modal-header">
+                <div style="display:flex; align-items:center; gap:10px;">
+                    <div style="width:38px; height:38px; background:#fdecea; border:1px solid #f5c6cb; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:18px; color:#c62828;"><svg class="act-icon" aria-hidden="true"><use href="#i-trash"/></svg></div>
+                    <div>
+                        <h3 style="font-size:17px; margin:0;">Delete Purchase Request</h3>
+                        <p style="font-size:11px; color:#666; margin:0;">Pending records only — this is permanent</p>
+                    </div>
+                </div>
+            </div>
+            <div style="font-size:12.5px;color:#333;background:#fff8e1;border:1px solid #ffe082;border-radius:8px;padding:14px;margin-bottom:6px;">
+                <p style="margin:0;">Are you sure you want to delete <strong id="delete-pr-number-text">PR-000</strong>? Its line items go with it. This cannot be undone.</p>
+            </div>
+            <div class="modal-buttons" style="justify-content:flex-end;">
+                <button type="button" class="btn-modal-cancel" onclick="closeDeletePrModal()">Cancel</button>
+                <button type="button" class="btn-modal-save btn-confirm-go" onclick="confirmDeletePr()">Yes, Delete</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- PR DELETE PASSWORD MODAL (step 2: admin password gate) -->
+    <div id="delete-pr-password-modal" class="modal-overlay hidden" data-bs-backdrop="static" data-bs-keyboard="false">
+        <div class="modal-box" style="width:520px; max-width:95%;">
+            <div class="modal-header">
+                <h3>Admin Password Required</h3>
+            </div>
+            <form method="POST" action="" id="delete-pr-form">
+                <div style="font-size:12.5px;color:#333;background:#f8fcff;border:1px solid #e2f0fb;border-radius:8px;padding:14px;margin-bottom:14px;">
+                    <p style="margin:0;">Enter an admin password to delete <strong id="delete-pr-password-number-text">PR-000</strong>.</p>
+                </div>
+                <label class="settings-field-label" for="delete-pr-password">Admin password</label>
+                <div class="auth-box fx21-field" style="margin-bottom:6px;"><input type="password" id="delete-pr-password" name="admin_password" class="effect-21" required autocomplete="new-password"><span class="focus-border"><i></i></span><button type="button" class="pw-toggle" title="Show password" aria-label="Show password" onmousedown="event.preventDefault()" onclick="togglePwVisibility(this)"><svg class="act-icon" aria-hidden="true"><use href="#i-eye"/></svg></button></div>
+                <div class="modal-buttons">
+                    <button type="button" class="btn-modal-cancel" onclick="backToDeletePrModal()">Cancel</button>
+                    <button type="submit" class="btn-modal-save btn-confirm-go">Confirm</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
 
     
     <script src="{{ url_for('static', filename='js/ui_helpers.js') }}"></script>
     <script src="{{ url_for('static', filename='js/action-icons.js') }}"></script>
     <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/kpi-icons.js') }}"></script>
     <script src="{{ url_for('static', filename='js/filter-panel.js') }}"></script>
     <script src="{{ url_for('static', filename='js/pr_logic.js') }}"></script>
 

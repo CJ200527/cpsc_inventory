@@ -15,6 +15,9 @@
 - **Passwords are plaintext.** Werkzeug hashing was fully removed on purpose.
   Never re-add it. `__pycache__` staleness once re-hashed passwords — always
   clear caches after Python edits.
+- **Midterm freeze (2026-09-27) LIFTED 2026-10-12 for final-stage scope:** per-PR
+  views, PR family/batch (decide-first), reports hub, visual overhaul, dark
+  mode. Verification protocol unchanged. All other laws stand verbatim.
 
 ## 2. Critical Rules (never violate)
 1. **Never alter backend bindings:** `input name=`, Jinja `{{ }}`, element `id=`
@@ -51,6 +54,15 @@
 - **PR numbers:** global ever-incrementing suffix (`MAX+1`, 3× retry on
   duplicate-key). Short display `PR-001` strips the date — cross-day twins
   are display collisions, not duplicates. Never "fix" by resetting.
+- **Fund source lives on PR lines (2026-10-15, replaces family/batch).**
+  `pr_items.fund_source` + `iar_items.fund_source` are REQUIRED per row
+  (free-typed, datalist memory, blank blocks save zero-writes). Same item on
+  different funds is allowed — fund joins the duplicate key
+  (`_normalize_pr_dup_key`, `prRowKey`), never product identity (catalog
+  variants stay fund-blind). Legacy `purchase_requests.fund_source` header
+  is kept warm with the distinct row funds (joined) until all readers move;
+  header inputs are gone from both PR templates. Approvals + IAR stay
+  per-PR (fund is who-pays, not a workflow splitter).
 - **Stock truth:** `products.current_stock` is the ledger; approval paths
   carry `FOR UPDATE` + double-injection guards (`status`, `approved_by`,
   `stock_movements`). `reference_type='IAR'` for IAR movements.
@@ -79,6 +91,19 @@
 - **Modals:** 520px decision shells, droplet entrance, no X buttons (explicit
   Cancel/Close footers), hidden-POST-form + JS opener pattern (never native
   `confirm()`).
+- **View modals (all 4 modules, both roles):** 1320px boxes (`94vw` cap);
+  header grids inherit modal size (never force 12px); button rows
+  right-aligned with centered Print icon+word; money totals live once in the
+  footer-left (IAR) and are never faked where no money exists (withdraw/return
+  show none). Detail-heavy columns stay in See Details, not list tables.
+- **Validation bubbles vs toasts:** row/field errors anchor with
+  `setCustomValidity()` + `reportValidity()` on the offending input (native
+  bubbles render above modals; typing clears them); `notifyErr()` toasts are
+  for form-level errors only (no-PR, date guards + fallback).
+- **Suggestion memory:** free-typed header boxes carry `list=` + `data-remember=`
+  datalists (server `existing_*` baseline + live `rememberDatalistValue()` in
+  `ui_helpers.js`); suggestions only, never auto-fill. Generic
+  `get_distinct_values(table, column)` (allowlisted) feeds them.
 - **fx21 fields:** structure `.fx21-field > input.effect-21 + span.focus-border`
   + label; box styling is inline per input; parked labels need 26px row rhythm.
   Focus draws the `#53c5f1` rounded border animation (focus-only, never glow).
@@ -95,10 +120,19 @@
   `kpi-icons.js`; all `currentColor`, arcs-free). Reuse across families
   (`i-view` magnifier for search boxes, `n-inventory` for stock states) —
   never draw a duplicate. New glyphs only for genuinely new actions
-  (`i-print` for print, `i-upload` tray for import). KPI badges: 44px, 8px radius, 1px bordered box,
-  section tint; centered icon + label-over-count + sub.
-- **Nav:** resting buttons borderless/transparent; hover + active = header
-  sky `#aae0f7`, borderless. Logout keeps red text + red-fill hover.
+  (`i-print` for print, `i-eye`/`i-eye-off` for the password reveal toggle).
+  Password boxes carry an always-visible `pw-toggle` (`togglePwVisibility()`,
+  `mousedown`-guarded so focus never drops); Edge native reveal suppressed.
+- **Nav (2026-10-17 rework, all 16 sheets):** Dashboard (no label) /
+  Operations: Submit PR · Receive IAR · Withdraw · Return / Inventory:
+  Stock Inventory / Others: Product · Report · Users · Settings (staff
+  Others = Product · Report); Log Out pinned bottom. Uniform black icons +
+  labels (logout stays red); hover + active = table-header blue `#53c5f1`
+  + white, instant snap (no color transition); sky active pill kept.
+- **Glass theme (2026-10-17, all sheets):** `glass-theme.css` add-on layer
+  (one `<link>`, `?v=` cache-busted) — blurred `cpsc_bg.jpg` + sky veil
+  backdrop, floating 18px sidebar, frosted header/KPI/table frames.
+  Print/login excluded. Rollback = delete the link.
 - **Motion (timing law — single source, no per-page tuning):** morph `.3s`
   out / `.5s` in (`tabOut`/`tabIn`), transition backdrop app chrome
   (`#eaf3f8`, never browser white); logout is NOT morphed (exit = plain
@@ -120,9 +154,29 @@
   Withdraw/Return amber); staff = same team-wide 5 minus IAR plus Available
   Products purple (no "My" — shared workspace; personal scoping lives only
   in My Recent Activity); inventory = 4 (Asset blue, Products purple
-  `#6a1b9a`, Low orange `#bf360c`, Out red). Badge = 44px box, 8px radius,
-  1px bordered, section tint; 24px glyph; centered icon + label-over-count
-  + sub. Five-in-one-line grid (inventory: four); linked to filtered queues.
+  `#6a1b9a`, Low orange `#bf360c`, Out red). PR module row = 5 (All blue
+  `k-pr`, Pending amber `k-alert`, Director blue `k-check`, Fully green
+  `k-checks`, Rejected red `k-reject`); Rejected counts rejected-at-any-stage
+  (director OR procurement). IAR module row = 5 (Count blue `k-iar`,
+  Complete green `k-checks`, Partial orange `k-alert`, Pending amber
+  `k-pending` hourglass, Injected blue `k-check`); Complete/Partial split on
+  `COALESCE(is_partial,0)`; Pending = not injected, Injected = Received.
+  Withdraw module row = 4 (Total blue `k-withdraw`, Pending amber `k-pending`,
+  Approved green `k-checks`, Rejected red `k-reject`); full live-status
+  coverage (`Issued` never set by code — no dead 5th).
+  Return module row = 4 (Total blue `k-return`, Pending amber `k-pending`,
+  Approved green `k-checks`, Rejected red `k-reject`).
+  Product catalog row = 5 (Total purple `k-products`, Stocked green `k-check`,
+  Consumables blue `k-consumable` stack, Tools amber `k-tools` mallet,
+  Equipment purple `k-equipment` crate); Stocked = `current_stock > 0`
+  (own `stock` filter, not the reorder-based In Stock).
+  Users row = 4, Admin page only (Total blue `k-users`, Active green
+  `k-check`, Pending amber `k-pending`, Rejected red `k-reject`);
+  `Approved_By`: 1 active, 0/NULL pending, 2 rejected (no DDL);
+  login admits `== 1` only; reject sets 2, re-approve restores.
+  Badge = 44px box, 8px radius, 1px bordered,
+  section tint; 24px glyph; centered icon + label-over-count + sub.
+  Five-in-one-line grid (inventory: four); linked to filtered queues.
 - **Header filter cluster (both dashboards):** active-label + white refresh
   + funnel beside the bell (not in the toolbelt); shared `filter-panel.js`
   binds it with zero per-page code; label + pills render black.
@@ -145,6 +199,14 @@
   already-returned SUM; withdraw qty can't drop below already-returned.
   Unserviceable auto-approve preserved on edit. RBAC: only User edit is
   admin-only. Picker lists returnable-only (issued − already > 0).
+- **Delete = Pending-only + own-admin-password gate:** trash (`i-trash`)
+  buttons render Admin-only on Pending rows (PR/IAR/Withdraw/Return/User/
+  Product); confirm modal → password modal (`auth-box`, `autocomplete=
+  new-password`) → native POST; routes re-check role + `BINARY` password +
+  status + children (`pr_items`/`iar_items`/`withdraw_items`/`return_items`
+  cascade; catalog/history/users-with-records blocked, self-delete blocked).
+  Approved records stay immutable history. Zero new hover CSS (global
+  red-Cancel + `btn-confirm-go` green already win).
 - **Filters:** anchored panel = relative wrap + absolute card + `.open` toggle + native mini-form; Start/End dates where applicable; Cancel + green Apply + Clear link; count badge = result rows (dot when empty); dashboard chart exception (no rows → active-count). Backend ranges validated (never future, from ≤ to).
 - **Bell:** `crud_notifications` single source; rows link filtered; own-voice labels; no Welcome (username + role pill + avatar).
 - **Print family:** standalone sheet, `@page` portrait, screen toolbar hidden
@@ -165,23 +227,41 @@
   display issues. Wipe policy: transactions only, keep `users` + `products`.
 
 ## 6. Key References
-- Routes: `/pr`, `/pr/print/<id>`, `/pr/print_merged`, `/pr/import` (stub;
-  gains modal + POST next), `/delivery/*` (IAR),
+- Routes: `/pr`, `/pr/print/<id>`, `/pr/print_merged`, `/pr/import` (modal +
+  validate-first POST + split-preview + confirm; template download),
+  `/delivery/*` (IAR),
   `/withdraw`, `/withdraw/print/<id>`, `/returns`, `/returns/print/<id>`,
-  `/inventory`, `/inventory/print`, `/inventory/import` (stub; gains modal +
-  POST next), `/admin/*`, `/api/settings`,
+  `/inventory`, `/inventory/print`, `/admin/*`, `/api/settings`,
   `/reports` (role redirect), `/admin/reports/comparative`,
   `/reports/comparative` (Admin + Staff).
-- Import (planned): openpyxl `.xlsx` templates, validate-all-first zero-writes,
+- Import (live: PR only) — openpyxl `.xlsx` templates, validate-all-first zero-writes,
   `source` column backfill (`Encoded` default, `Imported` badge; workflow
   ENUMs untouched), imported PRs land `Pending/Pending` for the normal flow.
+  PR import is LIVE (`crud_pr_import.py` + preview token store, one-shot).
+  No inventory import (decision: imports without history are meaningless —
+  stock enters only via the PR → IAR flow).
 - Core CRUD: `crud_pr` (numbering, duplicates, `set_po_status`),
   `crud_delivery` (IAR-native + aliases), `crud_inventory`, `crud_withdrawal`,
   `crud_returns`, `crud_products` (delete guards), `crud_users`, `crud_settings`,
   `crud_reports` (per-PR requested/delivered/outstanding/%, read-only).
 - Palette: sidebar `#f7f0e8` · active `#e1f3fe→#cbebfe` · accent `#53c5f1` ·
   header `#aae0f7` · body `#eaf3f8` · navy `#0d47a1`.
-- Clean slate (phpMyAdmin, FK checks off): DELETE `pr_items`,
-  `purchase_requests`, `iar_items`, `iar`, `items`, `withdraw_items`,
-  `withdraw`, `return_items`, ``return``, `stock_movements` (+ `products` only
-  for full reset); reset `AUTO_INCREMENT`; keep `users`.
+- Clean slate — USE THE SCRIPT FILES (never hand-SQL, the Temp one-off
+  skipped the stock zeroing and left phantom quantities once):
+  keep-variant `python Tables/PR_Delivery_Inventory_Withdraw_Return_Record_Clean.py`
+  (transactions wiped, `users` + `products` kept, product stock zeroed so no
+  ghost quantities survive, retained products deactivated `is_active=0` so the
+  ledger renders empty and re-wakes on the next IAR approval, counters reset) or
+  full-reset `python Tables/Database_Cleanup.py` (also clears `products`).
+  No orphan sweep lives in the keep-script (post-deactivation every retained
+  row looks like a draft — a sweep there would eat the catalog); litter is
+  prevented at the source by the PR-delete GC below.
+  Retained actives render as Out of Stock by design (ledger `is_active=1` gate).
+- PR delete garbage-collects orphan drafts (2026-10-15): `delete_purchase_request`
+  snapshots line `product_id`s, then `_delete_orphan_draft()` each
+  (draft-only + 6-table zero-reference gate, same transaction). Established /
+  history products can never match. Success flash reports the sweep count.
+- Final-stage queue (see SESSION for plan + decisions): per-PR remaining
+  views → fund-per-line DONE 2026-10-15 (family/batch dropped as unneeded) →
+  reports hub → visual overhaul → dark mode
+  (persist via `theme_mode`).

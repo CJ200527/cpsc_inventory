@@ -6,6 +6,8 @@
     <title>CPSC Inventory - Staff Portal</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/modals.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/staff_dashboard.css') }}">
+    <!-- GLASS THEME (remove this line to revert to the flat theme) -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/glass-theme.css') }}?v=3">
 </head>
 <body>
     <!-- Skeleton Loader Overlay (matches dashboard structure) -->
@@ -83,15 +85,13 @@
 
             <!-- Staff-Specific Menu Options -->
                         <div class="nav-menu">
-                <div class="nav-group-label">Dashboard</div>
                 <a href="{{ url_for('staff_dashboard') }}" class="nav-btn nav-sec-admin active"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-dashboard"/></svg></span><span>Dashboard</span></a>
-                <div class="nav-group-label">Procurement</div>
+                <div class="nav-group-label">Operations</div>
                 <a href="{{ url_for('pr_management') }}" class="nav-btn nav-sec-procurement"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-pr"/></svg></span><span>Submit PR</span></a>
                 <a href="{{ url_for('delivery_dashboard') }}" class="nav-btn nav-sec-procurement"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-iar"/></svg></span><span>Receive IAR</span></a>
-                <div class="nav-group-label">Operations</div>
                 <a href="{{ url_for('staff_withdraw_dashboard') }}" class="nav-btn nav-sec-operations"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-withdraw"/></svg></span><span>Withdraw</span></a>
                 <a href="{{ url_for('staff_return_dashboard') }}" class="nav-btn nav-sec-operations"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-return"/></svg></span><span>Return</span></a>
-                <div class="nav-group-label">Stocks</div>
+                <div class="nav-group-label">Inventory</div>
                 <a href="{{ url_for('staff_inventory_dashboard') }}" class="nav-btn nav-sec-stocks"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-inventory"/></svg></span><span>Stock Inventory</span></a>
                 <a href="{{ url_for('staff_products') }}" class="nav-btn nav-sec-stocks"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-product"/></svg></span><span>Product</span></a>
                 <div class="nav-group-label">Others</div>

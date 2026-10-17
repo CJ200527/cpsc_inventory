@@ -109,6 +109,33 @@
             text-align: left;
         }
 
+        /* Small helper line under a field (role meaning, approval wait). */
+        .field-hint {
+            font-size: 11px;
+            color: #666666;
+            margin-top: 6px;
+            line-height: 1.4;
+        }
+
+        /* Signup password strength meter (auth.js paints level + color). */
+        .pw-meter {
+            height: 6px;
+            border-radius: 3px;
+            background: #e0e0e0;
+            overflow: hidden;
+        }
+        .pw-meter-fill {
+            height: 100%;
+            width: 0;
+            border-radius: 3px;
+            transition: width 0.2s ease, background 0.2s ease;
+        }
+        .pw-strength-label {
+            font-size: 11px;
+            font-weight: 600;
+            margin-top: 4px;
+        }
+
         .input-group label {
             display: block;
             font-size: 12px;
@@ -153,6 +180,7 @@
             border-radius: 4px;
             padding: 0 10px;
             transition: all 0.25s ease;
+            position: relative;
         }
 
         .input-wrapper:hover {

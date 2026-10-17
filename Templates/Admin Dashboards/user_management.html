@@ -6,6 +6,8 @@
     <title>CPSC Inventory - User Management</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/modals.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/user_management.css') }}">
+    <!-- GLASS THEME (remove this line to revert to the flat theme) -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/glass-theme.css') }}?v=3">
 </head>
 <body>
     <div id="toast-container" class="toast-container">
@@ -37,15 +39,13 @@
             </div>
 
                         <div class="nav-menu">
-                <div class="nav-group-label">Dashboard</div>
                 <a href="{{ url_for('admin_dashboard') }}" class="nav-btn nav-sec-admin"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-dashboard"/></svg></span><span>Dashboard</span></a>
-                <div class="nav-group-label">Procurement</div>
+                <div class="nav-group-label">Operations</div>
                 <a href="{{ url_for('pr_management') }}" class="nav-btn nav-sec-procurement"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-pr"/></svg></span><span>Submit PR</span></a>
                 <a href="{{ url_for('delivery_dashboard') }}" class="nav-btn nav-sec-procurement"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-iar"/></svg></span><span>Receive IAR</span></a>
-                <div class="nav-group-label">Operations</div>
                 <a href="{{ url_for('admin_withdraw_dashboard') }}" class="nav-btn nav-sec-operations"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-withdraw"/></svg></span><span>Withdraw</span></a>
                 <a href="{{ url_for('admin_return_dashboard') }}" class="nav-btn nav-sec-operations"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-return"/></svg></span><span>Return</span></a>
-                <div class="nav-group-label">Stocks</div>
+                <div class="nav-group-label">Inventory</div>
                 <a href="{{ url_for('admin_inventory_dashboard') }}" class="nav-btn nav-sec-stocks"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-inventory"/></svg></span><span>Stock Inventory</span></a>
                 <a href="{{ url_for('admin_products') }}" class="nav-btn nav-sec-stocks"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-product"/></svg></span><span>Product</span></a>
                 <div class="nav-group-label">Others</div>
@@ -98,6 +98,55 @@
             <!-- Flash Notifications -->
             
 
+            <!-- ROW 0: Users KPI Cards (4-in-line, click filters the ledger) -->
+            <section class="dashboard-card-container transparent-section">
+                <div class="cards-grid">
+                    <a href="{{ url_for('admin_users') }}" class="metric-card" style="text-decoration:none;color:inherit;cursor:pointer;" title="View all users">
+                        <div class="metric-main">
+                            <div class="metric-icon-box"><span class="metric-badge badge-blue"><svg class="kpi-icon" aria-hidden="true"><use href="#k-users"/></svg></span></div>
+                            <div class="metric-text">
+                                <div class="metric-title">Total User</div>
+                                <div class="metric-value">{{ usr_kpi.total | default(0) }}</div>
+                            </div>
+                        </div>
+                        <div class="metric-sub">Count of all user accounts</div>
+                    </a>
+
+                    <a href="{{ url_for('admin_users', approval_filter='Approved') }}" class="metric-card" style="text-decoration:none;color:inherit;cursor:pointer;" title="View active users">
+                        <div class="metric-main">
+                            <div class="metric-icon-box"><span class="metric-badge badge-green"><svg class="kpi-icon" aria-hidden="true"><use href="#k-check"/></svg></span></div>
+                            <div class="metric-text">
+                                <div class="metric-title">Active User</div>
+                                <div class="metric-value">{{ usr_kpi.active | default(0) }}</div>
+                            </div>
+                        </div>
+                        <div class="metric-sub">Approved — can log in</div>
+                    </a>
+
+                    <a href="{{ url_for('admin_users', approval_filter='Pending') }}" class="metric-card" style="text-decoration:none;color:inherit;cursor:pointer;" title="View pending users">
+                        <div class="metric-main">
+                            <div class="metric-icon-box"><span class="metric-badge badge-amber"><svg class="kpi-icon" aria-hidden="true"><use href="#k-pending"/></svg></span></div>
+                            <div class="metric-text">
+                                <div class="metric-title">Pending User</div>
+                                <div class="metric-value">{{ usr_kpi.pending | default(0) }}</div>
+                            </div>
+                        </div>
+                        <div class="metric-sub">Awaiting admin approval</div>
+                    </a>
+
+                    <a href="{{ url_for('admin_users', approval_filter='Rejected') }}" class="metric-card" style="text-decoration:none;color:inherit;cursor:pointer;" title="View rejected users">
+                        <div class="metric-main">
+                            <div class="metric-icon-box"><span class="metric-badge badge-red"><svg class="kpi-icon" aria-hidden="true"><use href="#k-reject"/></svg></span></div>
+                            <div class="metric-text">
+                                <div class="metric-title">Rejected User</div>
+                                <div class="metric-value">{{ usr_kpi.rejected | default(0) }}</div>
+                            </div>
+                        </div>
+                        <div class="metric-sub">Rejected — login blocked</div>
+                    </a>
+                </div>
+            </section>
+
             <!-- SEARCH AND FILTER CONTROLS BAR -->
             <!-- ===== CONTROL BAR (Search + Date Filter + Refresh + Add) ===== -->
             <div class="control-card">
@@ -133,6 +182,7 @@
                                         <option value="All" {% if approval_filter == 'All' %}selected{% endif %}>All</option>
                                         <option value="Approved" {% if approval_filter == 'Approved' %}selected{% endif %}>Approved</option>
                                         <option value="Pending" {% if approval_filter == 'Pending' %}selected{% endif %}>Pending</option>
+                                        <option value="Rejected" {% if approval_filter == 'Rejected' %}selected{% endif %}>Rejected</option>
                                     </select><span class="focus-border"><i></i></span></div>
                                 </div>
                                 <div class="filter-field">
@@ -184,6 +234,8 @@
                                 <td>
                                     {% if u.is_approved == 1 %}
                                         <span class="badge badge-approved">Yes</span>
+                                    {% elif u.is_approved == 2 %}
+                                        <span class="badge badge-rejected">Rejected</span>
                                     {% else %}
                                         <span class="badge badge-pending">Pending</span>
                                     {% endif %}
@@ -203,8 +255,8 @@
                                              <svg class="act-icon" aria-hidden="true"><use href="#i-edit"/></svg>
                                         </button>
 
-                                        {% if u.is_approved == 0 %}
-                                        <!-- Approve Action Button -->
+                                        {% if u.is_approved != 1 %}
+                                        <!-- Approve Action Button (admits Pending, re-admits Rejected) -->
                                         <form method="POST" action="/admin/users/approve/{{ u.user_id }}?search={{ search }}&date_filter={{ date_filter }}">
                                             <button type="submit" class="btn-action btn-approve" title="Approve Account"><svg class="act-icon" aria-hidden="true"><use href="#i-check"/></svg></button>
                                         </form>
@@ -213,7 +265,7 @@
                                         {% if u.is_approved == 1 %}
                                         <!-- Reject Action Button -->
                                         <form method="POST" action="/admin/users/reject/{{ u.user_id }}?search={{ search }}&date_filter={{ date_filter }}">
-                                            <button type="submit" class="btn-action btn-reject" title="Reject / Set Pending"><svg class="act-icon" aria-hidden="true"><use href="#i-disapprove"/></svg></button>
+                                            <button type="submit" class="btn-action btn-reject" title="Reject"><svg class="act-icon" aria-hidden="true"><use href="#i-disapprove"/></svg></button>
                                         </form>
                                         {% endif %}
 
@@ -221,7 +273,7 @@
                                         <button type="button" class="btn-action btn-delete" title="Delete User"
                                                 data-user-id="{{ u.user_id }}"
                                                 data-username="{{ u.username }}"
-                                                 onclick="openDeleteUserModal(this)"><svg class="act-icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+                                                 onclick="openDeleteUserModal(this)"><svg class="act-icon" aria-hidden="true"><use href="#i-trash"/></svg></button>
                                     </div>
                                 </td>
                             </tr>
@@ -317,10 +369,28 @@
             <div style="font-size:12.5px;color:#333;background:#fdf2f2;border:1px solid #f5c6cb;border-radius:8px;padding:14px;margin-bottom:6px;">
                 <p style="margin:0;">Are you sure you want to delete user account <strong id="delete-user-id-text">USR-000</strong> (<strong id="delete-user-name-text">—</strong>)? This action is permanent and cannot be undone.</p>
             </div>
+            <div class="modal-buttons" style="justify-content:flex-end;">
+                <button type="button" class="btn-modal-cancel" onclick="closeDeleteUserModal()">Cancel</button>
+                <button type="button" class="btn-modal-save btn-confirm-go" onclick="confirmDeleteUser()">Yes, Delete</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- DELETE USER PASSWORD MODAL (step 2: admin password gate) -->
+    <div id="delete-user-password-modal" class="modal-overlay hidden" data-bs-backdrop="static" data-bs-keyboard="false">
+        <div class="modal-box" style="width:520px; max-width:95%;">
+            <div class="modal-header">
+                <h3>Admin Password Required</h3>
+            </div>
             <form id="delete-user-form" method="POST" action="">
+                <div style="font-size:12.5px;color:#333;background:#f8fcff;border:1px solid #e2f0fb;border-radius:8px;padding:14px;margin-bottom:14px;">
+                    <p style="margin:0;">Enter an admin password to delete <strong id="delete-user-password-name-text">—</strong>.</p>
+                </div>
+                <label for="delete-user-password" style="display:block;font-size:12px;font-weight:600;color:#333;margin-bottom:6px;">Admin password</label>
+                <div class="auth-box fx21-field" style="margin-bottom:6px;"><input type="password" id="delete-user-password" name="admin_password" class="effect-21" required autocomplete="new-password"><span class="focus-border"><i></i></span><button type="button" class="pw-toggle" title="Show password" aria-label="Show password" onmousedown="event.preventDefault()" onclick="togglePwVisibility(this)"><svg class="act-icon" aria-hidden="true"><use href="#i-eye"/></svg></button></div>
                 <div class="modal-buttons" style="justify-content:flex-end;">
-                    <button type="button" class="btn-modal-cancel" onclick="closeDeleteUserModal()">Cancel</button>
-                    <button type="submit" class="btn-modal-delete">Confirm</button>
+                    <button type="button" class="btn-modal-cancel" onclick="backToDeleteUserModal()">Cancel</button>
+                    <button type="submit" class="btn-modal-save btn-confirm-go">Confirm</button>
                 </div>
             </form>
         </div>
@@ -329,6 +399,7 @@
     <script src="{{ url_for('static', filename='js/ui_helpers.js') }}"></script>
     <script src="{{ url_for('static', filename='js/action-icons.js') }}"></script>
     <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/kpi-icons.js') }}"></script>
     <script src="{{ url_for('static', filename='js/filter-panel.js') }}"></script>
     <script src="{{ url_for('static', filename='js/user_logic.js') }}"></script>
 

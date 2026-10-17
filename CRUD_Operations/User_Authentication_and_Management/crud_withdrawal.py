@@ -422,3 +422,59 @@ def update_withdrawal(withdraw_id, department, purpose, received_by, date_reques
         if conn:
             try: conn.close()
             except: pass
+
+
+def delete_withdrawal(withdraw_id):
+    """Deletes a Pending withdrawal and its request lines in one transaction.
+
+    Guards (no writes on abort — issued stock stays immutable):
+    1. Record must exist and still be Pending (nothing deducted yet).
+    2. No `return` slips reference it.
+    `withdraw_items` rows cascade on the parent delete. Stock untouched.
+    Returns (ok, code, info) mirroring delete_purchase_request().
+    """
+    conn = None
+    cur = None
+    try:
+        try:
+            wid = int(withdraw_id)
+        except (TypeError, ValueError):
+            return False, "error", "Invalid withdrawal reference."
+        conn = get_db_connection()
+        cur = conn.cursor(dictionary=True)
+        cur.execute("SELECT ris_number, status FROM `withdraw` WHERE withdraw_id = %s", (wid,))
+        row = cur.fetchone()
+        if not row:
+            return False, "not_found", "Withdrawal not found — nothing was deleted."
+        label = str(row.get("ris_number") or ("WD-%03d" % wid))
+        if str(row.get("status") or "") != "Pending":
+            return False, "not_pending", (
+                "Action Denied: only Pending withdrawals can be deleted — "
+                "issued stock is immutable history.")
+        cur.execute("SELECT 1 FROM `return` WHERE withdraw_id = %s LIMIT 1", (wid,))
+        if cur.fetchone():
+            return False, "has_children", {"label": label, "scope": "Return slips"}
+        cur.execute("DELETE FROM `withdraw` WHERE withdraw_id = %s", (wid,))
+        conn.commit()
+        if cur.rowcount > 0:
+            return True, "deleted", f"Withdrawal {label} deleted permanently."
+        return False, "not_found", "Withdrawal not found — nothing was deleted."
+    except Exception as e:
+        if conn:
+            try:
+                conn.rollback()
+            except:
+                pass
+        print(f"[delete_withdrawal] {e}")
+        return False, "error", str(e)
+    finally:
+        if cur:
+            try:
+                cur.close()
+            except:
+                pass
+        if conn:
+            try:
+                conn.close()
+            except:
+                pass

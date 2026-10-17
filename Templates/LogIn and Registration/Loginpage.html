@@ -36,7 +36,7 @@
                 <h2>Log In</h2>
                 <p class="subtitle">Use your Account</p>
 
-                <form method="POST" action="/login">
+                <form method="POST" action="/login" autocomplete="off">
                     <div class="input-group">
                         <label>User Name:</label>
                         <div class="input-wrapper fx21-field">
@@ -44,7 +44,7 @@
                                 <circle cx="12" cy="8" r="4" fill="#ff9800"/>
                                 <path d="M4 20c0-4 4-7 8-7s8 3 8 7" stroke="#2196f3" stroke-width="2" fill="none"/>
                             </svg>
-                            <input type="text" name="username" class="effect-21" required autocomplete="off">
+                            <input type="text" name="username" class="effect-21" required autocomplete="off" placeholder="e.g. jdelacruz" title="Usernames are case-sensitive.">
                             <span class="focus-border"><i></i></span>
                         </div>
                     </div>
@@ -56,14 +56,16 @@
                                 <rect x="5" y="10" width="14" height="10" rx="2" fill="#00bcd4"/>
                                 <path d="M8 10V7a4 4 0 118 0v3" stroke="#00bcd4" stroke-width="2" fill="none"/>
                             </svg>
-                            <input type="password" name="password" class="effect-21" required>
+                            <input type="password" name="password" class="effect-21" required autocomplete="new-password" placeholder="Type your password">
                             <span class="focus-border"><i></i></span>
+                            <button type="button" class="pw-toggle" title="Show password" aria-label="Show password" onmousedown="event.preventDefault()" onclick="togglePwVisibility(this)"><svg class="act-icon" aria-hidden="true"><use href="#i-eye"/></svg></button>
                         </div>
                     </div>
 
                     <a href="{{ url_for('forgot_password') }}" class="forgot-pass">Forgot Password?</a>
 
                     <button type="submit" class="btn-primary">Log In</button>
+                    <div class="field-hint" style="text-align:center;">Can't log in? Check your credentials — or your account may still await admin approval.</div>
                 </form>
             </div>
 
@@ -72,11 +74,11 @@
                 <h2>Create a User</h2>
                 <p class="subtitle">Enter your details below</p>
 
-                <form method="POST" action="/register">
+                <form method="POST" action="/register" autocomplete="off">
                     <div class="input-group">
                         <label>User Name:</label>
                         <div class="fx21-field">
-                            <input type="text" name="username" class="input-box effect-21" required autocomplete="off">
+                            <input type="text" name="username" class="input-box effect-21" required autocomplete="off" placeholder="e.g. jdelacruz" title="Unique username — case-sensitive (Admin and admin are different accounts).">
                             <span class="focus-border"><i></i></span>
                         </div>
                     </div>
@@ -84,15 +86,20 @@
                     <div class="input-group">
                         <label>Password:</label>
                         <div class="fx21-field">
-                            <input type="password" name="password" class="input-box effect-21" required>
+                            <input type="password" name="password" class="input-box effect-21" required autocomplete="new-password" placeholder="Min. 6 characters" title="At least 6 characters — longer with mixed cases, digits, or symbols is stronger.">
                             <span class="focus-border"><i></i></span>
+                            <button type="button" class="pw-toggle" title="Show password" aria-label="Show password" onmousedown="event.preventDefault()" onclick="togglePwVisibility(this)"><svg class="act-icon" aria-hidden="true"><use href="#i-eye"/></svg></button>
+                        </div>
+                        <div id="pw-strength" class="hidden" style="margin-top:6px;">
+                            <div class="pw-meter"><div class="pw-meter-fill" id="pw-meter-fill"></div></div>
+                            <div class="pw-strength-label" id="pw-strength-label"></div>
                         </div>
                     </div>
 
                     <div class="input-group">
                         <label>First Name:</label>
                         <div class="fx21-field">
-                            <input type="text" name="first_name" class="input-box effect-21" required autocomplete="off">
+                            <input type="text" name="first_name" class="input-box effect-21" required autocomplete="off" placeholder="e.g. Juan">
                             <span class="focus-border"><i></i></span>
                         </div>
                     </div>
@@ -100,7 +107,7 @@
                     <div class="input-group">
                         <label>Middle Initial:</label>
                         <div class="fx21-field">
-                            <input type="text" name="middle_initial" class="input-box effect-21" maxlength="2" required autocomplete="off">
+                            <input type="text" name="middle_initial" class="input-box effect-21" maxlength="2" required autocomplete="off" placeholder="e.g. D">
                             <span class="focus-border"><i></i></span>
                         </div>
                     </div>
@@ -108,7 +115,7 @@
                     <div class="input-group">
                         <label>Last Name:</label>
                         <div class="fx21-field">
-                            <input type="text" name="last_name" class="input-box effect-21" required autocomplete="off">
+                            <input type="text" name="last_name" class="input-box effect-21" required autocomplete="off" placeholder="e.g. Dela Cruz">
                             <span class="focus-border"><i></i></span>
                         </div>
                     </div>
@@ -121,8 +128,8 @@
                                class="input-box effect-21" 
                                pattern="^09[0-9]{9}$" 
                                maxlength="11" 
-                               placeholder="09351234567" 
-                               title="Must be a valid 11-digit Philippine mobile number starting with 09" 
+                                placeholder="09351234567" 
+                                title="11 digits starting with 09 — one number per account." 
                                required 
                                autocomplete="off">
                             <span class="focus-border"><i></i></span>
@@ -132,12 +139,13 @@
                     <div class="input-group">
                         <label>User Role:</label>
                         <div class="fx21-field">
-                            <select name="role" class="input-box effect-21">
+                            <select name="role" class="input-box effect-21" title="Staff: requests and receiving. Admin: full access including approvals.">
                                 <option value="Staff" selected>Staff</option>
                                 <option value="Admin">Admin</option>
                             </select>
                             <span class="focus-border"><i></i></span>
                         </div>
+                        <div class="field-hint">New accounts need admin approval before login.</div>
                     </div>
 
                     <button type="submit" class="btn-primary">Sign Up</button>

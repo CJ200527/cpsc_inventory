@@ -218,15 +218,13 @@
         function openViewModal(id){
             const c=document.getElementById('view-modal-content');
             c.innerHTML='Loading...';
-            const gtot0=document.getElementById('view-modal-grand-total');
-            if(gtot0) gtot0.innerHTML='Grand Total: <span>₱ 0.00</span>';
             document.getElementById('view-modal').classList.remove('hidden');
             var printBtn = document.getElementById('view-print-btn');
             if (printBtn) printBtn.href = '/withdraw/print/' + id;
             fetch('/withdraw/details/'+id).then(r=>r.json()).then(data=>{
                 if(data.error){ c.innerHTML=data.error; return; }
                 document.getElementById('view-ris-number').innerText=shortWdNum(data.header.ris_number) + ' Details';
-                let html=`<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px 14px;background:#f8fcff;border:1px solid #e2f0fb;border-radius:8px;padding:12px;margin-bottom:12px;font-size:12px;color:#333;">`;
+                let html=`<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px 14px;background:#f8fcff;border:1px solid #e2f0fb;border-radius:8px;padding:12px;margin-bottom:12px;color:#333;">`;
                 html+=`<div><strong>WD No.:</strong> <span title="${data.header.ris_number||''}">${shortWdNum(data.header.ris_number)}</span></div><div><strong>Department:</strong> ${data.header.department||'-'}</div><div><strong>Date:</strong> ${fmtViewDate(data.header.date_requested)}</div>`;
                 html+=`<div><strong>Requested by:</strong> ${data.header.Firstname||''} ${data.header.Lastname||''}</div><div><strong>Purpose:</strong> ${data.header.purpose||'-'}</div><div><strong>Status:</strong> <span class="badge badge-${(data.header.status||'').toLowerCase()}">${data.header.status}</span></div>`;
                 if(data.header.issuer_first) html+=`<div></div><div></div><div><strong>Issued By:</strong> ${data.header.issuer_first} ${data.header.issuer_last}</div>`;
@@ -325,5 +323,42 @@
             const f=document.getElementById('reject-hidden-form');
             f.action='/withdraw/reject/'+pendingRejectId;
             f.submit();
+        }
+        /* Withdraw delete two-step (Admin page only): confirm modal, then
+           admin-password gate posting the hidden delete form. */
+        let deleteWithdrawId=null;
+        function openDeleteWithdrawModal(id, ris){
+            deleteWithdrawId=id;
+            const label=document.getElementById('delete-withdraw-number-text');
+            if(label) label.textContent=ris||('WD-'+id);
+            const m=document.getElementById('delete-withdraw-modal');
+            if(m) m.classList.remove('hidden');
+        }
+        function closeDeleteWithdrawModal(){
+            deleteWithdrawId=null;
+            const m=document.getElementById('delete-withdraw-modal');
+            if(m) m.classList.add('hidden');
+        }
+        function confirmDeleteWithdraw(){
+            if(!deleteWithdrawId) return;
+            const src=document.getElementById('delete-withdraw-number-text');
+            const dst=document.getElementById('delete-withdraw-password-number-text');
+            if(dst) dst.textContent=src?src.textContent:('WD-'+deleteWithdrawId);
+            const pw=document.getElementById('delete-withdraw-password');
+            if(pw) pw.value='';
+            const f=document.getElementById('delete-withdraw-form');
+            if(f) f.action='/withdraw/delete/'+deleteWithdrawId;
+            const m1=document.getElementById('delete-withdraw-modal');
+            if(m1) m1.classList.add('hidden');
+            const m2=document.getElementById('delete-withdraw-password-modal');
+            if(m2){ m2.classList.remove('hidden'); setTimeout(function(){ if(pw) pw.focus(); },60); }
+        }
+        function backToDeleteWithdrawModal(){
+            const m2=document.getElementById('delete-withdraw-password-modal');
+            if(m2) m2.classList.add('hidden');
+            if(deleteWithdrawId){
+                const m1=document.getElementById('delete-withdraw-modal');
+                if(m1) m1.classList.remove('hidden');
+            }
         }
     

@@ -202,15 +202,13 @@
         function openViewModal(id){
             const c=document.getElementById('view-modal-content');
             c.innerHTML='Loading...';
-            const gtot0=document.getElementById('view-modal-grand-total');
-            if(gtot0) gtot0.innerHTML='Grand Total: <span>₱ 0.00</span>';
             document.getElementById('view-modal').classList.remove('hidden');
             var printBtn = document.getElementById('view-print-btn');
             if (printBtn) printBtn.href = '/withdraw/print/' + id;
             fetch('/withdraw/details/'+id).then(r=>r.json()).then(data=>{
                 if(data.error){ c.innerHTML=data.error; return; }
                 document.getElementById('view-ris-number').innerText=shortWdNum(data.header.ris_number) + ' Details';
-                let html=`<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px 14px;background:#f8fcff;border:1px solid #e2f0fb;border-radius:8px;padding:12px;margin-bottom:12px;font-size:12px;color:#333;">`;
+                let html=`<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px 14px;background:#f8fcff;border:1px solid #e2f0fb;border-radius:8px;padding:12px;margin-bottom:12px;color:#333;">`;
                 html+=`<div><strong>WD No.:</strong> <span title="${data.header.ris_number||''}">${shortWdNum(data.header.ris_number)}</span></div><div><strong>Department:</strong> ${data.header.department||'-'}</div><div><strong>Date:</strong> ${fmtViewDate(data.header.date_requested)}</div>`;
                 html+=`<div><strong>Requested by:</strong> ${data.header.Firstname||''} ${data.header.Lastname||''}</div><div><strong>Purpose:</strong> ${data.header.purpose||'-'}</div><div><strong>Status:</strong> <span class="badge badge-${(data.header.status||'').toLowerCase()}">${data.header.status}</span></div>`;
                 html+=`</div>`;

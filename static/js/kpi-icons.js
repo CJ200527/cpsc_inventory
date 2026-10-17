@@ -8,9 +8,13 @@
    with zero extra code. Geometry echoes nav-icons.js where concepts
    overlap (document, tray + arrows) so the dashboard speaks the same
    visual language as the sidebar.
-   Set: k-alert (warning triangle) · k-pr (document) · k-iar (tray + down) ·
-        k-withdraw (tray + up) · k-return (arrow into tray) ·
-        k-asset (coin + peso bars) · k-products (2x2 grid).
+    Set: k-alert (warning triangle) · k-pr (document) · k-iar (tray + down) ·
+         k-withdraw (tray + up) · k-return (arrow into tray) ·
+         k-asset (coin + peso bars) · k-products (2x2 grid) ·
+         k-check (single approval check) · k-checks (dual approval checks) ·
+         k-reject (ringed cross) · k-pending (hourglass, awaiting action) ·
+         k-consumable (layered stack) · k-tools (mallet) · k-equipment (crate) ·
+         k-users (paired busts).
    Loaded right after nav-icons.js on dashboard pages.
    -------------------------------------------------------------------------- */
 
@@ -57,6 +61,42 @@
             ['rect', { x: '13', y: '4', width: '7', height: '7' }],
             ['rect', { x: '4', y: '13', width: '7', height: '7' }],
             ['rect', { x: '13', y: '13', width: '7', height: '7' }]
+        ]],
+        ['k-check', [
+            ['path', { d: 'M5 12.5l4.5 4.5L19 7' }]
+        ]],
+        ['k-checks', [
+            ['path', { d: 'M3 12.5l4 4L14 9' }],
+            ['path', { d: 'M12 15l2.5 2.5L21 10.5' }]
+        ]],
+        ['k-reject', [
+            ['circle', { cx: '12', cy: '12', r: '8.5' }],
+            ['path', { d: 'M9 9l6 6M15 9l-6 6' }]
+        ]],
+        ['k-pending', [
+            ['path', { d: 'M6 4h12' }],
+            ['path', { d: 'M6 20h12' }],
+            ['path', { d: 'M8 4l4 8-4 8' }],
+            ['path', { d: 'M16 4l-4 8 4 8' }]
+        ]],
+        ['k-consumable', [
+            ['path', { d: 'M6 6h12' }],
+            ['path', { d: 'M4 12h16' }],
+            ['path', { d: 'M6 18h12' }]
+        ]],
+        ['k-tools', [
+            ['rect', { x: '11', y: '3', width: '9', height: '6' }],
+            ['path', { d: 'M8 20L14 11' }]
+        ]],
+        ['k-equipment', [
+            ['rect', { x: '4', y: '4', width: '16', height: '16' }],
+            ['path', { d: 'M4 4l16 16M20 4L4 20' }]
+        ]],
+        ['k-users', [
+            ['circle', { cx: '16', cy: '8', r: '2.6' }],
+            ['path', { d: 'M12.5 19v-3l3.5-2 3.5 2v3' }],
+            ['circle', { cx: '8.5', cy: '9', r: '3.2' }],
+            ['path', { d: 'M3 20v-3.5L8.5 14l5.5 2.5V20' }]
         ]]
     ];
     defs.forEach(function (d) {

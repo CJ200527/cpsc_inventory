@@ -242,7 +242,7 @@
             fetch('/returns/details/'+id).then(r=>r.json()).then(data=>{
                 if(data.error){ c.innerHTML=data.error; return; }
                 document.getElementById('view-return-number').innerText=shortRetNum(data.header.return_number) + ' Details';
-                let html=`<div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; background:#f8fcff; border:1px solid #e2f0fb; border-radius:8px; padding:12px; margin-bottom:12px; font-size:12px;">`;
+                let html=`<div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; background:#f8fcff; border:1px solid #e2f0fb; border-radius:8px; padding:12px; margin-bottom:12px;">`;
                 html+=`<div><strong>Return Number:</strong> <span title="${data.header.return_number||''}">${shortRetNum(data.header.return_number)}</span></div><div><strong>Ref Withdrawal:</strong> <span title="${data.header.ris_number||''}">${shortRetNum(data.header.ris_number) || '— Direct'}</span></div>`;
                 html+=`<div><strong>Department:</strong> ${data.header.department}</div><div><strong>Returned By:</strong> ${data.header.Firstname} ${data.header.Lastname}</div>`;
                 html+=`<div><strong>Reason:</strong> ${data.header.reason}</div><div><strong>Date:</strong> ${data.header.date_returned}</div>`;
@@ -256,8 +256,8 @@
                 });
                 html+=`</tbody></table>`;
                 if(data.header.status==='Pending'){
-                    html+=`<div style="margin-top:10px; padding:8px; background:#fff3cd; border:1px solid #ffe082; border-radius:6px; font-size:11px; color:#856404;">⏳ Pending — serviceable will restock on approve.</div>`;
-                    document.getElementById('view-approve-area').innerHTML=`<button type="button" class="btn-action btn-approve" onclick="openApproveModal(${data.header.return_id}, '${data.header.return_number}')"><svg class="act-icon" aria-hidden="true"><use href="#i-check"/></svg> Approve & Process</button> <button type="button" class="btn-action btn-reject" onclick="rejectFromView(${data.header.return_id})"><svg class="act-icon" aria-hidden="true"><use href="#i-disapprove"/></svg> Reject</button>`;
+                    html+=`<div style="margin-top:10px; padding:8px; background:#fff3cd; border:1px solid #ffe082; border-radius:6px; font-size:11px; color:#856404;">Pending — serviceable will restock on approve.</div>`;
+                    document.getElementById('view-approve-area').innerHTML=`<button type="button" class="btn-modal-save" style="background:#2e7d32;display:inline-flex;align-items:center;justify-content:center;gap:6px;" onclick="openApproveModal(${data.header.return_id}, '${data.header.return_number}')"><svg class="act-icon" aria-hidden="true"><use href="#i-check"/></svg> Approve & Process</button><button type="button" class="btn-modal-cancel" style="display:inline-flex;align-items:center;justify-content:center;gap:6px;" onclick="rejectFromView(${data.header.return_id})"><svg class="act-icon" aria-hidden="true"><use href="#i-disapprove"/></svg> Reject</button>`;
                     document.getElementById('view-approve-area').classList.remove('hidden');
                 } else {
                     document.getElementById('view-approve-area').classList.add('hidden');
@@ -323,4 +323,41 @@
         function openRejectModal(id, num){ pendingRejectId=id; document.getElementById('reject-return-number').innerText=num||('RET-'+id); var btn=document.querySelector('#reject-modal .btn-modal-save'); if(btn){ btn.disabled=false; btn.style.opacity=''; btn.style.pointerEvents=''; } document.getElementById('reject-modal').classList.remove('hidden'); }
         function closeRejectModal(){ document.getElementById('reject-modal').classList.add('hidden'); pendingRejectId=null; }
         function confirmReject(){ if(!pendingRejectId) return; const f=document.getElementById('reject-hidden-form'); f.action='/returns/reject/'+pendingRejectId; f.submit(); }
+        /* Return delete two-step (Admin page only): confirm modal, then
+           admin-password gate posting the hidden delete form. */
+        let deleteReturnId=null;
+        function openDeleteReturnModal(id, num){
+            deleteReturnId=id;
+            const label=document.getElementById('delete-return-number-text');
+            if(label) label.textContent=num||('RET-'+id);
+            const m=document.getElementById('delete-return-modal');
+            if(m) m.classList.remove('hidden');
+        }
+        function closeDeleteReturnModal(){
+            deleteReturnId=null;
+            const m=document.getElementById('delete-return-modal');
+            if(m) m.classList.add('hidden');
+        }
+        function confirmDeleteReturn(){
+            if(!deleteReturnId) return;
+            const src=document.getElementById('delete-return-number-text');
+            const dst=document.getElementById('delete-return-password-number-text');
+            if(dst) dst.textContent=src?src.textContent:('RET-'+deleteReturnId);
+            const pw=document.getElementById('delete-return-password');
+            if(pw) pw.value='';
+            const f=document.getElementById('delete-return-form');
+            if(f) f.action='/returns/delete/'+deleteReturnId;
+            const m1=document.getElementById('delete-return-modal');
+            if(m1) m1.classList.add('hidden');
+            const m2=document.getElementById('delete-return-password-modal');
+            if(m2){ m2.classList.remove('hidden'); setTimeout(function(){ if(pw) pw.focus(); },60); }
+        }
+        function backToDeleteReturnModal(){
+            const m2=document.getElementById('delete-return-password-modal');
+            if(m2) m2.classList.add('hidden');
+            if(deleteReturnId){
+                const m1=document.getElementById('delete-return-modal');
+                if(m1) m1.classList.remove('hidden');
+            }
+        }
     

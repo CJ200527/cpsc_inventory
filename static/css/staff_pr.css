@@ -86,6 +86,100 @@
         .user-profile-box .user-role { font-size: 11px; color: #0277bd; font-weight: 600; }
         .dashboard-container { padding: 22px 28px; overflow: visible; flex: 1; display: flex; flex-direction: column; gap: 18px; }
 
+        /* ROW 0: PR KPI Cards (5-column grid, icon-left layout — ported verbatim
+           from admin_dashboard.css; badge-green added for Fully Approved) */
+        .dashboard-card-container.transparent-section {
+            background: transparent;
+            border: none;
+            box-shadow: none;
+            padding: 0;
+        }
+        .cards-grid {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 14px;
+        }
+        .metric-card {
+            background-color: #ffffff;
+            border-radius: 12px;
+            padding: 20px 18px;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.04);
+            border: 1px solid #e0e0e0;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            gap: 8px;
+            min-height: 140px;
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+        }
+        .metric-card:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 8px 22px rgba(0, 0, 0, 0.08);
+        }
+        .metric-main {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 16px;
+            margin-top: 6px;
+            text-align: center;
+        }
+        .metric-text {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            min-width: 0;
+            align-items: center;
+        }
+        .metric-title {
+            font-size: 11.5px;
+            font-weight: 700;
+            text-transform: uppercase;
+            text-align: center;
+            color: #333333;
+            letter-spacing: 0.5px;
+        }
+        .metric-icon-box {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .metric-badge {
+            width: 44px;
+            height: 44px;
+            border-radius: 8px;
+            border: 1px solid #d0dbe5;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .metric-badge .kpi-icon { width: 24px; height: 24px; }
+        .metric-badge.badge-red { background: #fdecea; border-color: #f5c6cb; color: #c62828; }
+        .metric-badge.badge-blue { background: #e1f3fe; border-color: #b6dcf5; color: #0277bd; }
+        .metric-badge.badge-amber { background: #fef6e0; border-color: #ffe082; color: #b26a00; }
+        .metric-badge.badge-green { background: #e8f5e9; border-color: #c8e6c9; color: #2e7d32; }
+        .metric-value {
+            font-size: 28px;
+            font-style: italic;
+            font-weight: 700;
+            color: #2c3e50;
+        }
+        .metric-sub {
+            font-size: 11.5px;
+            color: #888888;
+            text-align: center;
+            margin-top: 10px;
+        }
+        @media (max-width: 1100px) {
+            .cards-grid { grid-template-columns: repeat(2, 1fr); }
+        }
+        @media (max-width: 640px) {
+            .cards-grid { grid-template-columns: 1fr; }
+            .metric-main { gap: 10px; }
+        }
+
         /* CONTROL BAR */
         .control-card { background-color: #ffffff; border-radius: 12px; padding: 16px 22px; box-shadow: 0 4px 15px rgba(0,0,0,0.04); border: 1px solid #eef2f5; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
         .search-form { display: flex; align-items: center; gap: 10px; flex: 1; max-width: 480px; }
@@ -115,6 +209,7 @@
         .badge-pending { background-color: #fff3cd; color: #856404; border: 1px solid #ffeeba; }
         .badge-approved { background-color: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
         .badge-rejected { background-color: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+        .badge-imported { background-color: #eceff1; color: #37474f; border: 1px solid #b0bec5; }
         .price-badge { font-weight: 700; color: #2e7d32; }
 
         /* Minimalist ledger actions: quiet monochrome icon buttons, color on hover. */
@@ -139,29 +234,58 @@
         .item-table th { background: #eaf3f8; color: #0d233a; font-size: 11px; padding: 8px; }
         .item-table td { padding: 8px; border-bottom: 1px solid #eef2f5; font-size: 12px; }
         .item-table input, .item-table select { width: 100%; padding: 6px; font-size: 12px; border: 1px solid #ccc; border-radius: 4px; }
-        /* PR line-items: fixed proportional columns (Item Name = Category),
-           tighter cell spacing so all 9 columns hold in place. */
+        /* PR line-items: fixed proportional columns for all 10 columns
+           (Item Name + Fund Source + specs + action). Specification is the
+           widest input; Size/Category/Unit/Qty stay narrow; Total holds the
+           peso readout; the X column is fixed so the button never clips. */
         #pr-items-table, #pr-edit-items-table { table-layout: fixed; }
         #pr-items-table th, #pr-items-table td,
         #pr-edit-items-table th, #pr-edit-items-table td { padding: 6px; }
         #pr-items-table th:nth-child(1), #pr-items-table td:nth-child(1),
-        #pr-edit-items-table th:nth-child(1), #pr-edit-items-table td:nth-child(1) { width: 19%; }
+        #pr-edit-items-table th:nth-child(1), #pr-edit-items-table td:nth-child(1) { width: 16%; }
         #pr-items-table th:nth-child(2), #pr-items-table td:nth-child(2),
         #pr-edit-items-table th:nth-child(2), #pr-edit-items-table td:nth-child(2) { width: 10%; }
         #pr-items-table th:nth-child(3), #pr-items-table td:nth-child(3),
-        #pr-edit-items-table th:nth-child(3), #pr-edit-items-table td:nth-child(3) { width: 7%; }
+        #pr-edit-items-table th:nth-child(3), #pr-edit-items-table td:nth-child(3) { width: 9%; }
         #pr-items-table th:nth-child(4), #pr-items-table td:nth-child(4),
-        #pr-edit-items-table th:nth-child(4), #pr-edit-items-table td:nth-child(4) { width: 8%; }
+        #pr-edit-items-table th:nth-child(4), #pr-edit-items-table td:nth-child(4) { width: 6%; }
         #pr-items-table th:nth-child(5), #pr-items-table td:nth-child(5),
-        #pr-edit-items-table th:nth-child(5), #pr-edit-items-table td:nth-child(5) { width: 24%; }
+        #pr-edit-items-table th:nth-child(5), #pr-edit-items-table td:nth-child(5) { width: 7%; }
         #pr-items-table th:nth-child(6), #pr-items-table td:nth-child(6),
-        #pr-edit-items-table th:nth-child(6), #pr-edit-items-table td:nth-child(6) { width: 10%; }
+        #pr-edit-items-table th:nth-child(6), #pr-edit-items-table td:nth-child(6) { width: 22%; }
         #pr-items-table th:nth-child(7), #pr-items-table td:nth-child(7),
-        #pr-edit-items-table th:nth-child(7), #pr-edit-items-table td:nth-child(7) { width: 9%; }
+        #pr-edit-items-table th:nth-child(7), #pr-edit-items-table td:nth-child(7) { width: 10%; }
         #pr-items-table th:nth-child(8), #pr-items-table td:nth-child(8),
-        #pr-edit-items-table th:nth-child(8), #pr-edit-items-table td:nth-child(8) { width: 9%; }
+        #pr-edit-items-table th:nth-child(8), #pr-edit-items-table td:nth-child(8) { width: 7%; }
         #pr-items-table th:nth-child(9), #pr-items-table td:nth-child(9),
-        #pr-edit-items-table th:nth-child(9), #pr-edit-items-table td:nth-child(9) { width: 4%; }
+        #pr-edit-items-table th:nth-child(9), #pr-edit-items-table td:nth-child(9) { width: 9%; }
+        #pr-items-table th:nth-child(10), #pr-items-table td:nth-child(10),
+        #pr-edit-items-table th:nth-child(10), #pr-edit-items-table td:nth-child(10) { width: 4%; }
+        /* PR View modal table: same fixed proportions for its 9 read-only
+           columns; money cells never wrap (₱ stays glued to the amount). */
+        #view-modal-content .item-table { table-layout: fixed; }
+        #view-modal-content .item-table th:nth-child(1), #view-modal-content .item-table td:nth-child(1) { width: 17%; }
+        #view-modal-content .item-table th:nth-child(2), #view-modal-content .item-table td:nth-child(2) { width: 9%; }
+        #view-modal-content .item-table th:nth-child(3), #view-modal-content .item-table td:nth-child(3) { width: 10%; }
+        #view-modal-content .item-table th:nth-child(4), #view-modal-content .item-table td:nth-child(4) { width: 7%; }
+        #view-modal-content .item-table th:nth-child(5), #view-modal-content .item-table td:nth-child(5) { width: 21%; }
+        #view-modal-content .item-table th:nth-child(6), #view-modal-content .item-table td:nth-child(6) { width: 8%; }
+        #view-modal-content .item-table th:nth-child(7), #view-modal-content .item-table td:nth-child(7),
+        #view-modal-content .item-table th:nth-child(9), #view-modal-content .item-table td:nth-child(9) { width: 11%; white-space: nowrap; }
+        #view-modal-content .item-table th:nth-child(8), #view-modal-content .item-table td:nth-child(8) { width: 6%; }
+        /* Fulfillment scoreboard: 6 read-only columns + bar (same language
+           as the comparative report ledger). */
+        #view-modal-content .fulfill-table { table-layout: fixed; }
+        #view-modal-content .fulfill-table th:nth-child(1), #view-modal-content .fulfill-table td:nth-child(1) { width: 26%; }
+        #view-modal-content .fulfill-table th:nth-child(2), #view-modal-content .fulfill-table td:nth-child(2) { width: 12%; }
+        #view-modal-content .fulfill-table th:nth-child(3), #view-modal-content .fulfill-table td:nth-child(3),
+        #view-modal-content .fulfill-table th:nth-child(4), #view-modal-content .fulfill-table td:nth-child(4),
+        #view-modal-content .fulfill-table th:nth-child(5), #view-modal-content .fulfill-table td:nth-child(5) { width: 11%; }
+        #view-modal-content .fulfill-table th:nth-child(6), #view-modal-content .fulfill-table td:nth-child(6) { width: 29%; }
+        #view-modal-content .fulfill-wrap { display: flex; align-items: center; gap: 8px; min-width: 140px; }
+        #view-modal-content .fulfill-bar { flex: 1; height: 8px; border-radius: 4px; background: #eef2f5; overflow: hidden; }
+        #view-modal-content .fulfill-fill { height: 100%; border-radius: 4px; background: linear-gradient(90deg, #53c5f1, #0277bd); }
+        #view-modal-content .fulfill-pct { font-size: 12px; font-weight: 700; color: #0d233a; white-space: nowrap; }
         .btn-remove-row { width: 28px; height: 28px; border-radius: 6px; border: 1px solid #d0dbe5; background: transparent; color: #54677a; cursor: pointer; font-size: 12px; transition: all 0.2s ease; }
         .btn-remove-row:hover { background: #f8d7da; border-color: #dc3545; color: #721c24; }
         .modal-buttons { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }

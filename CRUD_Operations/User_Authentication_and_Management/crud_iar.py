@@ -31,7 +31,7 @@ except ImportError:
     )
 
 
-def create_iar_record(pr_id, iar_number, iar_date, is_partial, inspected_by, supply_officer, received_items, remarks="",
+def create_iar_record(pr_id, iar_number, iar_date, is_partial, inspected_by, supply_officer, received_items,
                       delivery_number=None, po_reference_number=None, supplier_name=None, user_id=None):
     """
     Legacy signature kept for compatibility (pr_id was formerly po_id).
@@ -85,7 +85,6 @@ def create_iar_record(pr_id, iar_number, iar_date, is_partial, inspected_by, sup
         inspected_by=inspected_by or "N/A",
         supply_officer=supply_officer or "N/A",
         delivery_date=delivery_date,
-        remarks=remarks or "",
         received_items=mapped,
         po_reference_number=po_reference_number,
         supplier_name=supplier_name or "N/A",

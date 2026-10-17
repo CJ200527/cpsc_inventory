@@ -16,6 +16,46 @@
             if(m && m.dataset.blocked === '1') m.classList.remove('hidden');
         });
         function closeDeleteBlockedModal(){ document.getElementById('delete-blocked-modal').classList.add('hidden'); }
+        /* Delete-product two-step (Admin page only — staff has no delete UI):
+           confirm modal, then admin-password gate posting the hidden form. */
+        let deleteProductId = null;
+        function openDeleteProductModal(btn) {
+            deleteProductId = btn.dataset.productId;
+            const name = btn.dataset.productName || '';
+            const label = document.getElementById('delete-product-name-text');
+            if (label) label.textContent = name || ('PRD-' + deleteProductId);
+            const m = document.getElementById('delete-product-modal');
+            if (m) m.classList.remove('hidden');
+        }
+        function closeDeleteProductModal() {
+            deleteProductId = null;
+            const m = document.getElementById('delete-product-modal');
+            if (m) m.classList.add('hidden');
+        }
+        function confirmDeleteProduct() {
+            if (!deleteProductId) return;
+            const nameEl = document.getElementById('delete-product-password-name-text');
+            if (nameEl) nameEl.textContent = document.getElementById('delete-product-name-text').textContent;
+            const pw = document.getElementById('delete-product-password');
+            if (pw) pw.value = '';
+            const form = document.getElementById('delete-product-form');
+            if (form) form.action = '/admin/products/delete/' + deleteProductId + window.location.search;
+            const m1 = document.getElementById('delete-product-modal');
+            if (m1) m1.classList.add('hidden');
+            const m2 = document.getElementById('delete-product-password-modal');
+            if (m2) {
+                m2.classList.remove('hidden');
+                setTimeout(function () { if (pw) pw.focus(); }, 60);
+            }
+        }
+        function backToDeleteProductModal() {
+            const m2 = document.getElementById('delete-product-password-modal');
+            if (m2) m2.classList.add('hidden');
+            if (deleteProductId) {
+                const m1 = document.getElementById('delete-product-modal');
+                if (m1) m1.classList.remove('hidden');
+            }
+        }
         // Static backdrop: only close via .btn-close / Cancel (no backdrop click)
     
         document.addEventListener('DOMContentLoaded', function() {

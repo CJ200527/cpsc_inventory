@@ -54,7 +54,7 @@ def login_user(username, password):
     cursor.close()
     conn.close()
     
-    if not user or user['Approved_By'] == 0:
+    if not user or int(user.get('Approved_By', 0) or 0) != 1:
         return None
         
     return user
@@ -135,11 +135,13 @@ def get_all_users_filtered(search_query="", date_filter="All", custom_date="", d
         sql += " AND DATE(created_at) = %s"
         params.append(custom_date)
 
-    # C. Approval + Role Filters
+    # C. Approval + Role Filters (Approved_By: 1 approved, 0/NULL pending, 2 rejected)
     if approval_filter == "Approved":
         sql += " AND Approved_By = 1"
     elif approval_filter == "Pending":
         sql += " AND (Approved_By = 0 OR Approved_By IS NULL)"
+    elif approval_filter == "Rejected":
+        sql += " AND Approved_By = 2"
     if role_filter in ("Admin", "Staff"):
         sql += " AND Role = %s"
         params.append(role_filter)
@@ -165,22 +167,83 @@ def approve_user(user_id):
 
 # --- 5. UPDATE/DELETE: Reject or Revoke User Account ---
 def reject_user(user_id):
-    """Sets Approved_By to 0 (Pending/Rejected)."""
+    """Sets Approved_By to 2 (Rejected). Rejected accounts cannot log in;
+    re-approving (approve_user) restores access. Pending stays 0/NULL."""
     conn = get_db_connection()
     cursor = conn.cursor()
-    cursor.execute("UPDATE users SET Approved_By = 0 WHERE id = %s;", (user_id,))
+    cursor.execute("UPDATE users SET Approved_By = 2 WHERE id = %s;", (user_id,))
     conn.commit()
     cursor.close()
     conn.close()
 
-def delete_user(user_id):
-    """Permanently deletes a user account."""
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    cursor.execute("DELETE FROM users WHERE id = %s;", (user_id,))
-    conn.commit()
-    cursor.close()
-    conn.close()
+def delete_user(user_id, requester_id=None):
+    """Permanently deletes a user account unless protected.
+
+    Guards (no writes on abort):
+    1. Cannot delete your own logged-in account (requester_id match).
+    2. Account owning transaction history (PRs, PR lines, IARs, IAR lines,
+       ledger rows, withdrawals, returns, stock movements) is blocked —
+       a naked DELETE would FK-crash mid-demo otherwise.
+    Returns (ok, code, info) mirroring delete_product().
+    """
+    conn = None
+    cursor = None
+    try:
+        try:
+            uid = int(user_id)
+        except (TypeError, ValueError):
+            return False, "error", "Invalid user reference."
+        if requester_id is not None:
+            try:
+                if int(requester_id) == uid:
+                    return False, "self_delete", "Action Denied: you cannot delete your own account."
+            except (TypeError, ValueError):
+                pass
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute("SELECT username FROM users WHERE id = %s;", (uid,))
+        row = cursor.fetchone()
+        if not row:
+            return False, "not_found", "User not found — nothing was deleted."
+        label = "USR-%03d (%s)" % (uid, row[0])
+        history_checks = [
+            ("purchase_requests", "user_id", "Purchase Requests"),
+            ("pr_items", "user_id", "PR lines"),
+            ("iar", "user_id", "IARs"),
+            ("iar_items", "user_id", "IAR lines"),
+            ("items", "user_id", "Inventory ledger"),
+            ("withdraw", "user_id", "Withdrawals"),
+            ("`return`", "user_id", "Returns"),
+            ("stock_movements", "user_id", "Stock movements"),
+        ]
+        for table, column, scope in history_checks:
+            cursor.execute(f"SELECT 1 FROM {table} WHERE {column} = %s LIMIT 1", (uid,))
+            if cursor.fetchone():
+                return False, "has_history", {"label": label, "scope": scope}
+        cursor.execute("DELETE FROM users WHERE id = %s;", (uid,))
+        conn.commit()
+        if cursor.rowcount > 0:
+            return True, "deleted", f"User account {label} removed permanently."
+        return False, "not_found", "User not found — nothing was deleted."
+    except Exception as err:
+        print(f"[delete_user] DB error: {err}")
+        try:
+            if conn:
+                conn.rollback()
+        except:
+            pass
+        return False, "error", str(err)
+    finally:
+        if cursor is not None:
+            try:
+                cursor.close()
+            except:
+                pass
+        if conn is not None:
+            try:
+                conn.close()
+            except:
+                pass
     
 # --- UPDATE: Edit User Information ---
 def update_user_info(user_id, first_name, middle_initial, last_name, username, role, contact_number):
@@ -230,3 +293,37 @@ def update_user_info(user_id, first_name, middle_initial, last_name, username, r
             conn.close()
         except:
             pass
+
+
+def verify_user_password(user_id, password):
+    """Re-verifies an Admin's own password for destructive confirms (delete).
+    Same BINARY plaintext compare as login_user. Returns True/False only —
+    never the row, never the secret."""
+    conn = None
+    cursor = None
+    try:
+        try:
+            uid = int(user_id)
+        except (TypeError, ValueError):
+            return False
+        if not password:
+            return False
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute("SELECT 1 FROM users WHERE id = %s AND BINARY password = %s LIMIT 1",
+                       (uid, password))
+        return cursor.fetchone() is not None
+    except Exception as err:
+        print(f"[verify_user_password] DB error: {err}")
+        return False
+    finally:
+        if cursor is not None:
+            try:
+                cursor.close()
+            except:
+                pass
+        if conn is not None:
+            try:
+                conn.close()
+            except:
+                pass

@@ -7,6 +7,8 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/modals.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/input_box_enlargement.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/product_catalog.css') }}">
+    <!-- GLASS THEME (remove this line to revert to the flat theme) -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/glass-theme.css') }}?v=3">
 </head>
 <body>
     <div id="toast-container" class="toast-container">
@@ -33,15 +35,13 @@
                 <div><div class="school-title">Camiguin Polytechnic State College</div><div class="school-subtitle">Balbagon, Mambajao, Camiguin</div></div>
             </div>
                         <div class="nav-menu">
-                <div class="nav-group-label">Dashboard</div>
                 <a href="{{ url_for('admin_dashboard') }}" class="nav-btn nav-sec-admin"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-dashboard"/></svg></span><span>Dashboard</span></a>
-                <div class="nav-group-label">Procurement</div>
+                <div class="nav-group-label">Operations</div>
                 <a href="{{ url_for('pr_management') }}" class="nav-btn nav-sec-procurement"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-pr"/></svg></span><span>Submit PR</span></a>
                 <a href="{{ url_for('delivery_dashboard') }}" class="nav-btn nav-sec-procurement"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-iar"/></svg></span><span>Receive IAR</span></a>
-                <div class="nav-group-label">Operations</div>
                 <a href="{{ url_for('admin_withdraw_dashboard') }}" class="nav-btn nav-sec-operations"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-withdraw"/></svg></span><span>Withdraw</span></a>
                 <a href="{{ url_for('admin_return_dashboard') }}" class="nav-btn nav-sec-operations"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-return"/></svg></span><span>Return</span></a>
-                <div class="nav-group-label">Stocks</div>
+                <div class="nav-group-label">Inventory</div>
                 <a href="{{ url_for('admin_inventory_dashboard') }}" class="nav-btn nav-sec-stocks"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-inventory"/></svg></span><span>Stock Inventory</span></a>
                 <a href="{{ url_for('admin_products') }}" class="nav-btn nav-sec-stocks active"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-product"/></svg></span><span>Product</span></a>
                 <div class="nav-group-label">Others</div>
@@ -81,6 +81,66 @@
         </div>
         <div class="dashboard-container">
             
+            <!-- ROW 0: Product KPI Cards (5-in-line, click filters the catalog) -->
+            <section class="dashboard-card-container transparent-section">
+                <div class="cards-grid">
+                    <a href="{{ url_for('admin_products') }}" class="metric-card" style="text-decoration:none;color:inherit;cursor:pointer;" title="View all products">
+                        <div class="metric-main">
+                            <div class="metric-icon-box"><span class="metric-badge badge-purple"><svg class="kpi-icon" aria-hidden="true"><use href="#k-products"/></svg></span></div>
+                            <div class="metric-text">
+                                <div class="metric-title">Total Product</div>
+                                <div class="metric-value">{{ prod_kpi.total | default(0) }}</div>
+                            </div>
+                        </div>
+                        <div class="metric-sub">Count of all catalog products</div>
+                    </a>
+
+                    <a href="{{ url_for('admin_products', stock='Stocked') }}" class="metric-card" style="text-decoration:none;color:inherit;cursor:pointer;" title="View stocked products">
+                        <div class="metric-main">
+                            <div class="metric-icon-box"><span class="metric-badge badge-green"><svg class="kpi-icon" aria-hidden="true"><use href="#k-check"/></svg></span></div>
+                            <div class="metric-text">
+                                <div class="metric-title">In Inventory</div>
+                                <div class="metric-value">{{ prod_kpi.stocked | default(0) }}</div>
+                            </div>
+                        </div>
+                        <div class="metric-sub">On hand in inventory</div>
+                    </a>
+
+                    <a href="{{ url_for('admin_products', category='Consumables') }}" class="metric-card" style="text-decoration:none;color:inherit;cursor:pointer;" title="View consumable products">
+                        <div class="metric-main">
+                            <div class="metric-icon-box"><span class="metric-badge badge-blue"><svg class="kpi-icon" aria-hidden="true"><use href="#k-consumable"/></svg></span></div>
+                            <div class="metric-text">
+                                <div class="metric-title">Consumables</div>
+                                <div class="metric-value">{{ prod_kpi.consumables | default(0) }}</div>
+                            </div>
+                        </div>
+                        <div class="metric-sub">Catalog products in Consumables</div>
+                    </a>
+
+                    <a href="{{ url_for('admin_products', category='Tools') }}" class="metric-card" style="text-decoration:none;color:inherit;cursor:pointer;" title="View tool products">
+                        <div class="metric-main">
+                            <div class="metric-icon-box"><span class="metric-badge badge-amber"><svg class="kpi-icon" aria-hidden="true"><use href="#k-tools"/></svg></span></div>
+                            <div class="metric-text">
+                                <div class="metric-title">Tools</div>
+                                <div class="metric-value">{{ prod_kpi.tools | default(0) }}</div>
+                            </div>
+                        </div>
+                        <div class="metric-sub">Catalog products in Tools</div>
+                    </a>
+
+                    <a href="{{ url_for('admin_products', category='Equipment') }}" class="metric-card" style="text-decoration:none;color:inherit;cursor:pointer;" title="View equipment products">
+                        <div class="metric-main">
+                            <div class="metric-icon-box"><span class="metric-badge badge-purple"><svg class="kpi-icon" aria-hidden="true"><use href="#k-equipment"/></svg></span></div>
+                            <div class="metric-text">
+                                <div class="metric-title">Equipment</div>
+                                <div class="metric-value">{{ prod_kpi.equipment | default(0) }}</div>
+                            </div>
+                        </div>
+                        <div class="metric-sub">Catalog products in Equipment</div>
+                    </a>
+                </div>
+            </section>
+
             <!-- ===== CONTROL BAR (Search input + Date Filter + Refresh + Add Product) -->
             <!-- ===== CONTROL BAR (Search + Date Filter + Refresh + Add) ===== -->
             <div class="control-card">
@@ -122,6 +182,14 @@
                                         {% endfor %}
                                     </select><span class="focus-border"><i></i></span></div>
                                 </div>
+                                <div class="filter-field">
+                                    <label for="fStock-aprod">Stock Presence</label>
+                                    <div class="fx21-field"><select id="fStock-aprod" name="stock" class="effect-21">
+                                        <option value="All" {% if stock_filter == 'All' %}selected{% endif %}>All Stock States</option>
+                                        <option value="Stocked" {% if stock_filter == 'Stocked' %}selected{% endif %}>Stocked (on hand)</option>
+                                        <option value="Unstocked" {% if stock_filter == 'Unstocked' %}selected{% endif %}>Unstocked (zero)</option>
+                                    </select><span class="focus-border"><i></i></span></div>
+                                </div>
                                 <div class="filter-actions">
                                     <button type="button" class="btn-modal-cancel" data-filter-cancel>Cancel</button>
                                     <button type="submit" class="btn-modal-save btn-confirm-go">Apply Filters</button>
@@ -159,9 +227,7 @@
                                 <td><span class="price-badge">₱{{ "%.2f"|format(p.price or 0) }}</span></td>
                                 <td>
                                     <div class="action-cell">
-                                        <form method="POST" action="{{ url_for('admin_delete_product', target_id=p.product_id) }}?search={{ search }}&date_filter={{ date_filter }}">
-                                            <button type="submit" class="btn-action btn-delete" title="Delete Product"><svg class="act-icon" aria-hidden="true"><use href="#i-x"/></svg></button>
-                                        </form>
+                                        <button type="button" class="btn-action btn-delete" title="Delete Product" data-product-id="{{ p.product_id }}" data-product-name="{{ p.product_name }}" onclick="openDeleteProductModal(this)"><svg class="act-icon" aria-hidden="true"><use href="#i-trash"/></svg></button>
                                     </div>
                                 </td>
                             </tr>
@@ -238,6 +304,48 @@
         <option value="Small"><option value="Medium"><option value="Large"><option value="Extra Large"><option value="Standard"><option value="A4"><option value="A3"><option value="Letter"><option value="Legal"><option value="500ml"><option value="1L">
     </datalist>
 
+    <!-- DELETE PRODUCT CONFIRM MODAL (step 1: explicit yes) -->
+    <div id="delete-product-modal" class="modal-overlay hidden" data-bs-backdrop="static" data-bs-keyboard="false">
+        <div class="modal-box" style="width:520px; max-width:95%;">
+            <div class="modal-header">
+                <div style="display:flex; align-items:center; gap:10px;">
+                    <div style="width:38px; height:38px; background:#fdecea; border:1px solid #f5c6cb; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:18px; color:#c62828;"><svg class="act-icon" aria-hidden="true"><use href="#i-trash"/></svg></div>
+                    <div>
+                        <h3 style="font-size:17px; margin:0;">Delete Product</h3>
+                        <p style="font-size:11px; color:#666; margin:0;">Unreferenced catalog rows only — this is permanent</p>
+                    </div>
+                </div>
+            </div>
+            <div style="font-size:12.5px;color:#333;background:#fff8e1;border:1px solid #ffe082;border-radius:8px;padding:14px;margin-bottom:6px;">
+                <p style="margin:0;">Are you sure you want to delete <strong id="delete-product-name-text">—</strong>? This cannot be undone.</p>
+            </div>
+            <div class="modal-buttons" style="justify-content:flex-end;">
+                <button type="button" class="btn-modal-cancel" onclick="closeDeleteProductModal()">Cancel</button>
+                <button type="button" class="btn-modal-save btn-confirm-go" onclick="confirmDeleteProduct()">Yes, Delete</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- DELETE PRODUCT PASSWORD MODAL (step 2: admin password gate) -->
+    <div id="delete-product-password-modal" class="modal-overlay hidden" data-bs-backdrop="static" data-bs-keyboard="false">
+        <div class="modal-box" style="width:520px; max-width:95%;">
+            <div class="modal-header">
+                <h3>Admin Password Required</h3>
+            </div>
+            <form method="POST" action="" id="delete-product-form">
+                <div style="font-size:12.5px;color:#333;background:#f8fcff;border:1px solid #e2f0fb;border-radius:8px;padding:14px;margin-bottom:14px;">
+                    <p style="margin:0;">Enter an admin password to delete <strong id="delete-product-password-name-text">—</strong>.</p>
+                </div>
+                <label for="delete-product-password" style="display:block;font-size:12px;font-weight:600;color:#333;margin-bottom:6px;">Admin password</label>
+                <div class="auth-box fx21-field" style="margin-bottom:6px;"><input type="password" id="delete-product-password" name="admin_password" class="effect-21" required autocomplete="new-password"><span class="focus-border"><i></i></span><button type="button" class="pw-toggle" title="Show password" aria-label="Show password" onmousedown="event.preventDefault()" onclick="togglePwVisibility(this)"><svg class="act-icon" aria-hidden="true"><use href="#i-eye"/></svg></button></div>
+                <div class="modal-buttons" style="justify-content:flex-end;">
+                    <button type="button" class="btn-modal-cancel" onclick="backToDeleteProductModal()">Cancel</button>
+                    <button type="submit" class="btn-modal-save btn-confirm-go">Confirm</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- DELETE BLOCKED WARNING MODAL (auto-opens when a delete is refused) -->
     <div id="delete-blocked-modal" class="modal-overlay hidden" data-bs-backdrop="static" data-bs-keyboard="false" data-blocked="{{ '1' if blocked_product else '' }}">
         <div class="modal-box" style="width:520px; max-width:95%;">
@@ -257,6 +365,7 @@
     <script src="{{ url_for('static', filename='js/ui_helpers.js') }}"></script>
     <script src="{{ url_for('static', filename='js/action-icons.js') }}"></script>
     <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/kpi-icons.js') }}"></script>
     <script src="{{ url_for('static', filename='js/filter-panel.js') }}"></script>
     <script src="{{ url_for('static', filename='js/product_logic.js') }}"></script>
 

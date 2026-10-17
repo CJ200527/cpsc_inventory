@@ -52,6 +52,7 @@ def create_all_tables():
         quantity INT NOT NULL DEFAULT 0,
         reorder_level INT DEFAULT 10,
         is_active TINYINT(1) DEFAULT 0,
+        source VARCHAR(20) DEFAULT 'Encoded',
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     """)
@@ -66,6 +67,7 @@ def create_all_tables():
         date_requested TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         status ENUM('Pending', 'Approved', 'Rejected') DEFAULT 'Pending',
         po_status ENUM('Pending', 'Approved', 'Rejected') DEFAULT 'Pending',
+        source VARCHAR(20) DEFAULT 'Encoded',
         total_price DECIMAL(12, 2) DEFAULT 0.00,
         FOREIGN KEY (user_id) REFERENCES users(id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -85,6 +87,7 @@ def create_all_tables():
         price DECIMAL(10, 2) NOT NULL,
         quantity INT NOT NULL,
         total_price DECIMAL(12, 2) NOT NULL,
+        fund_source VARCHAR(50) NOT NULL,
         FOREIGN KEY (pr_id) REFERENCES purchase_requests(pr_id) ON DELETE CASCADE,
         FOREIGN KEY (user_id) REFERENCES users(id),
         FOREIGN KEY (product_id) REFERENCES products(product_id)
@@ -110,7 +113,6 @@ def create_all_tables():
         supply_officer VARCHAR(100),
         is_partial TINYINT(1) DEFAULT 0,
         iar_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        remarks TEXT,
         status ENUM('Pending', 'Received', 'Incomplete') DEFAULT 'Pending',
         FOREIGN KEY (approved_by) REFERENCES users(id),
         FOREIGN KEY (pr_id) REFERENCES purchase_requests(pr_id),
@@ -134,6 +136,7 @@ def create_all_tables():
         size VARCHAR(20),
         price DECIMAL(10, 2) NOT NULL,
         total_price DECIMAL(12, 2) NOT NULL,
+        fund_source VARCHAR(50) NOT NULL,
         FOREIGN KEY (iar_id) REFERENCES iar(iar_id) ON DELETE CASCADE,
         FOREIGN KEY (pr_id) REFERENCES purchase_requests(pr_id),
         FOREIGN KEY (user_id) REFERENCES users(id),
@@ -261,6 +264,67 @@ def create_all_tables():
             print("backfilled purchase_requests.po_status")
     except Exception as err:
         print(f"[po_status backfill] {err}")
+
+    # Backfill for existing databases: import-origin marker (Encoded default,
+    # 'Imported' on Excel imports; workflow ENUMs stay untouched).
+    for _table in ("purchase_requests", "products"):
+        try:
+            cursor.execute(f"SHOW COLUMNS FROM {_table} LIKE 'source'")
+            if not cursor.fetchone():
+                cursor.execute(f"ALTER TABLE {_table} ADD COLUMN source "
+                               "VARCHAR(20) DEFAULT 'Encoded'")
+                print(f"backfilled {_table}.source")
+        except Exception as err:
+            print(f"[source backfill:{_table}] {err}")
+
+    # Backfill for existing databases: per-line fund_source (PR fund moves
+    # from the purchase_requests header to pr_items/iar_items lines).
+    # Existing rows inherit the parent header value; new rows must supply
+    # an explicit per-row fund (required, never auto-filled).
+    try:
+        cursor.execute("SHOW COLUMNS FROM pr_items LIKE 'fund_source'")
+        if not cursor.fetchone():
+            cursor.execute("ALTER TABLE pr_items ADD COLUMN fund_source "
+                           "VARCHAR(50) NULL")
+            print("added pr_items.fund_source")
+            cursor.execute("UPDATE pr_items pi "
+                           "JOIN purchase_requests pr ON pr.pr_id = pi.pr_id "
+                           "SET pi.fund_source = pr.fund_source "
+                           "WHERE pi.fund_source IS NULL OR pi.fund_source = ''")
+            print("backfilled pr_items.fund_source from header")
+            cursor.execute("UPDATE pr_items SET fund_source = 'Fund 05' "
+                           "WHERE fund_source IS NULL OR fund_source = ''")
+            cursor.execute("ALTER TABLE pr_items MODIFY COLUMN fund_source "
+                           "VARCHAR(50) NOT NULL")
+    except Exception as err:
+        print(f"[fund_source backfill:pr_items] {err}")
+
+    try:
+        cursor.execute("SHOW COLUMNS FROM iar_items LIKE 'fund_source'")
+        if not cursor.fetchone():
+            cursor.execute("ALTER TABLE iar_items ADD COLUMN fund_source "
+                           "VARCHAR(50) NULL")
+            print("added iar_items.fund_source")
+            cursor.execute("UPDATE iar_items ii "
+                           "JOIN purchase_requests pr ON pr.pr_id = ii.pr_id "
+                           "SET ii.fund_source = pr.fund_source "
+                           "WHERE ii.fund_source IS NULL OR ii.fund_source = ''")
+            print("backfilled iar_items.fund_source from header")
+            cursor.execute("UPDATE iar_items SET fund_source = 'Fund 05' "
+                           "WHERE fund_source IS NULL OR fund_source = ''")
+            cursor.execute("ALTER TABLE iar_items MODIFY COLUMN fund_source "
+                           "VARCHAR(50) NOT NULL")
+    except Exception as err:
+        print(f"[fund_source backfill:iar_items] {err}")
+
+    # Drop for existing databases: iar.remarks retired (status says it all).
+    try:
+        cursor.execute("SHOW COLUMNS FROM iar LIKE 'remarks'")
+        if cursor.fetchone():
+            cursor.execute("ALTER TABLE iar DROP COLUMN remarks")
+            print("dropped iar.remarks")
+    except Exception as err:
+        print(f"[remarks drop:iar] {err}")
 
     conn.commit()
     cursor.close()
