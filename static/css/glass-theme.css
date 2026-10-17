@@ -1,9 +1,15 @@
-/* glass-theme.css — GLASS PILOT (admin dashboard + admin PR only).
+/* glass-theme.css — GLASS THEME (live on all 16 app sheets, both roles;
+ * print + login excluded).
  *
  * Add-on layer, never a rewrite: linked AFTER the page sheets, it only
  * re-skins surfaces (backgrounds, borders, blur). Layout, bindings,
  * motion and all per-page rules keep working underneath. Rollback = delete
  * the one <link> tag on the page.
+ *
+ * Layer law: this file changes how surfaces LOOK and nothing else. It never
+ * overrides the shared cascade settle (modals.css owns it) and never puts a
+ * backdrop-filter on the sidebar, which is frozen into a bitmap by the
+ * view-transition morph — see the .sidebar block below.
  *
  * Variant B (sidebar): if beige-glass is rejected, flip --glass-sidebar to
  * rgba(255,255,255,.74) — full frosted-white, zero other changes.
@@ -12,7 +18,17 @@
 
 :root {
     --glass-bg-hi: #f4fafd;          /* gradient zenith (near-white sky) */
-    --glass-bg-mid: #e2f1fa;        /* morph-transition + shim tone */
+    --glass-bg-mid: #BCD1DF;        /* morph-transition backdrop: the ACTUAL
+                                       rendered page backdrop under the glass
+                                       stack (photo + veil, measured from a
+                                       screen recording), NOT the flat theme's
+                                       #eaf3f8. This is the colour the browser
+                                       paints behind the snapshots while
+                                       .main-wrapper glides, so if it is
+                                       brighter than the real backdrop every
+                                       navigation shows a white pulse through
+                                       the translucent panels. Re-measure if
+                                       the backdrop recipe below changes. */
     --glass-bg-lo: #d3e8f6;         /* gradient horizon */
     --glass-panel: rgba(255, 255, 255, .68);
     --glass-panel-strong: rgba(255, 255, 255, .84);
@@ -32,14 +48,28 @@ body {
     gap: 14px;
 }
 
-/* --- photo depth: blurred CPSC backdrop (ghost) + sky veil above it,
-       dashboards float in front. Both fixed, click-through. --- */
+/* --- photo depth: CPSC backdrop + sky veil above it, dashboards float in
+       front. Both fixed, click-through. ---
+       Two rules earned the hard way (2026-10-17, measured from a screen
+       recording that caught a white flash on every navigation):
+
+       1. NO filter here. A blurred full-viewport fixed layer is the least
+          reliable thing a browser can freeze into a view-transition
+          snapshot — the photo drops out of the frozen picture and the
+          transition backdrop shows through instead, which reads as a white
+          flash behind the translucent panels. The veil below already washes
+          the photo out, so it never needed a runtime blur. (This also drops
+          a permanent full-screen blur repaint on every page.)
+       2. NO opacity gate. The photo used to sit at opacity 0 until JS set
+          body.bg-ready and then fade in over .45s, which meant every single
+          navigation showed a pale, photo-less background for about a second.
+          It now paints at final opacity on the first frame, always. Keep it
+          that way: nothing may hide this layer. */
 body::before {
     content: "";
     position: fixed;
     inset: -24px;
     background: url("../cpsc_bg.jpg") center / cover no-repeat;
-    filter: blur(14px) saturate(1.15);
     opacity: .55;
     z-index: -2;
     pointer-events: none;
@@ -66,11 +96,16 @@ body::after {
     background: transparent;
 }
 
-/* --- sidebar: floating beige frosted panel, structure untouched --- */
+/* --- sidebar: floating beige frosted panel, structure untouched ---
+   NO backdrop-filter here, on purpose. The sidebar carries
+   view-transition-name: sidebar, so during a page morph it is replaced by a
+   frozen bitmap; a blurred element snapshots badly (the blur is baked into
+   the still and re-samples the instant the live panel returns), which is
+   exactly the "panel jumps on navigation" flicker. The translucent beige
+   alone keeps the glass read over the photo backdrop, freezes perfectly, and
+   costs no blur repaint on every nav move. */
 .sidebar {
     background: var(--glass-sidebar);
-    -webkit-backdrop-filter: var(--glass-blur);
-    backdrop-filter: var(--glass-blur);
     border: 1px solid var(--glass-border);
     border-radius: 18px;
     box-shadow: 2px 0 16px rgba(13, 71, 161, .08);
@@ -153,15 +188,15 @@ body::after {
     box-shadow: var(--glass-shadow);
 }
 
-/* --- entrance: snappier settle on glass (stagger delays untouched —
-       they live inline from JS; only the flight itself shortens) --- */
-.cascade-unveil {
-    animation-duration: .35s !important;
-}
+/* --- entrance: NOTHING to override. The cascade settle is owned by one
+       shared rule, body .cascade-unveil { animation-duration: .9s } in
+       modals.css, and this layer must never fight it: a short duration here
+       collided with the JS stagger delays (0.1s + i x 0.22s, written inline)
+       so every block arrived on top of the next and the sheet read as a slam
+       instead of a settle. Glass changes surfaces only. */
 
 /* --- motion + print safety: blur never animates, paper stays opaque --- */
 @media (prefers-reduced-motion: reduce) {
-    .sidebar,
     .top-header,
     .metric-card,
     .chart-box,

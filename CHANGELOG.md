@@ -5,7 +5,177 @@ Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Ver
 
 ---
 
-## [Unreleased] — Test-data bugfix: printer stock repair + twin-PR cleanup (2026-10-16)
+## [Unreleased] — Sidebar consistency across all sheets + no more CSS waterfall (2026-10-17)
+
+> The nav panel looked right on the two pilot pages (Admin Dashboard, PR) and
+> wrong everywhere else. Root cause: the `OTHERS` heading sat one row too low,
+> so **Product appeared under the INVENTORY heading on 16 of 18 sheets**. The
+> pilot arrangement is now canonical everywhere, including Staff.
+
+#### Fixed
+- **Nav grouping (16 sheets).** Moved `<div class="nav-group-label">Others</div>`
+  to sit directly above the Product link. The Product anchor was never
+  touched — verified byte-identical to its previous content on all 18
+  templates, so no `href`, `url_for()`, `class`, `id`, Jinja expression or icon
+  reference changed. Only the heading's position moved. Canonical order is now
+  `Dashboard / OPERATIONS: Submit PR · Receive IAR · Withdraw · Return /
+  INVENTORY: Stock Inventory / OTHERS: Product · Report · Users · Settings`
+  (staff drops Users + Settings).
+- **Two silent source variants, found by comparing every sidebar instead of
+  stopping at the first mismatch.** Six sheets collapsed the logo text block
+  onto one line (`<div><div class="school-title">…`) where the pilot uses four;
+  three sheets wrote the logout label as a bare text node instead of
+  `<span>Log Out</span>`. Both render identically (whitespace between tags
+  collapses; a bare text node becomes an anonymous flex item under the nav
+  button's `gap`) but both are now normalised to the pilot form, so the markup
+  no longer drifts silently.
+- **`@import` waterfall in `modals.css` removed.** `modals.css` pulled in
+  `action-icons.css` via `@import`, which is render-blocking *and* serialised —
+  the browser had to download `modals.css` (30.7 KB) and only then discover and
+  fetch the icon sheet (2.1 KB), delaying first paint on every page. The sheet
+  is now a plain `<link>` immediately before `modals.css` on all 20 templates,
+  so both download in parallel. The cascade order is provably identical: the
+  `@import` sat above every real rule in `modals.css`, so the icon rules
+  already came first. **Rules were not modified.**
+
+#### Not changed (and why)
+- **`action-icons.css` was NOT deleted.** It was briefly suspected of being
+  orphaned; it is in fact imported by `modals.css` and owns the sizing of
+  `.act-icon` / `.nav-icon` / `.kpi-icon`. Removing it would have collapsed
+  every icon in the system. Its per-section nav hues are inactive under glass
+  by design (equal specificity, glass loads later) and are the flat-theme
+  fallback.
+
+#### Verified
+- All 18 sidebars are byte-identical to their role's reference once HTML
+  comments, the moving `active` class, inter-tag whitespace and the per-role
+  endpoint prefix are normalised; nav sequence asserted on every sheet.
+- Product anchor + `Others` heading proven unchanged against `HEAD` (moved,
+  never altered) across all 18 templates.
+- All 20 templates link `action-icons.css` before `modals.css`; no live
+  `@import` remains in any stylesheet; divs balanced on all 26 templates.
+- Live `test_client`: 18 sheets 200 for admin and staff with nav sequence and
+  icon link asserted, `/login` + `/forgot_password` 200, and
+  `/static/css/action-icons.css` served with all icon sizing intact.
+- Previous flicker/flash suites re-run green.
+
+---
+
+## [Unreleased] — Background white flash on navigation (2026-10-17)
+
+> Second flicker pass. The sidebar is now solid, but every navigation still
+> showed a white pulse behind the translucent panels. Diagnosed by measuring
+> the owner's screen recording frame by frame instead of guessing: the flash
+> was in the **background layer**, not the panel (background +17.1 luma,
+> panel +0.7 below the icons). The panel only *showed* it through.
+
+#### Fixed
+- **Transition backdrop was far brighter than the real backdrop.** The colour
+  the browser paints behind the snapshots while `.main-wrapper` glides is the
+  app chrome tone `#eaf3f8` — but under the glass stack the actually rendered
+  backdrop measures `#BCD1DF` (sampled from the recording). The stand-in was
+  **36 luma too bright**, so every micro-gap in the handoff read as a white
+  flash. `--glass-bg-mid` is now `#BCD1DF`; the flat theme keeps `#eaf3f8`,
+  which is correct for it. The token feeds only this one property, so the
+  motion law in `modals.css` stays intact.
+- **Backdrop photo was gated behind a JS fade (my own regression).** The
+  2026-10-17 pop fix hid `body::before` at `opacity: 0` until decoded, then
+  faded it in over `.45s`. That meant *every* navigation showed a pale,
+  photo-less background for about a second — measured peak +17 luma decaying
+  over ~1.0s, precisely the reported symptom. Gate removed; the photo paints
+  at final `opacity: .55` on the first frame. `ui_helpers.js` keeps only a
+  cache warm (URL derived from the stylesheet's own href, never hardcoded),
+  which has no visual effect. `body.bg-ready` is gone for good.
+- **Live blur on a full-viewport fixed layer.** `body::before` carried
+  `filter: blur(14px) saturate(1.15)`. A filtered full-screen fixed layer is
+  the least reliable thing a browser freezes into a view-transition snapshot:
+  the photo drops out of the frozen picture and the transition backdrop shows
+  through instead. Blur removed (owner call) — the `body::after` veil already
+  washes the photo out, so it never needed one. This also removed a permanent
+  full-screen blur repaint on every page.
+- **Cold-load pop.** `<link rel="preload" as="image">` for `cpsc_bg.jpg` in
+  the `<head>` of all 18 glass sheets, resolving to the same URL the stylesheet
+  requests so it is the same cache entry.
+
+#### Verified
+- `node --check` clean; divs balanced and preload asserted in `<head>` on all
+  18 sheets; regression greps confirm no `bg-ready`, no `filter` /
+  `backdrop-filter` / opacity transition on `body::before`, `--glass-bg-mid`
+  = `#BCD1DF`.
+- Live `test_client`: all 18 sheets 200 for admin and staff, `/login` +
+  `/forgot_password` 200, preload served as `/static/cpsc_bg.jpg` (identical
+  to the CSS request), and the previous build's checks re-run green.
+- Baseline to beat, measured from the owner's recording: peak **+17.1** luma
+  at click, **~1.0s** duration.
+
+---
+
+## [Unreleased] — Flicker hardening: sidebar stability + cascade settle (2026-10-17)
+
+> The glass rollout made a long-standing load-order flaw visible: on every
+> dashboard navigation the sidebar's icons and labels appeared to reload or
+> flick. Three real causes, all fixed. The panel is now still and clear across
+> navigation, and content blocks settle instead of slamming in.
+
+#### Fixed
+- **Sidebar icons resolved after first paint (root cause).** Every nav icon is
+  a `<use href="#n-...">` reference, but the sprite defining those symbols was
+  injected by a blocking script at the very end of `<body>`
+  (`document.body.insertBefore`, all 3 sprite files). There was therefore a
+  window where the sidebar existed with no icons — and because `.sidebar`
+  carries `view-transition-name: sidebar`, the page morph freezes the panel
+  into a bitmap, so a snapshot taken in that window baked the empty icons in.
+  They popped back in the instant the morph ended: exactly the reported flick.
+  The three sprite scripts now inject into `<head>` and live in `<head>` on
+  all 18 app sheets + the 2 auth sheets, so every reference is resolvable at
+  parse time and no snapshot can capture a gap. Markup only — no binding,
+  `id=`, or Jinja expression touched.
+- **Stacked sidebar snapshots.** `::view-transition-old(sidebar)` and
+  `-new(sidebar)` were both merely `animation: none`, which leaves both images
+  at opacity 1 for the whole morph — the departing page's blue pill ghosted
+  under the arriving one and bitmap text snapped against live text. Now only
+  the incoming panel is painted (old `opacity: 0`, new `opacity: 1`); the
+  panel itself never moves, so the single swap of the active pill reads as
+  still.
+- **Frosted sidebar inside a frozen snapshot.** `backdrop-filter: blur(10px)`
+  on `.sidebar` snapshots badly — the blur is baked into the still and
+  re-samples when the live panel returns, which is the visible jump. Blur
+  removed from the sidebar only; the translucent beige glass, rounded corners,
+  border and shadow stay, so the look is unchanged and nav moves lose a large
+  blur repaint.
+- **Cascade settle overridden by the glass layer.** `glass-theme.css` carried
+  `.cascade-unveil { animation-duration: .35s !important }`, whose
+  `!important` beat the single-source `body .cascade-unveil { animation-duration:
+  0.9s }` in `modals.css` on all 16 sheets. The stagger delays
+  (`0.1s + i x 0.22s`, written inline by JS) were untouched, so blocks landed
+  on top of each other and every arrival read as a slam. Override removed; the
+  shared 0.9s rule owns the settle again.
+- **Backdrop photo pop.** `cpsc_bg.jpg` is a CSS background on `body::before`,
+  which paints nothing until loaded, so the photo appeared a beat after the
+  page was already on screen. `ui_helpers.js` now warms the exact same URL
+  (resolved from the glass stylesheet's own href, so there is no hardcoded
+  path to drift), waits for decode, and only then sets `body.bg-ready` for
+  glass-theme.css to fade the layer in. No-ops when the glass layer is not
+  linked (print, login) and never leaves the backdrop hidden on error.
+
+#### Changed
+- **Morph backdrop unified.** `--glass-bg-mid` `#e2f1fa` → `#eaf3f8`, so the
+  cross-document handoff backdrop matches the motion law's app-chrome tone
+  (`modals.css`) instead of a near-miss second shade.
+
+#### Verified
+- `node --check` clean on all 4 touched JS files; divs balanced on all 20
+  touched templates; every sprite script asserted inside `<head>` and ahead of
+  `<body>` with nav `<use>` refs intact; CSS regression greps confirm no
+  `!important`, no cascade-duration override, no sidebar blur, and no stacked
+  sidebar snapshot rule.
+- Live `test_client` renders: all 18 app sheets 200 for admin and staff
+  (glass link + sprite order + nav refs asserted), `/login` and
+  `/forgot_password` 200 with sprite in head, and all four static assets serve.
+- Checkpoint commit `d1c1140` taken before the build; the whole change is
+  CSS/JS/markup with no schema, route, or data impact.
+
+---
 
 > Two user-reported issues, both traced with live data (no code defects found):
 > (1) Inventory showed 1 of 2 received items — root cause was the

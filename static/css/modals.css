@@ -5,9 +5,14 @@
    - .custom-dropdown-list: rich product picker replacing native datalist
      (white background, soft-blue borders, slide-down/fade-in).
    - dropletBounce: fluid modal entrance applied to every .modal-box.
-   - action-icons.css: single home of all hand-drawn action icons.
+   - action-icons.css: single home of all hand-drawn action icons. It is a
+     SEPARATE <link> placed immediately before this file on every template,
+     not an @import (2026-10-17): a CSS @import is render-blocking and
+     serialised, so the browser had to download modals.css first and only
+     then discover and fetch the icon sheet - a waterfall that delayed first
+     paint on every page. A plain <link> lets both download in parallel and
+     keeps the exact same cascade order. Never reinstate the @import.
    ========================================================================== */
-@import url("action-icons.css");
 
 /* --- PR modal layout: static header/footer, independently scrolling items --- */
 .pr-modal-header {
@@ -919,8 +924,14 @@ body .cascade-unveil { animation-duration: 0.9s; }
 .main-wrapper { view-transition-name: main; }
 ::view-transition-old(root),
 ::view-transition-new(root) { animation: none; }
-::view-transition-old(sidebar),
-::view-transition-new(sidebar) { animation: none; }
+/* Sidebar stays put, but it must be ONE image, not two stacked. With both
+   snapshots simply unanimated they both sit at opacity 1 for the whole morph,
+   so the departing page's blue pill ghosts underneath the arriving one and
+   bitmap text visibly snaps against live text when the transition ends. Only
+   the incoming panel is painted; the panel itself never moves, so the single
+   swap of the active pill reads as still. */
+::view-transition-old(sidebar) { animation: none; opacity: 0; }
+::view-transition-new(sidebar) { animation: none; opacity: 1; }
 ::view-transition-old(main) { animation: .3s cubic-bezier(.4,0,.2,1) both tabOut; }
 ::view-transition-new(main) { animation: .5s cubic-bezier(.22,.61,.21,1) both tabIn; }
 @keyframes tabOut {

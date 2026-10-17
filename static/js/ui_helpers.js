@@ -1,4 +1,27 @@
 /* ui_helpers.js — shared page chrome: live clock, toast auto-dismiss, cascade unveil. */
+/* ---- glass backdrop photo: warm the cache, never gate the paint ----
+   glass-theme.css paints cpsc_bg.jpg onto body::before at full opacity from
+   the first frame. This block only warms the image cache so that background
+   resolves instantly on every later navigation instead of racing the paint —
+   and it must stay that way.
+
+   An earlier version gated the layer (opacity 0 until decoded, then a .45s
+   fade). Measured on a screen recording, that made EVERY navigation show a
+   pale, photo-less background for about a second — a white flash through the
+   translucent panels. A cache warm has no visual effect; a visibility gate
+   always does. Do not reintroduce body.bg-ready.
+
+   The URL is derived from the glass stylesheet's own href (never hardcoded)
+   so it can never drift from what the CSS actually requests. No-ops when the
+   glass layer is not linked (print, login). */
+(function () {
+    var link = document.querySelector('link[href*="glass-theme.css"]');
+    if (!link) return;
+    var href = link.getAttribute('href') || '';
+    var dir = href.replace(/[?#].*$/, '').replace(/[^/]*$/, '');
+    var img = new Image();
+    img.src = dir + '../cpsc_bg.jpg';
+})();
 /* ---- interactive feedback toasts (client-side twin of server flashes) ----
    showToast() builds the exact .toast-card markup the server renders, so the
    shared #toast-container CSS applies with zero new styles. The delegated

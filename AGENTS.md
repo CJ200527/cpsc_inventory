@@ -123,19 +123,82 @@
   (`i-print` for print, `i-eye`/`i-eye-off` for the password reveal toggle).
   Password boxes carry an always-visible `pw-toggle` (`togglePwVisibility()`,
   `mousedown`-guarded so focus never drops); Edge native reveal suppressed.
+  **Sprite scripts live in `<head>` (2026-10-17):** all three inject into
+  `document.head || document.body` and their `<script>` tags sit in `<head>`
+  on all 18 app sheets + login/forgot. They are `<use>` references, so if the
+  sprite lands after first paint the icons render as empty slots — and since
+  `.sidebar` is frozen into a bitmap by the view-transition morph, a snapshot
+  taken in that gap bakes the blanks in and the icons visibly pop back at the
+  end of the navigation. Never move a sprite script back to the end of body,
+  and never reintroduce `document.body.insertBefore` as the only host.
+  **Icon sizing is owned by `action-icons.css` (2026-10-17):** that 2.1 KB file
+  is the single home of `.act-icon` / `.nav-icon` / `.kpi-icon` sizing — every
+  action button, sidebar icon and KPI glyph is sized by it. It is linked as its
+  OWN `<link>` immediately before `modals.css` on all 20 templates. It was
+  previously pulled in by `@import` inside `modals.css`, which is
+  render-blocking and serialised: the browser had to finish `modals.css`
+  (30.7 KB) before it even discovered the icon sheet, delaying first paint on
+  every page. Never delete it, never unlink it, and never use `@import` in a
+  linked stylesheet. Its per-section nav hues (`.nav-sec-*`) are intentionally
+  inactive — `glass-theme.css` sets `.sidebar .nav-btn .nav-icon { color:#111 }`
+  at equal specificity but loads later, which is what delivers the approved
+  black icons; those hues are the flat-theme fallback if the glass link is
+  ever removed.
 - **Nav (2026-10-17 rework, all 16 sheets):** Dashboard (no label) /
   Operations: Submit PR · Receive IAR · Withdraw · Return / Inventory:
   Stock Inventory / Others: Product · Report · Users · Settings (staff
   Others = Product · Report); Log Out pinned bottom. Uniform black icons +
   labels (logout stays red); hover + active = table-header blue `#53c5f1`
   + white, instant snap (no color transition); sky active pill kept.
+  **Sidebar snapshot shows ONE image (2026-10-17):**
+  `::view-transition-old(sidebar) { opacity: 0 }` /
+  `::view-transition-new(sidebar) { opacity: 1 }`. Leaving both at the default
+  stacks the outgoing bitmap under the incoming one — the departing pill
+  ghosts through and bitmap text snaps against live text. The panel never
+  moves; only the active pill swaps.
+  **Grouping is canonical (2026-10-17, owner call):** the `OTHERS` heading sits
+  directly ABOVE Product — `Dashboard / OPERATIONS: Submit PR · Receive IAR ·
+  Withdraw · Return / INVENTORY: Stock Inventory / OTHERS: Product · Report ·
+  Users · Settings` (staff drops Users + Settings). 16 of 18 sheets had Product
+  stranded under the INVENTORY heading and only the two pilot pages were right,
+  which is exactly what read as "the nav panel is different on some pages".
+  Every sidebar is now byte-identical within its role once HTML comments, the
+  moving `active` class, inter-tag whitespace and the per-role endpoint prefix
+  are normalised — re-run that comparison after ANY sidebar edit, since the
+  sheets carry their own copy of the markup and drift silently.
 - **Glass theme (2026-10-17, all sheets):** `glass-theme.css` add-on layer
   (one `<link>`, `?v=` cache-busted) — blurred `cpsc_bg.jpg` + sky veil
   backdrop, floating 18px sidebar, frosted header/KPI/table frames.
   Print/login excluded. Rollback = delete the link.
+  **Layer law:** it re-skins surfaces and nothing else — it must never
+  override the shared cascade settle, and it must never put a
+  `backdrop-filter` on `.sidebar` (owner call 2026-10-17): a blurred element
+  snapshots badly, the blur is baked into the frozen still and re-samples when
+  the live panel returns, which is the visible "panel jumps on navigation".
+  Translucent beige + radius + border + shadow keeps the glass look without
+  it. The big table/toolbelt frames are unblurred for the same class of
+  reason (repaint cost).
+  **Backdrop photo (2026-10-17, two measured laws):** `body::before` must stay
+  a plain, always-painted image — no `filter`, no `backdrop-filter`, no
+  opacity gate, no opacity transition. A `filter` on that full-viewport fixed
+  layer is the least reliable thing a browser freezes into a snapshot: the
+  photo drops out of the frozen picture and the transition backdrop shows
+  through as a white flash. A visibility gate is worse — an earlier
+  `body.bg-ready` + `.45s` fade made *every* navigation show a pale,
+  photo-less background for ~1s (measured: peak +17 luma, ~1.0s). The veil
+  (`body::after`) already washes the photo out, so the runtime blur was never
+  needed and dropping it also removed a permanent full-screen blur repaint.
+  Cold loads are handled with `<link rel="preload" as="image">` in `<head>`
+  (18 glass sheets) plus a cache-warm in `ui_helpers.js` that derives the URL
+  from the stylesheet's own href — a warm has no visual effect, a gate always
+  does. Never reintroduce `body.bg-ready`.
 - **Motion (timing law — single source, no per-page tuning):** morph `.3s`
-  out / `.5s` in (`tabOut`/`tabIn`), transition backdrop app chrome
-  (`#eaf3f8`, never browser white); logout is NOT morphed (exit = plain
+  out / `.5s` in (`tabOut`/`tabIn`); transition backdrop must equal the
+  **actually rendered** backdrop, never browser white and never a brighter
+  stand-in — flat theme `#eaf3f8`, glass theme `#BCD1DF` (measured 2026-10-17
+  from a screen recording; a stand-in 36 luma too bright showed as a white
+  flash through the translucent panels on every navigation); logout is NOT
+  morphed (exit = plain
   swap — gating selector excludes `.logout-btn`); stagger `0.1 + i×0.22` (uniform `STEP`,
   no gates), settle `0.9s` (one `body .cascade-unveil` rule in `modals.css`
   beats all page shorthands). Sidebar snapshots frozen, main glides;
@@ -146,6 +209,12 @@
   click-lock anywhere (motion is compositor-only). `prefers-reduced-motion`
   respected. Prototype-2 pages only — login/forgot/print sheets have no
   cascade.
+  **Freeze-safety law (2026-10-17, earned twice):** nothing that gets
+  frozen into a view-transition snapshot may rely on a runtime effect —
+  no `filter`, no `backdrop-filter`, no visibility gate, and only ONE of
+  old/new images painted (see the nav law above). Both real defects so far
+  were the browser faithfully freezing a picture that was never meant to be
+  frozen.
 - **Hover additions:** Cancel = red gradient (`#e57373→#ef5350`, white,
   `scale(1.05)`); header filter/refresh buttons = white bell-style
   (`#ffffff` bg, `#d0dbe5` border, blue hover kept); merge/compare counter

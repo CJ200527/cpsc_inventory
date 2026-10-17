@@ -97,5 +97,11 @@
         });
         svg.appendChild(sym);
     });
-    document.body.insertBefore(svg, document.body.firstChild);
+    /* Sprite host: <head> when present, so the file can be loaded from the
+       head (where it now lives) and every <use href="#n-..."> in the nav is
+       already resolvable at parse time — no paint can ever show an empty icon
+       slot, and a view-transition sidebar snapshot can never bake one in.
+       <body> stays as the fallback for any future end-of-body load. */
+    var host = document.head || document.body;
+    if (host) host.insertBefore(svg, host.firstChild);
 })();
