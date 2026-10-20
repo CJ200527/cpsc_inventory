@@ -427,7 +427,7 @@
             var ids = Array.prototype.map.call(
                 document.querySelectorAll('.merge-check:checked'),
                 function (c) { return c.value; });
-            btn.textContent = '🖨 Print Merged (' + ids.length + ')';
+            btn.innerHTML = '<svg class="act-icon" aria-hidden="true"><use href="#i-print"/></svg> Print Merged (' + ids.length + ')';
             if (ids.length >= 2) {
                 btn.href = '/delivery/print_merged?ids=' + ids.join(',');
                 btn.classList.remove('is-disabled');

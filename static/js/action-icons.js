@@ -11,6 +11,8 @@
          i-refresh · i-print (printer, A4 reports) · i-filter (funnel) · i-bell ·
          i-trash (delete record, lidded tray) · i-eye / i-eye-off (password
          reveal toggle).
+    Empty states use i-clock / i-empty / i-alert — never an emoji typed into a
+    template, which renders differently per machine.
    Loaded right after ui_helpers.js on every page that shows action buttons.
    -------------------------------------------------------------------------- */
 
@@ -45,7 +47,24 @@
         ['i-trash', [['path', { d: 'M3 7h18' }], ['path', { d: 'M9 7V4h6v3' }], ['path', { d: 'M5 7l1 13h12l1-13' }], ['path', { d: 'M10 11v6M14 11v6' }]]],
         ['i-eye', [['path', { d: 'M2.5 12C4.5 7.5 8 5 12 5s7.5 2.5 9.5 7c-2 4.5-5.5 7-9.5 7s-7.5-2.5-9.5-7z' }], ['circle', { cx: '12', cy: '12', r: '2.6', fill: 'currentColor', stroke: 'none' }]]],
         ['i-eye-off', [['path', { d: 'M2.5 12C4.5 7.5 8 5 12 5s7.5 2.5 9.5 7c-2 4.5-5.5 7-9.5 7s-7.5-2.5-9.5-7z' }], ['circle', { cx: '12', cy: '12', r: '2.6', fill: 'currentColor', stroke: 'none' }], ['path', { d: 'M4 4l16 16' }]]],
-        ['i-bell', [['path', { d: 'M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9' }], ['path', { d: 'M13.73 21a2 2 0 0 1-3.46 0' }]]]
+        ['i-bell', [['path', { d: 'M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9' }], ['path', { d: 'M13.73 21a2 2 0 0 1-3.46 0' }]]],
+        // Empty-state glyphs (2026-10-17). These replace emoji that were being
+        // typed straight into templates, which rendered differently per machine.
+        // i-clock is the "no activity today" state; i-empty is the generic
+        // "nothing in this period" state, so the two never look identical.
+        ['i-clock', [
+            ['circle', { cx: '12', cy: '12', r: '8.5' }],
+            ['path', { d: 'M12 7.5V12l3.5 2.5' }]
+        ]],
+        ['i-empty', [
+            ['rect', { x: '3.5', y: '5', width: '17', height: '15', rx: '1.5' }],
+            ['path', { d: 'M3.5 10h17M8.5 5v15' }]
+        ]],
+        ['i-alert', [
+            ['path', { d: 'M12 4.5l8.5 15h-17z' }],
+            ['path', { d: 'M12 10v4' }],
+            ['circle', { cx: '12', cy: '16.4', r: '0.9', fill: 'currentColor', stroke: 'none' }]
+        ]]
     ];
     defs.forEach(function (d) {
         var sym = document.createElementNS(NS, 'symbol');

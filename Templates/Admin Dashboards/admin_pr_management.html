@@ -11,7 +11,7 @@
     <!-- GLASS PILOT (remove this line to revert to the flat theme) -->
     <link rel="preload" as="image" href="{{ url_for('static', filename='cpsc_bg.jpg') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/glass-theme.css') }}?v=3">
-    <script src="{{ url_for('static', filename='js/action-icons.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/action-icons.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
     <script src="{{ url_for('static', filename='js/kpi-icons.js') }}"></script>
 </head>
@@ -223,7 +223,7 @@
 
                     <button type="button" class="btn-add-primary" onclick="openAddModal()">+ Create PR</button>
                     <button type="button" class="btn-add-primary" onclick="openImportModal()" title="Import a PR from Excel">Import</button>
-                    <a id="merge-print-btn" href="#" class="btn-add-primary is-disabled" style="text-decoration:none;" title="Select 2+ Approved PRs to merge">🖨 Print Merged (0)</a>
+                    <a id="merge-print-btn" href="#" class="btn-add-primary is-disabled" style="text-decoration:none;" title="Select 2+ Approved PRs to merge"><svg class="act-icon" aria-hidden="true"><use href="#i-print"/></svg> Print Merged (0)</a>
                 </div>
             </div>
 
@@ -454,7 +454,7 @@
             </div>
             <div id="view-modal-content">Loading...</div>
             <div class="modal-buttons">
-                <a id="view-print-btn" href="#" class="btn-modal-save" style="text-decoration:none;">🖨 Print</a>
+                <a id="view-print-btn" href="#" class="btn-modal-save" style="text-decoration:none;"><svg class="act-icon" aria-hidden="true"><use href="#i-print"/></svg> Print</a>
                 <button type="button" class="btn-modal-cancel" onclick="closeViewModal()">Close</button>
             </div>
         </div>
@@ -587,9 +587,9 @@
 
 
     
-    <script src="{{ url_for('static', filename='js/ui_helpers.js') }}"></script>
-    <script src="{{ url_for('static', filename='js/filter-panel.js') }}"></script>
-    <script src="{{ url_for('static', filename='js/pr_logic.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/ui_helpers.js') }}?v=4"></script>
+    <script src="{{ url_for('static', filename='js/filter-panel.js') }}?v=4"></script>
+    <script src="{{ url_for('static', filename='js/pr_logic.js') }}?v=4"></script>
 
 </body>
 </html>

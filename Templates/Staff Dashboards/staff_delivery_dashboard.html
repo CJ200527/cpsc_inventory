@@ -11,7 +11,7 @@
     <!-- GLASS THEME (remove this line to revert to the flat theme) -->
     <link rel="preload" as="image" href="{{ url_for('static', filename='cpsc_bg.jpg') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/glass-theme.css') }}?v=3">
-    <script src="{{ url_for('static', filename='js/action-icons.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/action-icons.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
     <script src="{{ url_for('static', filename='js/kpi-icons.js') }}"></script>
 </head>
@@ -204,7 +204,7 @@
                         </div>
                     </div>
                     <button type="button" class="btn-add-primary" onclick="openReceiveModal()">+ Receive IAR</button>
-                    <a id="merge-print-btn" href="#" class="btn-add-primary is-disabled" style="text-decoration:none;" title="Select 2+ Received IARs to merge">🖨 Print Merged (0)</a>
+                    <a id="merge-print-btn" href="#" class="btn-add-primary is-disabled" style="text-decoration:none;" title="Select 2+ Received IARs to merge"><svg class="act-icon" aria-hidden="true"><use href="#i-print"/></svg> Print Merged (0)</a>
                 </div>
             </div>
 
@@ -498,7 +498,7 @@
             <div class="modal-buttons" style="display:flex;justify-content:space-between;align-items:center;">
                 <div class="footer-total-display" id="view-modal-grand-total">Grand Total: <span>₱ 0.00</span></div>
                 <div style="display:flex;gap:8px;align-items:center;">
-                    <a id="view-print-btn" href="#" class="btn-modal-save" style="text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;">🖨 Print</a>
+                    <a id="view-print-btn" href="#" class="btn-modal-save" style="text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;"><svg class="act-icon" aria-hidden="true"><use href="#i-print"/></svg> Print</a>
                     <button type="button" class="btn-modal-cancel" onclick="closeViewModal()">Close</button>
                 </div>
             </div>
@@ -506,9 +506,9 @@
     </div>
 
     
-    <script src="{{ url_for('static', filename='js/ui_helpers.js') }}"></script>
-    <script src="{{ url_for('static', filename='js/filter-panel.js') }}"></script>
-    <script src="{{ url_for('static', filename='js/delivery_logic.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/ui_helpers.js') }}?v=4"></script>
+    <script src="{{ url_for('static', filename='js/filter-panel.js') }}?v=4"></script>
+    <script src="{{ url_for('static', filename='js/delivery_logic.js') }}?v=4"></script>
 
 </body>
 </html>

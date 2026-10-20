@@ -393,15 +393,234 @@ def logout():
 # --- Helpers: Admin Dashboard advanced reporting periods ---
 _ADMIN_MONTHS = ("January", "February", "March", "April", "May", "June",
                  "July", "August", "September", "October", "November", "December")
+
+# The analytics scopes of the admin dashboard (owner call 2026-10-18). EACH
+# CARD CARRIES ITS OWN FILTER: the PR card reads the "pr" scope, the Withdrawn
+# card reads the "wd" scope, and Top 10 Withdrawn Products RIDES ON THE
+# WITHDRAWN filter (it has no funnel of its own). Filtering one card must
+# never move the others - that coupling is exactly what the owner asked to
+# break.
+_ADMIN_SCOPES = ("pr", "wd")
+
+# Weeks of a month. "0" means the whole month; 1..3 are seven days each
+# (1-7, 8-14, 15-21) and week 4 runs from the 22nd to the end of the month,
+# so no day is ever orphaned.
+_ADMIN_WEEK_LABELS = {0: "Whole month", 1: "1st Week", 2: "2nd Week",
+                      3: "3rd Week", 4: "4th Week"}
+
+# The year a MONTH view may be shown for. A month view needs a year, and the
+# filter is now a single number rather than a start/end pair - so there is no
+# "end before start" mistake left to make.
+_ADMIN_YEAR_MIN = 2000
+_ADMIN_YEAR_MAX = datetime.now().year
+
 _ADMIN_FILTERS = (("All Time", "This Month", "This Year", "Last Year",
-                   "Q1", "Q2", "Q3", "Q4") + _ADMIN_MONTHS + ("Custom",))
+                   "Q1", "Q2", "Q3", "Q4") + _ADMIN_MONTHS)
+# The three filter families on the panel (owner call 2026-10-17). Exactly one
+# is ever in charge: picking a custom filter clears the Defaults period, and
+# picking a Defaults period clears the custom inputs. The UI sends this name so
+# the server never has to guess which pair of inputs was meant.
+#
+# NOTE: the admin dashboard no longer uses this - its panel was cut down to the
+# Defaults family alone (owner call 2026-10-18), so it always sends
+# "default". The Staff dashboard still has the three-family panel and still
+# uses this, and it ports later.
+_FILTER_MODES = ("default", "date", "year")
+
+# How far the year inputs may reach (owner call 2026-10-17).
+#
+# This went through three shapes, and the reason matters. It was first derived
+# from the data (`max(first_record_year, this_year - 12)` up to today), which
+# offered only the two years that happen to hold records and REJECTED any future
+# year outright - useless as a range picker. It was then widened to a fixed
+# 1995 .. now+10, which reached back as far as the owner asked but let a FUTURE
+# start year be chosen (nothing can exist yet, and it made "end before start" a
+# one-click mistake).
+#
+# The settled rule is a plain ten-year window ending at the current year:
+# `_YEAR_MIN` is always exactly 10 years back and `_YEAR_MAX` is the current
+# year, so 2026 offers 2016-2026. Widest possible span is therefore 11 buckets -
+# below the 13-bucket horizontal-scroll threshold, so a year range never scrolls
+# (By Date ranges and the month view still do).
+#
+# Keep the two ends in ONE place: both the year pair and the month-view
+# `filter_year` validate against these, so the dropdown and the server can never
+# disagree about which years exist.
+_YEAR_MIN = datetime.now().year - 10
+_YEAR_MAX = datetime.now().year
+
+# The dashboard opens on the current year, not "All Time" (owner call
+# 2026-10-17). Named here so the route default, the funnel's active-filter
+# count and the dropdown can never disagree about what "no filter chosen" means.
+DEFAULT_ADMIN_PERIOD = "This Year"
 
 
-def _admin_period_range(chart_filter, filter_year, date_from, date_to):
+def _earliest_activity_date():
+    """Earliest transaction date across the four modules, for a truthful
+    "All Time".
+
+    The UNION keeps this NULL-safe: MySQL's LEAST() returns NULL if ANY
+    argument is NULL, so an empty table would poison the whole expression. The
+    fallback keeps a dashboard renderable if the query ever fails.
+    """
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor(dictionary=True)
+        cur.execute("""
+            SELECT MIN(d) AS d FROM (
+                SELECT MIN(date_requested) AS d FROM purchase_requests
+                UNION ALL SELECT MIN(date_requested) FROM `withdraw`
+                UNION ALL SELECT MIN(date_returned)  FROM `return`
+                UNION ALL SELECT MIN(iar_date)       FROM iar
+            ) x WHERE d IS NOT NULL
+        """)
+        found = (cur.fetchone() or {}).get("d")
+        cur.close()
+        conn.close()
+        return found.date() if found else datetime.now().date().replace(month=1, day=1)
+    except Exception as err:
+        print(f"[_earliest_activity_date] {err}")
+        return datetime.now().date().replace(month=1, day=1)
+
+
+def _admin_scope_period(chart_filter, filter_year, filter_week, today):
+    """Resolve ONE analytics scope's period to (start_date, end_date, granularity).
+
+    This is the whole filter for the admin dashboard now (owner call
+    2026-10-18): a named period, an optional year for a month view, and an
+    optional week of that month. The By Date and By Year custom ranges were
+    DELETED, not fixed - they were the source of every "impossible filter"
+    complaint (a future start year, an end year before the start year, a
+    silently discarded pair).
+
+    Every named period spans its WHOLE calendar extent and is never truncated
+    at today, so an in-progress period still shows the months that have not
+    happened yet: "This Year" is always 12 buckets and "Q4" is always
+    Oct/Nov/Dec. A reader can then see that a month simply has no records
+    instead of wondering whether the chart is broken.
+    """
+    from calendar import monthrange
+    first_of = lambda y, m: date(y, m, 1)
+    last_of = lambda y, m: date(y, m, monthrange(y, m)[1])
+
+    if chart_filter == "This Month":
+        return first_of(today.year, today.month), last_of(today.year, today.month), "day"
+    if chart_filter == "This Year":
+        return first_of(today.year, 1), last_of(today.year, 12), "month"
+    if chart_filter == "Last Year":
+        return first_of(today.year - 1, 1), last_of(today.year - 1, 12), "month"
+    if chart_filter in ("Q1", "Q2", "Q3", "Q4"):
+        sm = (int(chart_filter[1]) - 1) * 3 + 1
+        return first_of(today.year, sm), last_of(today.year, sm + 2), "month"
+    if chart_filter in _ADMIN_MONTHS:
+        m = _ADMIN_MONTHS.index(chart_filter) + 1
+        y = filter_year or today.year
+        if filter_week:
+            # 1-7, 8-14, 15-21, and 22-to-the-end of the month.
+            if filter_week >= 4:
+                return date(y, m, 22), last_of(y, m), "day"
+            d0 = (filter_week - 1) * 7 + 1
+            return date(y, m, d0), date(y, m, d0 + 6), "day"
+        return first_of(y, m), last_of(y, m), "day"
+    # All Time - every month from the first record to the end of the current
+    # month. This used to mean "the last 6 months", which is not what the label
+    # says.
+    earliest = _earliest_activity_date()
+    return (first_of(earliest.year, earliest.month),
+            last_of(today.year, today.month), "month")
+
+
+def _admin_scope_filter(args, scope, today):
+    """Parse ONE analytics scope's filter out of the request.
+
+    Each card carries its own filter (owner call 2026-10-18): the PR card
+    reads the "pr" scope, the Withdrawn card (and Top 10, which rides on it)
+    reads the "wd" scope. The URL parameters are prefixed with the scope name
+    - `pr_chart_filter`, `wd_chart_filter` and so on - so applying one card's
+    filter never disturbs the other.
+
+    Returns a dict with the resolved period, the label for the card's pill,
+    the number of active settings (the funnel's count badge) and the raw
+    values, so the panel can be re-rendered with the current state and the
+    other scope's values can be carried through a submit.
+    """
+    def raw(name):
+        return (args.get(scope + "_" + name, "") or "").strip()
+
+    chart_filter = raw("chart_filter") or DEFAULT_ADMIN_PERIOD
+    if chart_filter not in _ADMIN_FILTERS:
+        chart_filter = DEFAULT_ADMIN_PERIOD
+
+    try:
+        filter_year = int(raw("filter_year"))
+        filter_year = (filter_year if _ADMIN_YEAR_MIN <= filter_year <= _ADMIN_YEAR_MAX
+                       else None)
+    except (TypeError, ValueError):
+        filter_year = None
+
+    try:
+        filter_week = int(raw("filter_week"))
+        filter_week = filter_week if 1 <= filter_week <= 4 else 0
+    except (TypeError, ValueError):
+        filter_week = 0
+
+    # A week only means something for a month, so it is ignored elsewhere.
+    if chart_filter not in _ADMIN_MONTHS and chart_filter != "This Month":
+        filter_week = 0
+
+    start, end, granularity = _admin_scope_period(
+        chart_filter, filter_year, filter_week, today)
+
+    # The label for the card's pill.
+    if chart_filter in _ADMIN_MONTHS:
+        y = filter_year or today.year
+        if filter_week:
+            label = f"{_ADMIN_WEEK_LABELS[filter_week]} of {chart_filter} {y}"
+        else:
+            label = f"{chart_filter} {y}"
+    else:
+        label = chart_filter
+
+    # How many settings differ from the untouched default. The funnel's badge
+    # shows this, so a card that was never touched carries no badge.
+    count = 0
+    if chart_filter != DEFAULT_ADMIN_PERIOD:
+        count += 1
+    if filter_year:
+        count += 1
+    if filter_week:
+        count += 1
+
+    return {
+        "scope": scope,
+        "chart_filter": chart_filter,
+        "filter_year": filter_year or "",
+        "filter_week": filter_week,
+        "start": start,
+        "end": end,
+        "granularity": granularity,
+        "label": label,
+        "count": count,
+        "params": {
+            scope + "_chart_filter": chart_filter,
+            scope + "_filter_year": str(filter_year or ""),
+            scope + "_filter_week": str(filter_week),
+        },
+    }
+
+
+def _admin_period_range(chart_filter, filter_year, date_from, date_to,
+                        year_from=None, year_to=None):
     """Resolve a toolbelt filter to (start_date, end_date, granularity, bounded).
 
-    Future periods resolve to an empty window (today..today with no rows),
-    so charts render their empty state instead of crashing.
+    Every named period spans its WHOLE calendar extent and is never truncated at
+    today (owner call 2026-10-17). That is what makes an in-progress period show
+    the months that have not happened yet: "This Year" is always 12 buckets and
+    "Q4" is always Oct/Nov/Dec, so a reader can see that a month simply has no
+    records instead of wondering whether the chart is broken.
+
+    Only "Custom" (exact dates) and "YearRange" (whole years) are taken
+    literally, because there the user typed the exact bounds.
     """
     from calendar import monthrange
     today = datetime.now().date()
@@ -410,39 +629,52 @@ def _admin_period_range(chart_filter, filter_year, date_from, date_to):
     if chart_filter == "Custom" and date_from and date_to:
         gran = "day" if (date_to - date_from).days <= 40 else "month"
         return date_from, date_to, gran, True
+    if chart_filter == "YearRange" and year_from and year_to and year_from <= year_to:
+        # One bucket per calendar year, so 2020-2022 reads as 2020 | 2021 | 2022.
+        return first_of(int(year_from), 1), last_of(int(year_to), 12), "year", True
     if chart_filter == "This Month":
-        return first_of(today.year, today.month), today, "day", True
+        return first_of(today.year, today.month), last_of(today.year, today.month), "day", True
     if chart_filter == "This Year":
-        return first_of(today.year, 1), today, "month", True
+        return first_of(today.year, 1), last_of(today.year, 12), "month", True
     if chart_filter == "Last Year":
         return first_of(today.year - 1, 1), last_of(today.year - 1, 12), "month", True
     if chart_filter in ("Q1", "Q2", "Q3", "Q4"):
         sm = (int(chart_filter[1]) - 1) * 3 + 1
-        s, e = first_of(today.year, sm), last_of(today.year, sm + 2)
-        if s > today:  # future quarter — no data yet
-            return today, today, "month", True
-        return s, min(e, today), "month", True
+        return first_of(today.year, sm), last_of(today.year, sm + 2), "month", True
     if chart_filter in _ADMIN_MONTHS:
         m = _ADMIN_MONTHS.index(chart_filter) + 1
         y = filter_year or today.year
-        s, e = first_of(y, m), last_of(y, m)
-        if s > today:  # future month — no data yet
-            return today, today, "month", True
-        return s, min(e, today), "day", True
-    # All Time — last 6 calendar months including current (unbounded tops)
-    m, y = today.month, today.year
-    for _ in range(5):
-        m -= 1
-        if m == 0:
-            m, y = 12, y - 1
-    return first_of(y, m), today, "month", False
+        return first_of(y, m), last_of(y, m), "day", True
+    # All Time - every month from the first record to the end of the current
+    # month. This used to mean "the last 6 months", which is not what the label
+    # says; bounded=True so the Top 10 card obeys the same window as the charts.
+    earliest = _earliest_activity_date()
+    return (first_of(earliest.year, earliest.month),
+            last_of(today.year, today.month), "month", True)
 
 
 def _admin_period_counts(cur, table, date_col, start, end, granularity):
-    """Zero-filled (labels, values) for withdrawals or returns in a period."""
+    """Zero-filled (labels, values) for a period at day / month / year grain."""
     labels, values = [], []
     lo = start.strftime("%Y-%m-%d 00:00:00")
     hi = end.strftime("%Y-%m-%d 23:59:59")
+    if granularity == "year":
+        cur.execute(
+            f"SELECT YEAR({date_col}) AS k, COUNT(*) AS c FROM {table} "
+            f"WHERE {date_col} BETWEEN %s AND %s "
+            f"GROUP BY YEAR({date_col}) ORDER BY k ASC",
+            (lo, hi),
+        )
+        got = {}
+        for r in cur.fetchall() or []:
+            try:
+                got[int(r["k"])] = int(r["c"])
+            except (TypeError, ValueError):
+                continue
+        for y in range(start.year, end.year + 1):
+            labels.append(str(y))
+            values.append(got.get(y, 0))
+        return labels, values
     if granularity == "day":
         cur.execute(
             f"SELECT DAY({date_col}) AS k, MONTH({date_col}) AS mo, "
@@ -491,27 +723,127 @@ def _admin_period_counts(cur, table, date_col, start, end, granularity):
     return labels, values
 
 
+def _admin_bucket_keys(start, end, granularity):
+    """The bucket keys _admin_period_series aligns against, in display order.
+
+    Keys are uniform tuples - ('D', y, m, d) by day, ('M', y, m) by month - so
+    the series helper never has to care which granularity is in play.
+    """
+    keys = []
+    if granularity == "day":
+        d = start
+        while d <= end:
+            keys.append(("D", d.year, d.month, d.day))
+            d += timedelta(days=1)
+    elif granularity == "year":
+        for y in range(start.year, end.year + 1):
+            keys.append(("Y", y))
+    else:
+        y, m = start.year, start.month
+        while (y, m) <= (end.year, end.month):
+            keys.append(("M", y, m))
+            m += 1
+            if m == 13:
+                m, y = 1, y + 1
+    return keys
+
+
+def _admin_period_series(cur, table, date_col, start, end, granularity,
+                         stage_sql, stage_names):
+    """Zero-filled (labels, {stage: values}) sharing _admin_period_counts' axis.
+
+    One grouped query by day + stage, then summed into day or month buckets,
+    so a stacked series lines up exactly with the plain count series beside it
+    and can never drift out of sync with the labels.
+    """
+    labels, _ = _admin_period_counts(cur, table, date_col, start, end, granularity)
+    keys = _admin_bucket_keys(start, end, granularity)
+    index = {k: i for i, k in enumerate(keys)}
+    series = {name: [0] * len(keys) for name in stage_names}
+
+    lo = start.strftime("%Y-%m-%d 00:00:00")
+    hi = end.strftime("%Y-%m-%d 23:59:59")
+    try:
+        cur.execute(
+            f"SELECT YEAR({date_col}) AS yr, MONTH({date_col}) AS mo, "
+            f"DAY({date_col}) AS dy, {stage_sql} AS st, COUNT(*) AS c "
+            f"FROM {table} WHERE {date_col} BETWEEN %s AND %s "
+            f"GROUP BY yr, mo, dy, st",
+            (lo, hi),
+        )
+        for r in cur.fetchall() or []:
+            try:
+                y, mo, dy = int(r["yr"]), int(r["mo"]), int(r["dy"])
+            except (TypeError, ValueError, KeyError):
+                continue
+            if granularity == "day":
+                bucket = ("D", y, mo, dy)
+            elif granularity == "year":
+                bucket = ("Y", y)
+            else:
+                bucket = ("M", y, mo)
+            slot = index.get(bucket)
+            stage = str(r.get("st") or "").strip()
+            if slot is None or stage not in series:
+                continue
+            series[stage][slot] += int(r.get("c") or 0)
+    except Exception as err:
+        print(f"[_admin_period_series] {table} series error: {err}")
+        series = {name: [0] * len(keys) for name in stage_names}
+    return labels, series
+
+
 def _admin_top_items(cur, items_table, parent_table, parent_pk, fk_col, qty_col,
-                     parent_date_col, start, end, bounded):
-    """Top 5 items by quantity, optionally restricted to a period."""
+                     parent_date_col, start, end, bounded, limit=5):
+    """Top items by quantity, optionally restricted to a period."""
     if bounded:
         cur.execute(
             f"SELECT i.item_name AS name, SUM(i.{qty_col}) AS qty "
             f"FROM {items_table} i JOIN {parent_table} p ON p.{parent_pk} = i.{fk_col} "
             f"WHERE p.{parent_date_col} BETWEEN %s AND %s "
-            f"GROUP BY i.item_name ORDER BY qty DESC LIMIT 5",
+            f"GROUP BY i.item_name ORDER BY qty DESC LIMIT {int(limit)}",
             (start.strftime("%Y-%m-%d 00:00:00"), end.strftime("%Y-%m-%d 23:59:59")),
         )
     else:
         cur.execute(
             f"SELECT i.item_name AS name, SUM(i.{qty_col}) AS qty "
-            f"FROM {items_table} i GROUP BY i.item_name ORDER BY qty DESC LIMIT 5"
+            f"FROM {items_table} i GROUP BY i.item_name "
+            f"ORDER BY qty DESC LIMIT {int(limit)}"
         )
     return [{"name": r.get("name") or "—", "qty": int(r.get("qty") or 0)}
             for r in (cur.fetchall() or [])]
 
 
 # --- ROUTE 5: Admin Dashboard (5-tier control center: withdrawals + returns) ---
+def _admin_activity_url(action, record_id):
+    """Deep link for one activity row, straight to that record's View modal.
+
+    Each module page reads ?open=<id> and calls the openViewModal(id) it already
+    has. Any missing id or unknown action falls back to the plain module list so
+    a row is never a dead link.
+    """
+    try:
+        rid = int(record_id)
+    except (TypeError, ValueError):
+        rid = 0
+    routes = {
+        "Created PR": ("pr_management", "/pr"),
+        "Received IAR": ("delivery_dashboard", "/delivery"),
+        "Withdrew Item": ("admin_withdraw_dashboard", "/admin/withdraw"),
+        "Returned Item": ("admin_return_dashboard", "/admin/returns"),
+    }
+    entry = routes.get(str(action or ""))
+    if not entry:
+        return "#"
+    endpoint, fallback = entry
+    if rid <= 0:
+        return fallback
+    try:
+        return url_for(endpoint, open=rid)
+    except Exception:
+        return fallback
+
+
 @app.route("/admin_dashboard")
 def admin_dashboard():
     if "user_id" not in session:
@@ -521,39 +853,30 @@ def admin_dashboard():
         flash("You do not have permission to access the admin dashboard.", "error")
         return redirect(url_for("login"))
 
-    # --- Advanced filter params (validated; invalid input falls back safely) ---
-    chart_filter = (request.args.get("chart_filter", "All Time") or "All Time").strip()
-    if chart_filter not in _ADMIN_FILTERS:
-        chart_filter = "All Time"
+    # --- Per-card filters (owner call 2026-10-18) -------------------------
+    # EACH analytics card carries its OWN filter. The PR card reads the "pr"
+    # scope, the Withdrawn card reads the "wd" scope, and Top 10 Withdrawn
+    # Products rides on the Withdrawn one (it has no funnel of its own).
+    # Filtering one card must never move the others.
+    #
+    # The panel was cut down to the Defaults family alone: a named period, an
+    # optional year for a month view and an optional week of that month. The
+    # By Date and By Year custom ranges are GONE, so there is no "end year
+    # before start year" and no "future start year" left to get wrong.
     today = datetime.now().date()
-    try:
-        filter_year = int((request.args.get("filter_year", "") or "").strip())
-        filter_year = filter_year if 2000 <= filter_year <= today.year else None
-    except (TypeError, ValueError):
-        filter_year = None
-    date_from = date_to = None
-    try:
-        raw_from = (request.args.get("date_from", "") or "").strip()
-        raw_to = (request.args.get("date_to", "") or "").strip()
-        if raw_from and raw_to:
-            date_from = datetime.strptime(raw_from, "%Y-%m-%d").date()
-            date_to = datetime.strptime(raw_to, "%Y-%m-%d").date()
-    except (TypeError, ValueError):
-        date_from = date_to = None
-    if chart_filter == "Custom" and not (
-            date_from and date_to and date_from <= date_to and date_to <= today):
-        chart_filter, date_from, date_to = "All Time", None, None
-
+    pr_scope = _admin_scope_filter(request.args, "pr", today)
+    wd_scope = _admin_scope_filter(request.args, "wd", today)
     # --- Cleared defaults: empty analytics until live DB data fills them ---
     summary = {"total_unique": 0, "total_asset_value": 0, "low_stock_count": 0,
                "out_of_stock_count": 0, "in_stock_count": 0}
     admin_kpi = {"low_stock_alerts": 0, "pending_prs": 0, "pending_iar": 0,
                  "pending_withdraw": 0, "pending_returns": 0}
     top_products, top_max = [], 1
-    top_returned, top_returned_max = [], 1
     system_activity = []
     chart_labels, chart_values = [], []
-    return_labels, return_values = [], []
+    pr_labels, pr_series = [], {}
+    active_users, pending_users, rejected_users = 0, 0, 0
+    inventory_snapshot = []
 
     try:
         # --- Global inventory health (existing helper, db.py-backed) ---
@@ -599,62 +922,110 @@ def admin_dashboard():
             "pending_returns": pending_returns,
         }
 
-        # --- Resolve the reporting period once; both modules share it ---
-        start, end, granularity, bounded = _admin_period_range(
-            chart_filter, filter_year, date_from, date_to)
+        # --- Each chart resolves its OWN period (owner call 2026-10-18) ---
+        # The PR card's filter drives the PR chart; the Withdrawn card's filter
+        # drives the Withdrawn chart AND Top 10. They are independent, so
+        # filtering one never moves the other.
+        pr_start, pr_end, pr_granularity = (
+            pr_scope["start"], pr_scope["end"], pr_scope["granularity"])
+        wd_start, wd_end, wd_granularity = (
+            wd_scope["start"], wd_scope["end"], wd_scope["granularity"])
 
-        # --- Withdrawal analytics (Row 3) ---
+        # --- PR analytics (stacked by workflow stage, same axis as the counts) ---
+        # Stage vocabulary deliberately matches the PR KPI row: a PR rejected at
+        # EITHER gate counts as Rejected, so the chart never contradicts a card.
+        pr_stages = ["Pending", "Director Approved", "Fully Approved", "Rejected"]
+        try:
+            pr_labels, pr_series = _admin_period_series(
+                cur, "purchase_requests", "date_requested", pr_start, pr_end, pr_granularity,
+                """CASE
+                       WHEN status = 'Rejected' OR po_status = 'Rejected'
+                           THEN 'Rejected'
+                       WHEN status = 'Approved' AND po_status = 'Approved'
+                           THEN 'Fully Approved'
+                       WHEN status = 'Approved' THEN 'Director Approved'
+                       ELSE 'Pending'
+                   END""",
+                pr_stages)
+        except Exception as err:
+            print(f"[admin_dashboard] PR series error: {err}")
+            pr_labels, pr_series = [], {}
+
+        # --- Account states for the donut (owner call 2026-10-17) ---
+        # Three real states, not an "active vs everything else" split: an
+        # "Inbox" bucket that swallowed pending AND rejected told the reader
+        # nothing. Approved_By: 1 active, 0/NULL pending, 2 rejected.
+        try:
+            cur.execute("""SELECT
+                    SUM(CASE WHEN Approved_By = 1 THEN 1 ELSE 0 END) AS active,
+                    SUM(CASE WHEN Approved_By IS NULL OR Approved_By = 0
+                             THEN 1 ELSE 0 END) AS pending,
+                    SUM(CASE WHEN Approved_By = 2 THEN 1 ELSE 0 END) AS rejected
+                FROM users""")
+            row = cur.fetchone() or {}
+            active_users = int(row.get("active") or 0)
+            pending_users = int(row.get("pending") or 0)
+            rejected_users = int(row.get("rejected") or 0)
+        except Exception as err:
+            print(f"[admin_dashboard] account states error: {err}")
+            active_users = pending_users = rejected_users = 0
+
+        # --- Withdrawal analytics (crypto area + top 10) ---
+        # Both ride on the WITHDRAWN card's filter (owner call 2026-10-18).
         try:
             chart_labels, chart_values = _admin_period_counts(
-                cur, "`withdraw`", "date_requested", start, end, granularity)
+                cur, "`withdraw`", "date_requested", wd_start, wd_end, wd_granularity)
         except Exception as err:
             print(f"[admin_dashboard] withdrawal chart error: {err}")
             chart_labels, chart_values = [], []
         try:
+            # TOP 10 RIDES ON THE WITHDRAWN FILTER (owner call 2026-10-18). It
+            # has no funnel of its own, so the reader sees the Withdrawn
+            # filter's label on its card and the ranking must obey exactly
+            # that window - otherwise the label would be lying. `bounded=True`
+            # applies the date predicate.
             top_products = _admin_top_items(
                 cur, "withdraw_items", "`withdraw`", "withdraw_id", "withdraw_id",
-                "quantity", "date_requested", start, end, bounded)
+                "quantity", "date_requested", wd_start, wd_end, True, limit=10)
             top_max = max((p["qty"] for p in top_products), default=1) or 1
         except Exception as err:
             print(f"[admin_dashboard] top products error: {err}")
             top_products, top_max = [], 1
 
-        # --- Return analytics (Row 4) ---
+        # --- Inventory snapshot (all active items, read-time statuses) ---
+        # get_inventory_items already applies effective_reorder_for(), so these
+        # badges agree with the Inventory page and the bell by construction.
         try:
-            return_labels, return_values = _admin_period_counts(
-                cur, "`return`", "date_returned", start, end, granularity)
+            inventory_snapshot = get_inventory_items() or []
         except Exception as err:
-            print(f"[admin_dashboard] return chart error: {err}")
-            return_labels, return_values = [], []
-        try:
-            top_returned = _admin_top_items(
-                cur, "return_items", "`return`", "return_id", "return_id",
-                "returned_quantity", "date_returned", start, end, bounded)
-            top_returned_max = max((p["qty"] for p in top_returned), default=1) or 1
-        except Exception as err:
-            print(f"[admin_dashboard] top returned error: {err}")
-            top_returned, top_returned_max = [], 1
+            print(f"[admin_dashboard] inventory snapshot error: {err}")
+            inventory_snapshot = []
 
-        # --- Global system activity ledger (Admin + Staff, newest 8) ---
+        # --- Today's activity ledger (Admin + Staff), newest 25, each row links
+        #     straight to its record's View modal via ?open=<id> ---
         try:
             cur.execute("""
                 (SELECT pr.date_requested AS d, u.username AS u, 'Created PR' AS a,
-                        pr.pr_number AS r, pr.status AS s
-                 FROM purchase_requests pr JOIN users u ON pr.user_id = u.id)
+                        pr.pr_number AS r, pr.status AS s, pr.pr_id AS id
+                 FROM purchase_requests pr JOIN users u ON pr.user_id = u.id
+                 WHERE DATE(pr.date_requested) = CURDATE())
                 UNION ALL
                 (SELECT w.date_requested AS d, u.username AS u, 'Withdrew Item' AS a,
-                        w.ris_number AS r, w.status AS s
-                 FROM `withdraw` w JOIN users u ON w.user_id = u.id)
+                        w.ris_number AS r, w.status AS s, w.withdraw_id AS id
+                 FROM `withdraw` w JOIN users u ON w.user_id = u.id
+                 WHERE DATE(w.date_requested) = CURDATE())
                 UNION ALL
                 (SELECT rt.date_returned AS d, u.username AS u, 'Returned Item' AS a,
-                        rt.return_number AS r, rt.status AS s
-                 FROM `return` rt JOIN users u ON rt.user_id = u.id)
+                        rt.return_number AS r, rt.status AS s, rt.return_id AS id
+                 FROM `return` rt JOIN users u ON rt.user_id = u.id
+                 WHERE DATE(rt.date_returned) = CURDATE())
                 UNION ALL
                 (SELECT dl.iar_date AS d, u.username AS u, 'Received IAR' AS a,
-                         dl.iar_number AS r, dl.status AS s
-                  FROM iar dl JOIN users u ON dl.user_id = u.id)
+                         dl.iar_number AS r, dl.status AS s, dl.iar_id AS id
+                  FROM iar dl JOIN users u ON dl.user_id = u.id
+                  WHERE DATE(dl.iar_date) = CURDATE())
                 ORDER BY d DESC
-                LIMIT 8
+                LIMIT 25
             """)
             rows = cur.fetchall() or []
             system_activity = [{
@@ -663,6 +1034,10 @@ def admin_dashboard():
                 "action": r.get("a") or "—",
                 "ref": r.get("r") or "—",
                 "status": str(r.get("s") or "Pending"),
+                # Deep link straight to that record's View modal. The module
+                # pages read ?open= and call their existing openViewModal(id),
+                # so no new modal code exists anywhere.
+                "url": _admin_activity_url(r.get("a"), r.get("id")),
             } for r in rows]
         except Exception as err:
             print(f"[admin_dashboard] system activity error: {err}")
@@ -677,13 +1052,10 @@ def admin_dashboard():
         # Never crash the dashboard — cleared defaults above still render.
         print(f"[admin_dashboard] backend error: {err}")
 
-    # --- Human-readable label for the active filter pill ---
-    if chart_filter == "Custom" and date_from and date_to:
-        active_filter_label = f"Custom: {date_from} → {date_to}"
-    elif chart_filter in _ADMIN_MONTHS and filter_year:
-        active_filter_label = f"{chart_filter} {filter_year}"
-    else:
-        active_filter_label = chart_filter
+    # --- The years a month view may be shown for ---
+    # Newest first. A month view needs a single year, so this is a plain
+    # number field now - there is no start/end pair left to get wrong.
+    year_options = list(range(_ADMIN_YEAR_MAX, _ADMIN_YEAR_MIN - 1, -1))
 
     return safe_render_template(
         "Admin Dashboards/admin_dashboard.html",
@@ -693,16 +1065,18 @@ def admin_dashboard():
         show_skeleton=(request.args.get("welcome", "") == "1"),
         summary=summary,
         admin_kpi=admin_kpi,
-        top_products=top_products, top_max=top_max,
-        top_returned=top_returned, top_returned_max=top_returned_max,
+      top_products=top_products, top_max=top_max,
+      pr_labels=pr_labels, pr_series=pr_series,
+        active_users=active_users, pending_users=pending_users,
+        rejected_users=rejected_users,
+        inventory_snapshot=inventory_snapshot,
         system_activity=system_activity,
-        chart_labels=chart_labels, chart_values=chart_values,
-        return_labels=return_labels, return_values=return_values,
-        chart_filter=chart_filter, filter_year=filter_year or "",
-        date_from=date_from.isoformat() if date_from else "",
-        date_to=date_to.isoformat() if date_to else "",
-        active_filter_label=active_filter_label,
-        active_filter_count=(1 if chart_filter != "All Time" else 0) + (1 if filter_year else 0) + (2 if date_from and date_to else 0),
+      chart_labels=chart_labels, chart_values=chart_values,
+        # Each card's own filter: label, count badge and the values the panel
+        # is rendered with. The panel macro also needs the OTHER scope's
+        # values, so a submit never disturbs the card that was not touched.
+        pr_scope=pr_scope, wd_scope=wd_scope,
+        year_options=year_options,
     )
 
 # --- ROUTE 6: Staff Dashboard (data-driven analytics, no Quick Actions) ---
@@ -724,7 +1098,7 @@ def staff_dashboard():
     today = datetime.now().date()
     try:
         filter_year = int((request.args.get("filter_year", "") or "").strip())
-        filter_year = filter_year if 2000 <= filter_year <= today.year else None
+        filter_year = filter_year if _YEAR_MIN <= filter_year <= _YEAR_MAX else None
     except (TypeError, ValueError):
         filter_year = None
     date_from = date_to = None

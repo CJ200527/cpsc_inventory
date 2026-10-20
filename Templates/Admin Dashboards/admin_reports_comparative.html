@@ -11,7 +11,7 @@
     <!-- GLASS THEME (remove this line to revert to the flat theme) -->
     <link rel="preload" as="image" href="{{ url_for('static', filename='cpsc_bg.jpg') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/glass-theme.css') }}?v=3">
-    <script src="{{ url_for('static', filename='js/action-icons.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/action-icons.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
 </head>
 <body>
@@ -142,7 +142,7 @@
                         </div>
                     </div>
                     <a id="compare-btn" href="#" data-href-base="{{ url_for('admin_comparative_report') }}" class="btn-add-primary is-disabled" style="text-decoration:none;" title="Select 2+ PRs to compare requested vs received">Compare Selected (0)</a>
-                    <a id="compare-print-btn" href="#" data-href-base="{{ url_for('comparative_print_view') }}" class="btn-add-primary is-disabled" style="text-decoration:none;" title="Print the merged comparison sheet">🖨 Print Compared (0)</a>
+                    <a id="compare-print-btn" href="#" data-href-base="{{ url_for('comparative_print_view') }}" class="btn-add-primary is-disabled" style="text-decoration:none;" title="Print the merged comparison sheet"><svg class="act-icon" aria-hidden="true"><use href="#i-print"/></svg> Print Compared (0)</a>
                 </div>
             </div>
 
@@ -248,8 +248,8 @@
 
 
 
-    <script src="{{ url_for('static', filename='js/ui_helpers.js') }}"></script>
-    <script src="{{ url_for('static', filename='js/filter-panel.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/ui_helpers.js') }}?v=4"></script>
+    <script src="{{ url_for('static', filename='js/filter-panel.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/reports_compare.js') }}"></script>
 
 </body>

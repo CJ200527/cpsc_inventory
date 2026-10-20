@@ -343,3 +343,48 @@ function togglePwVisibility(btn, ev) {
     try { input.focus({ preventScroll: true }); } catch (e) { try { input.focus(); } catch (_e) {} }
     return false;
 }
+
+/* ---- deep link: ?open=<id> opens that record's View modal ----
+   The admin dashboard's activity ledger links straight here, so a click lands
+   on the exact record instead of dropping the user on a list to hunt through.
+   Every module page already owns a top-level openViewModal(id) that fetches
+   /<module>/details/<id>, so this only has to find it and call it - no new
+   modal code, and it works for records the current filter is hiding.
+   Runs on DOMContentLoaded because ui_helpers.js is parsed before the page's
+   own logic file. The param is then stripped, so a refresh (or a later filter
+   submit) does not re-open the modal behind the user's back. */
+function cpscOpenFromUrl() {
+    var search = window.location.search || '';
+    if (search.indexOf('open=') === -1) return false;
+    var id = 0;
+    try {
+        id = parseInt(new URLSearchParams(search).get('open'), 10) || 0;
+    } catch (e) {
+        return false;
+    }
+    if (id < 1) return false;
+    try {
+        if (window.history && window.history.replaceState) {
+            var clean = search.replace(/([?&])open=\d+&?/, function (m, p1) {
+                return p1 === '?' ? '?' : '';
+            });
+            if (clean.charAt(0) === '?') clean = clean.slice(1);
+            window.history.replaceState(
+                null, '', window.location.pathname + (clean ? '?' + clean : '') + window.location.hash);
+        }
+    } catch (e) {}
+    var opener = window.openViewModal;
+    if (typeof opener !== 'function') {
+        /* Page has no record modal (dashboard, settings, users...): the param is
+           already stripped above, so this is a silent no-op, never an error. */
+        return false;
+    }
+    try {
+        opener(id);
+        return true;
+    } catch (e) {
+        return false;
+    }
+}
+
+document.addEventListener('DOMContentLoaded', cpscOpenFromUrl);

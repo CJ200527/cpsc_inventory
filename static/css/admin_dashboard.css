@@ -272,6 +272,12 @@
             border-radius: 20px;
             padding: 3px 12px;
             white-space: nowrap;
+            /* Custom-range labels are long ("Custom: 2026-01-01 -> 2026-01-31").
+               Cap the pill so a period label can never push a sibling link off
+               the card; the full text stays in the title attribute for hover. */
+            max-width: 190px;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
 
         .card-link {
@@ -283,6 +289,21 @@
         }
 
         .card-link:hover { text-decoration: underline; }
+
+        /* Right-hand group for headers that carry BOTH the period pill and a
+           drill-down link (the Top 10 Withdrawn card). Without this the two
+           would sit as three loose flex children and the title would be pushed
+           around by whichever wrapped. */
+        .card-header-side {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex: 0 0 auto;
+        }
+
+        /* Narrow analytics column: let a long title wrap without squeezing the
+           pill out of the header. */
+        .card-header h3 { min-width: 0; }
 
         /* ROW 1: Pending-queue KPI Cards (5-column grid, icon-left layout) */
         .cards-grid {
@@ -410,16 +431,47 @@
             color: #0d233a;
         }
 
-        /* Header chart-filter cluster (beside the bell, admin only) */
-        .header-filter {
-            display: flex;
-            align-items: center;
-            gap: 10px;
+        /* The header chart-filter cluster is GONE (owner call 2026-10-18):
+           the active-label holder, the refresh button and the funnel all moved
+           into the analytics cards they filter, so the page header keeps only
+           the bell. These rules used to style that cluster. Staff has its own
+           copy in staff_dashboard.css, and the shared .filter-active-label /
+           .filter-panel rules live in modals.css - neither is touched here. */
+
+        /* --- Chart Filters panel: BODY LEVEL, placed by script ---
+           The panel used to be `position:absolute` inside the header's
+           `.filter-wrap`. The funnels now live in the analytics cards they
+           filter, so filter-panel.js measures the clicked funnel and sets
+           left/top on a `position:fixed` panel instead.
+
+           SCOPED to `.filter-overlay-form` on purpose: the Staff dashboard
+           still uses the old `.filter-wrap` + absolute panel and must keep
+           the shared rule in modals.css untouched. */
+        .filter-overlay-form .filter-panel {
+            position: fixed;
+            right: auto;
+            top: auto;
+            /* Body level, so it must clear the sticky header and the sidebar. */
+            z-index: 900;
+            /* Fallback cap in case the script never places the panel: a
+               full-height panel must never run off the screen. The script
+               refines this to the exact space beside its funnel. */
+            max-height: calc(100vh - 20px);
+            overflow-y: auto;
         }
-        .header-filter .filter-active-label { color: #000000; }
-        /* Bell-style buttons: white bg + border like the bell; icon colors
-           and the blue hover stay exactly as they are. */
-        .header-filter .btn-action { background: #ffffff; border-color: #d0dbe5; }
+        /* The form itself is a plain block with a display:none child while
+           closed, so it adds no height and no stray box to the page. */
+
+        /* Funnel + filter-label pill live together in a card header. The
+           count badge overhangs the funnel's top-right corner, so the pill
+           gets a little extra room rather than being clipped by it. */
+        .card-header-side .filter-btn { flex: 0 0 auto; }
+        .card-header-side .filter-btn + .card-count { margin-left: 5px; }
+
+        /* Top 10 Withdrawn Products rides on the WITHDRAWN card's filter
+           (owner call 2026-10-18), so it wears the same pill as PR and
+           Withdrawn - it really is filtered, and the tooltip says which
+           card's filter is doing the work. */
 
         .filter-select {
             padding: 7px 12px;
@@ -487,18 +539,24 @@
         }
         a.btn-action { text-decoration: none; }
 
-        /* ROW 3: Withdraw + Return Analytics (4-in-line test above 1400px) */
-        .analytics-grid {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 18px;
-        }
-        @media (min-width: 1400px) {
-            .analytics-grid.analytics-quad {
-                grid-template-columns: repeat(4, 1fr);
-                gap: 14px;
+        /* Analytics rows. The 70/30 and 50/50 ratios are the owner's layout
+           call (2026-10-17 redesign). They live HERE, above the 1100px
+           responsive rule further down, so that rule still collapses them to a
+           single column on narrow screens - placed after it, the equal
+           specificity would win everywhere and mobile would stay 70/30. */
+.analytics-grid {
+                display: grid;
+                grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+                gap: 18px;
             }
-        }
+            .analytics-70-30 { grid-template-columns: minmax(0, 7fr) minmax(0, 3fr); gap: 16px; }
+            .analytics-50-50 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+            @media (min-width: 1400px) {
+                .analytics-grid.analytics-quad {
+                    grid-template-columns: repeat(4, minmax(0, 1fr));
+                    gap: 14px;
+                }
+            }
 
         .chart-box {
             background-color: #ffffff;
@@ -510,6 +568,10 @@
             display: flex;
             flex-direction: column;
             gap: 14px;
+            /* Grid items default to `min-width: auto` (= min-CONTENT), which
+               lets a wide canvas blow the card out. This is the link in the
+               chain that lets .chart-scroll-host actually scroll. */
+            min-width: 0;
         }
 
         .chart-canvas-wrap {
@@ -1155,7 +1217,16 @@
             padding: 20px;
         }
 
-        .chart-empty .empty-icon { font-size: 30px; font-style: normal; }
+        /* Empty-state glyph. This is an inline SVG (i-empty / i-clock), not an emoji,
+           so it needs width/height - `font-size` does nothing to an <svg> and
+           the glyph would have collapsed to the 16px .act-icon default.
+           Tinted so it reads as a quiet illustration, not an error. */
+        .chart-empty .empty-icon {
+            width: 30px;
+            height: 30px;
+            color: #9db4c4;
+            margin-bottom: 6px;
+        }
 
         .chart-empty p { margin: 0; }
 
@@ -1167,6 +1238,294 @@
 
         .tp-fill-return {
             background: linear-gradient(90deg, #81c784 0%, #2e7d32 100%);
+        }
+
+        /* ==================================================================
+           ANALYTICS ROWS (2026-10-17 redesign)
+           Three rows: PR stage stack (70/30), withdrawn crypto area (70/30),
+           inventory snapshot + today's activity (50/50). The 70/30 and 50/50
+           ratios are the owner's layout call; both collapse to one column
+           under the existing 1100px responsive rule.
+           ================================================================== */
+        /* The 70/30 and 50/50 ratios are declared beside .analytics-grid above,
+           so the shared `@media (max-width: 1100px)` collapse reaches them. */
+
+        /* Charts sit a little taller than the old 220px wrap so a 4-segment
+           stack plus its legend still breathes. */
+        .chart-canvas-wrap-tall { min-height: 300px; }
+
+        /* --- horizontal scroll for LONG ranges (owner call 2026-10-17) ---
+           Only the PR stack and the Withdrawn area carry
+           `data-chart-scroll`: a custom date range or a multi-year window can
+           produce 40+ buckets, and squeezing them into a 70% column turns the
+           axis into unreadable overlapping text. dashboard_charts.js sets a
+           min-width on the inner wrap once the bucket count justifies it, and
+           this host turns the overflow into a scrollbar. The donut is never
+           wrapped, so it keeps resizing normally.
+
+           THE `minmax(0, …)` + `min-width: 0` CHAIN IS LOAD-BEARING, not
+           tidying. A grid/flex item's default `min-width: auto` resolves to its
+           min-CONTENT width, so a 1428px canvas silently forced the whole
+           7fr card - and the page - wider instead of scrolling inside it. Every
+           box between the grid track and the canvas has to be allowed to shrink
+           below its content, or `overflow-x: auto` never engages. */
+        .chart-scroll-host {
+            flex: 1;
+            min-height: 0;
+            min-width: 0;
+            display: flex;
+            overflow-x: auto;
+            overflow-y: hidden;
+            scrollbar-width: thin;
+        }
+        .chart-scroll-host::-webkit-scrollbar { height: 8px; }
+        .chart-scroll-host::-webkit-scrollbar-track { background: transparent; }
+        .chart-scroll-host::-webkit-scrollbar-thumb {
+            background: #cfe0ea;
+            border-radius: 8px;
+        }
+        .chart-scroll-host::-webkit-scrollbar-thumb:hover { background: #b3cede; }
+        /* Grow to fill the host, but never shrink below the JS-set min-width,
+           which is what actually creates the scrollable overflow. */
+        .chart-scroll-host > .chart-canvas-wrap {
+            flex: 1 0 auto;
+            min-width: 0;
+        }
+        /* The scrollbar eats ~8px off the content box, and the host clips
+           vertically, so give the chart that height back once it scrolls -
+           otherwise the bottom of the last bucket sits under the bar. */
+        .chart-scroll-host[data-scrollable] > .chart-canvas-wrap {
+            min-height: 316px;
+        }
+
+        /* --- PINNED Y-AXIS RAIL (owner call 2026-10-17) ---
+           The y axis used to be painted inside the canvas, so it lived INSIDE
+           the scroll area: scroll right and the scale numbers went off with the
+           plot, leaving bars with no readable values.
+
+           The rail is a flex SIBLING of the scroll host, never a child, so it
+           cannot scroll. That forces a matching rule in JS: the canvas must
+           reserve NO left gutter (scale width forced to 0, ticks hidden). Any
+           reserved gutter would itself be inside the scroller and would slide
+           underneath the rail, putting labels on top of bars. */
+        .chart-plot {
+            flex: 1;
+            min-height: 0;
+            min-width: 0;
+            display: flex;
+            align-items: stretch;
+        }
+        .chart-plot > .chart-scroll-host {
+            flex: 1 1 auto;
+        }
+        .y-axis-rail {
+            flex: 0 0 auto;
+            position: relative;
+            /* Matches Y_RAIL_PX in dashboard_charts.js + the gap to the plot. */
+            width: 46px;
+            margin-right: 8px;
+            /* Never swallow a hover/tooltip meant for the plot beside it. */
+            pointer-events: none;
+            user-select: none;
+        }
+        .y-axis-tick {
+            position: absolute;
+            right: 0;
+            transform: translateY(-50%);
+            font-size: 11.5px;
+            line-height: 1;
+            color: #5A6B7B;
+            white-space: nowrap;
+        }
+
+        /* --- HTML legend, living BELOW the scroll host (owner call 2026-10-17)
+           The PR legend used to be drawn inside the canvas, which put it INSIDE
+           the scroll area: it scrolled sideways with the plot and the scrollbar
+           necessarily landed underneath it. Rendering it as HTML after the host
+           puts the scrollbar directly ABOVE the legend, and the legend itself
+           stops moving - so it stays centred, fully readable and never clipped.
+           Swatches mirror the Chart.js `usePointStyle` rectRounded look. */
+        .chart-legend {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: center;
+            gap: 6px 14px;
+            padding-top: 12px;
+            min-width: 0;
+        }
+        .chart-legend:empty { display: none; }
+        .chart-legend-item {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 11.5px;
+            line-height: 1.2;
+            color: #0D233A;
+            white-space: nowrap;
+        }
+        .chart-legend-swatch {
+            width: 9px;
+            height: 9px;
+            border-radius: 2px;
+            flex: 0 0 auto;
+        }
+
+        /* --- filter panel: the Defaults group only (owner call 2026-10-18) ---
+           The panel was cut down from three families to one: a named period, an
+           optional year for a month view, and an optional WEEK of that month.
+           The By Date and By Year custom ranges are gone, along with the
+           filter_mode machinery, the impossible-pair warnings and the
+           is-muted dimming that went with them. The group box is what makes
+           "these are the defaults" readable at a glance. --- */
+        .filter-group {
+            padding: 12px 12px 4px;
+            border: 1px solid #eef2f5;
+            border-radius: 10px;
+            background: #fbfdfe;
+            margin-bottom: 12px;
+        }
+        .filter-group-title {
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+            color: #0d47a1;
+            margin-bottom: 10px;
+        }
+        /* The Week row only means something for a month period, so the script
+           hides it for All Time / This Year / a quarter. `hidden` alone is not
+           enough once a rule sets a display on the field. */
+        [data-week-field][hidden] { display: none !important; }
+        /* An option the current choice rules out is dimmed, not removed, so
+           the select still shows the full list and nothing jumps around. */
+        .chart-scroll-host select option:disabled,
+        select option:disabled { color: #b9c4cc; }
+
+        /* --- scroll panel: fixed height, internal scroll, sticky header, so a
+               long ledger or a busy day never stretches the dashboard row. --- */
+        .scroll-panel {
+            flex: 1;
+            min-height: 0;
+            max-height: 330px;
+            overflow-y: auto;
+            overflow-x: hidden;
+            border: 1px solid #eef2f5;
+            border-radius: 10px;
+            scrollbar-width: thin;
+        }
+        .scroll-panel::-webkit-scrollbar { width: 8px; }
+        .scroll-panel::-webkit-scrollbar-track { background: transparent; }
+        .scroll-panel::-webkit-scrollbar-thumb {
+            background: #cfe0ea;
+            border-radius: 8px;
+        }
+        .scroll-panel::-webkit-scrollbar-thumb:hover { background: #b3cede; }
+        .scroll-panel .data-table thead th {
+            position: sticky;
+            top: 0;
+            z-index: 2;
+            box-shadow: 0 1px 0 #e0e0e0;
+        }
+
+        /* --- leader rows: rank · name · dotted leader · qty. Replaces the old
+               filled progress bar per the owner's call - the number carries the
+               magnitude, the bar was only repeating it. --- */
+        .leader-list {
+            list-style: none;
+            margin: 0;
+            padding: 6px 4px;
+        }
+        .leader-row {
+            display: flex;
+            align-items: center;
+            gap: 9px;
+            padding: 9px 6px;
+            border-bottom: 1px dashed #eef2f5;
+            font-size: 13px;
+        }
+        .leader-row:last-child { border-bottom: none; }
+        .leader-row .tp-rank { flex: 0 0 auto; }
+        .leader-name {
+            font-weight: 600;
+            color: #0d233a;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 55%;
+        }
+        /* The dots are a flex filler with a repeating-radial rule, which keeps
+           them perfectly aligned to the row instead of drifting per item. */
+        .leader-dots {
+            flex: 1 1 auto;
+            min-width: 12px;
+            height: 1px;
+            background-image: radial-gradient(circle, #c9d6e0 1px, transparent 1px);
+            background-size: 6px 1px;
+            background-repeat: repeat-x;
+            background-position: center;
+        }
+        .leader-qty {
+            flex: 0 0 auto;
+            font-weight: 700;
+            color: #0d47a1;
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* --- snapshot table: keep the six requested columns readable in half
+               the dashboard width. --- */
+        .snapshot-table { font-size: 12.5px; }
+        .snapshot-table thead th,
+        .snapshot-table tbody td { padding: 9px 10px; }
+        .snap-name { font-weight: 600; color: #0d233a; }
+        .snap-spec {
+            color: #5a6b7b;
+            max-width: 190px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .num-cell { text-align: right; font-variant-numeric: tabular-nums; }
+        .cat-chip {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 20px;
+            font-size: 10.5px;
+            font-weight: 600;
+            background: #eef4f9;
+            border: 1px solid #dbe7f0;
+            color: #35566f;
+        }
+
+        /* Stock-state badges for the snapshot. The admin sheet had no stock
+           classes (only the staff one did), and .status-badge alone paints an
+           invisible border - without these three the column reads as bare text. */
+        .status-in-stock { background: #e8f5e9; border-color: #a5d6a7; color: #1b5e20; }
+        .status-low-stock { background: #fff8e1; border-color: #ffe082; color: #8d6e00; }
+        .status-out-of-stock { background: #ffebee; border-color: #ef9a9a; color: #b71c1c; }
+
+        /* --- today's activity: every row is a door to that record. --- */
+        .activity-table { font-size: 12.5px; }
+        .activity-table thead th,
+        .activity-table tbody td { padding: 9px 10px; }
+        .activity-row { cursor: pointer; transition: background 0.15s ease; }
+        .activity-row:hover { background: #eef7fd; }
+        .activity-row:hover .ref-cell { color: #0277bd; }
+        .act-time {
+            color: #5a6b7b;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+
+        /* --- empty states: the activity panel starts empty every morning, so
+               its empty state has to look deliberate, not broken. --- */
+        .chart-empty-tall { padding: 34px 18px; }
+        .empty-hint {
+            display: block;
+            margin-top: 8px;
+            font-size: 11.5px;
+            font-style: normal;
+            color: #8a9aa8;
         }
 
         /* Responsive additions for toolbelt + modals */

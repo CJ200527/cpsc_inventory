@@ -10,7 +10,7 @@
     <!-- GLASS THEME (remove this line to revert to the flat theme) -->
     <link rel="preload" as="image" href="{{ url_for('static', filename='cpsc_bg.jpg') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/glass-theme.css') }}?v=3">
-    <script src="{{ url_for('static', filename='js/action-icons.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/action-icons.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
     <script src="{{ url_for('static', filename='js/kpi-icons.js') }}"></script>
 </head>
@@ -386,8 +386,11 @@
 
     <!-- Skeleton Screen Transition (Modular - disable via SKELETON_ENABLED=false) + Progressive Cascade Unveil -->
     
-    <script src="{{ url_for('static', filename='js/ui_helpers.js') }}"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <script src="{{ url_for('static', filename='js/ui_helpers.js') }}?v=4"></script>
+    <!-- Chart.js is VENDORED LOCALLY (static/js/chart.umd.min.js, v4.4.1, MIT).
+     It must never point at a CDN: the demo machine has no reliable
+     internet, and a missing library would leave the analytics blank. -->
+    <script src="{{ url_for('static', filename='js/chart.umd.min.js') }}?v=1"></script>
     <script>
     (function () {
         if (typeof Chart === 'undefined') return;
@@ -427,7 +430,7 @@
             'Returns', 'rgba(46, 125, 50, 0.55)', '#2e7d32');
     })();
     </script>
-    <script src="{{ url_for('static', filename='js/filter-panel.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/filter-panel.js') }}?v=4"></script>
 
 
 </body>

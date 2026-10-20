@@ -11,7 +11,7 @@
     <!-- GLASS THEME (remove this line to revert to the flat theme) -->
     <link rel="preload" as="image" href="{{ url_for('static', filename='cpsc_bg.jpg') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/glass-theme.css') }}?v=3">
-    <script src="{{ url_for('static', filename='js/action-icons.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/action-icons.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
     <script src="{{ url_for('static', filename='js/kpi-icons.js') }}"></script>
 </head>
@@ -358,7 +358,7 @@
     <div id="delete-blocked-modal" class="modal-overlay hidden" data-bs-backdrop="static" data-bs-keyboard="false" data-blocked="{{ '1' if blocked_product else '' }}">
         <div class="modal-box" style="width:520px; max-width:95%;">
             <div class="modal-header">
-                <h3>Deletion Restricted ⚠️</h3>
+                <h3>Deletion Restricted <svg class="act-icon" aria-hidden="true"><use href="#i-alert"/></svg></h3>
             </div>
             <div style="font-size:12.5px;color:#333;background:#fff8e1;border:1px solid #ffe082;border-radius:8px;padding:14px;margin-bottom:6px;">
                 <p style="margin:0 0 8px;">This product (<strong>{{ blocked_product.label if blocked_product else '' }}</strong>) cannot be deleted because it is already linked to existing {% if blocked_product %}{{ blocked_product.scope }}{% else %}transaction{% endif %} records.</p>
@@ -370,8 +370,8 @@
         </div>
     </div>
 
-    <script src="{{ url_for('static', filename='js/ui_helpers.js') }}"></script>
-    <script src="{{ url_for('static', filename='js/filter-panel.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/ui_helpers.js') }}?v=4"></script>
+    <script src="{{ url_for('static', filename='js/filter-panel.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/product_logic.js') }}"></script>
 
 </body>

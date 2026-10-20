@@ -6,15 +6,74 @@
     <title>CPSC Inventory - Modern Dashboard</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/action-icons.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/modals.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_dashboard.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_dashboard.css') }}?v=4">
     <!-- GLASS PILOT (remove this line to revert to the flat theme) -->
     <link rel="preload" as="image" href="{{ url_for('static', filename='cpsc_bg.jpg') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/glass-theme.css') }}?v=3">
-    <script src="{{ url_for('static', filename='js/action-icons.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/action-icons.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
     <script src="{{ url_for('static', filename='js/kpi-icons.js') }}"></script>
 </head>
 <body>
+{% macro filter_panel(scope, sc, other, year_options) %}
+<!-- Chart Filters panel for the {{ scope | upper }} card: BODY LEVEL on purpose.
+     A panel nested in a card subtree inherits that card's stacking context
+     and can slice behind later content, so the panel lives at the end of
+     <body> and filter-panel.js places it under whichever funnel was clicked.
+     The other scope's values ride along as hidden fields, so applying THIS
+     card's filter never disturbs the other card. -->
+<form method="GET" action="{{ url_for('admin_dashboard') }}" class="filter-overlay-form">
+    <div class="filter-panel" id="chart_filter_panel_{{ scope }}">
+        <div class="filter-panel-head"><span class="filter-panel-title">Chart Filters</span><a class="filter-clear-link" href="{{ url_for('admin_dashboard', **other.params) }}">Clear</a></div>
+        {% for k, v in other.params.items() %}
+        <input type="hidden" name="{{ k }}" value="{{ v }}">
+        {% endfor %}
+        <div class="filter-group">
+            <div class="filter-group-title">Defaults</div>
+            <div class="filter-field">
+                <label for="{{ scope }}_chart_filter_input">Period</label>
+                <div class="fx21-field"><select id="{{ scope }}_chart_filter_input" name="{{ scope }}_chart_filter" class="effect-21" data-filter-period>
+                    <optgroup label="Range">
+                        <option value="All Time" {% if sc.chart_filter == 'All Time' %}selected{% endif %}>All Time</option>
+                        <option value="This Month" {% if sc.chart_filter == 'This Month' %}selected{% endif %}>This Month</option>
+                        <option value="This Year" {% if sc.chart_filter == 'This Year' %}selected{% endif %}>This Year</option>
+                        <option value="Last Year" {% if sc.chart_filter == 'Last Year' %}selected{% endif %}>Last Year</option>
+                    </optgroup>
+                    <optgroup label="Quarter">
+                        <option value="Q1" {% if sc.chart_filter == 'Q1' %}selected{% endif %}>Q1 · Jan - Mar</option>
+                        <option value="Q2" {% if sc.chart_filter == 'Q2' %}selected{% endif %}>Q2 · Apr - Jun</option>
+                        <option value="Q3" {% if sc.chart_filter == 'Q3' %}selected{% endif %}>Q3 · Jul - Sep</option>
+                        <option value="Q4" {% if sc.chart_filter == 'Q4' %}selected{% endif %}>Q4 · Oct - Dec</option>
+                    </optgroup>
+                    <optgroup label="Month">
+                        {% for m in ['January','February','March','April','May','June','July','August','September','October','November','December'] %}
+                        <option value="{{ m }}" data-is-month="1" {% if sc.chart_filter == m %}selected{% endif %}>{{ m }}</option>
+                        {% endfor %}
+                    </optgroup>
+                </select><span class="focus-border"><i></i></span></div>
+            </div>
+            <div class="filter-field">
+                <label for="{{ scope }}_filter_year_input">Year (for Month view)</label>
+                <div class="fx21-field"><input type="number" id="{{ scope }}_filter_year_input" name="{{ scope }}_filter_year" class="effect-21" min="{{ year_options[-1] if year_options else 2000 }}" max="{{ year_options[0] if year_options else 2026 }}" placeholder="e.g. 2025" value="{{ sc.filter_year }}"><span class="focus-border"><i></i></span></div>
+            </div>
+            <div class="filter-field" data-week-field>
+                <label for="{{ scope }}_filter_week_input">Week</label>
+                <div class="fx21-field"><select id="{{ scope }}_filter_week_input" name="{{ scope }}_filter_week" class="effect-21" data-filter-week>
+                    <option value="0" {% if sc.filter_week == 0 %}selected{% endif %}>Whole month</option>
+                    <option value="1" {% if sc.filter_week == 1 %}selected{% endif %}>1st Week</option>
+                    <option value="2" {% if sc.filter_week == 2 %}selected{% endif %}>2nd Week</option>
+                    <option value="3" {% if sc.filter_week == 3 %}selected{% endif %}>3rd Week</option>
+                    <option value="4" {% if sc.filter_week == 4 %}selected{% endif %}>4th Week</option>
+                </select><span class="focus-border"><i></i></span></div>
+            </div>
+        </div>
+        <div class="filter-actions">
+            <button type="button" class="btn-modal-cancel" data-filter-cancel>Cancel</button>
+            <button type="submit" class="btn-modal-save btn-confirm-go">Apply Filters</button>
+        </div>
+    </div>
+</form>
+{% endmacro %}
     <!-- Skeleton Loader Overlay (matches dashboard structure) -->
     <div id="skeleton-overlay" class="{% if show_skeleton %}show{% endif %}">
         <div class="skeleton-sidebar">
@@ -136,57 +195,6 @@
                 <div class="date-time-box" id="live-clock">Loading Date & Time...</div>
             </div>
             <div class="user-profile-box">
-                    <form id="chart-filter-form" method="GET" action="{{ url_for('admin_dashboard') }}" class="header-filter">
-                        <span class="filter-active-label" id="filter-active-label">{{ active_filter_label | default('All Time') }}</span>
-                        <button type="submit" class="btn-action btn-view btn-refresh-icon" title="Refresh Data"><svg class="act-icon" aria-hidden="true"><use href="#i-refresh"/></svg></button>
-                        <div class="filter-wrap">
-                            <button type="button" class="btn-action btn-view filter-btn" title="Chart Filters" aria-expanded="false" aria-label="Chart Filters"><svg class="act-icon" aria-hidden="true"><use href="#i-filter"/></svg>{% if active_filter_count %}<span class="filter-count">{{ active_filter_count }}</span>{% endif %}</button>
-                            <div class="filter-panel">
-                                <div class="filter-panel-head"><span class="filter-panel-title">Chart Filters</span><a class="filter-clear-link" href="{{ url_for('admin_dashboard') }}">Clear</a></div>
-                                <div class="filter-field">
-                                    <label for="chart_filter_input">Period</label>
-                                    <div class="fx21-field"><select id="chart_filter_input" name="chart_filter" class="effect-21">
-                                        <optgroup label="Range">
-                                            <option value="All Time" {% if chart_filter == 'All Time' %}selected{% endif %}>All Time</option>
-                                            <option value="This Month" {% if chart_filter == 'This Month' %}selected{% endif %}>This Month</option>
-                                            <option value="This Year" {% if chart_filter == 'This Year' %}selected{% endif %}>This Year</option>
-                                            <option value="Last Year" {% if chart_filter == 'Last Year' %}selected{% endif %}>Last Year</option>
-                                        </optgroup>
-                                        <optgroup label="Quarter">
-                                            <option value="Q1" {% if chart_filter == 'Q1' %}selected{% endif %}>Q1 · Jan – Mar</option>
-                                            <option value="Q2" {% if chart_filter == 'Q2' %}selected{% endif %}>Q2 · Apr – Jun</option>
-                                            <option value="Q3" {% if chart_filter == 'Q3' %}selected{% endif %}>Q3 · Jul – Sep</option>
-                                            <option value="Q4" {% if chart_filter == 'Q4' %}selected{% endif %}>Q4 · Oct – Dec</option>
-                                        </optgroup>
-                                        <optgroup label="Month">
-                                            {% for m in ['January','February','March','April','May','June','July','August','September','October','November','December'] %}
-                                            <option value="{{ m }}" {% if chart_filter == m %}selected{% endif %}>{{ m }}</option>
-                                            {% endfor %}
-                                        </optgroup>
-                                        <optgroup label="Custom">
-                                            <option value="Custom" {% if chart_filter == 'Custom' %}selected{% endif %}>Custom Range</option>
-                                        </optgroup>
-                                    </select><span class="focus-border"><i></i></span></div>
-                                </div>
-                                <div class="filter-field">
-                                    <label for="filter_year_input">Year (for Month view)</label>
-                                    <div class="fx21-field"><input type="number" id="filter_year_input" name="filter_year" class="effect-21" min="2000" max="2100" placeholder="e.g. 2025" value="{{ filter_year | default('') }}"><span class="focus-border"><i></i></span></div>
-                                </div>
-                                <div class="filter-field">
-                                    <label for="date_from_input">Start Date (for Custom Range)</label>
-                                    <div class="fx21-field"><input type="date" id="date_from_input" name="date_from" class="effect-21" value="{{ date_from | default('') }}"><span class="focus-border"><i></i></span></div>
-                                </div>
-                                <div class="filter-field">
-                                    <label for="date_to_input">End Date (for Custom Range)</label>
-                                    <div class="fx21-field"><input type="date" id="date_to_input" name="date_to" class="effect-21" value="{{ date_to | default('') }}"><span class="focus-border"><i></i></span></div>
-                                </div>
-                                <div class="filter-actions">
-                                    <button type="button" class="btn-modal-cancel" data-filter-cancel>Cancel</button>
-                                    <button type="submit" class="btn-modal-save btn-confirm-go">Apply Filters</button>
-                                </div>
-                            </div>
-                        </div>
-                    </form>
                     <div class="notif-wrap">
                         <button type="button" class="notif-bell" title="Notifications" aria-expanded="false" aria-label="Notifications"><svg class="act-icon" aria-hidden="true"><use href="#i-bell"/></svg>{% if notif_total|default(0) %}<span class="notif-badge">{{ notif_total if notif_total <= 99 else '99+' }}</span>{% endif %}</button>
                         <div class="notif-panel">
@@ -272,134 +280,190 @@
                 </div>
             </section>
 
-            <!-- ROW 3: Withdraw + Return Analytics (4-in-line test grid) -->
+            <!-- ROW 3: PR analytics (70) + Active users donut (30) -->
             <section class="dashboard-card-container transparent-section">
-                <div class="analytics-grid analytics-quad">
+                <div class="analytics-grid analytics-70-30">
+                    <div class="chart-box">
+                        <div class="card-header">
+                            <h3>Purchase Requests by Stage</h3>
+                            <div class="card-header-side">
+                                <button type="button" class="btn-action btn-view filter-btn card-filter-btn" data-filter-trigger aria-controls="chart_filter_panel_pr" title="Chart Filters" aria-expanded="false" aria-label="Chart Filters"><svg class="act-icon" aria-hidden="true"><use href="#i-filter"/></svg>{% if pr_scope.count %}<span class="filter-count">{{ pr_scope.count }}</span>{% endif %}</button>
+                                <span class="card-count" title="{{ pr_scope.label }}">{{ pr_scope.label }}</span>
+                            </div>
+                        </div>
+                        <div class="chart-plot">
+                            <div class="y-axis-rail" data-yaxis-for="dashPrChart" aria-hidden="true"></div>
+                            <div class="chart-scroll-host">
+                                <div class="chart-canvas-wrap chart-canvas-wrap-tall" data-chart-scroll>
+                                    {% if pr_labels is defined and pr_labels %}
+                                    <canvas id="dashPrChart"></canvas>
+                                    {% else %}
+                                    <div class="chart-empty">
+                                        <svg class="act-icon empty-icon" aria-hidden="true"><use href="#i-empty"/></svg>
+                                        <p>No purchase requests for this period yet.</p>
+                                    </div>
+                                    {% endif %}
+                                </div>
+                            </div>
+                        </div>
+                        <div class="chart-legend" data-legend-for="dashPrChart"></div>
+                    </div>
+
+                    <div class="chart-box">
+                        <div class="card-header">
+                            <h3>Active Users</h3>
+                            <a href="{{ url_for('admin_users') }}" class="card-link">View Users →</a>
+                        </div>
+                        <div class="chart-canvas-wrap chart-canvas-wrap-tall">
+                            <canvas id="dashUsersChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ROW 4: Withdrawn crypto area (70) + Top 10 withdrawn (30) -->
+            <section class="dashboard-card-container transparent-section">
+                <div class="analytics-grid analytics-70-30">
                     <div class="chart-box">
                         <div class="card-header">
                             <h3>Withdrawn</h3>
-                            <span class="card-count">{{ active_filter_label | default('All Time') }}</span>
-                        </div>
-                        <div class="chart-canvas-wrap">
-                            {% if chart_labels is defined and chart_labels %}
-                            <canvas id="monthlyWithdrawalsChart" height="220"></canvas>
-                            {% else %}
-                            <div class="chart-empty">
-                                <span class="empty-icon">📊</span>
-                                <p>No withdrawal data for this period yet.</p>
+                            <div class="card-header-side">
+                                <button type="button" class="btn-action btn-view filter-btn card-filter-btn" data-filter-trigger aria-controls="chart_filter_panel_wd" title="Chart Filters" aria-expanded="false" aria-label="Chart Filters"><svg class="act-icon" aria-hidden="true"><use href="#i-filter"/></svg>{% if wd_scope.count %}<span class="filter-count">{{ wd_scope.count }}</span>{% endif %}</button>
+                                <span class="card-count" title="{{ wd_scope.label }}">{{ wd_scope.label }}</span>
                             </div>
-                            {% endif %}
+                        </div>
+                        <div class="chart-plot">
+                            <div class="y-axis-rail" data-yaxis-for="dashWithdrawChart" aria-hidden="true"></div>
+                            <div class="chart-scroll-host">
+                                <div class="chart-canvas-wrap chart-canvas-wrap-tall" data-chart-scroll>
+                                    {% if chart_labels is defined and chart_labels %}
+                                    <canvas id="dashWithdrawChart"></canvas>
+                                    {% else %}
+                                    <div class="chart-empty">
+                                        <svg class="act-icon empty-icon" aria-hidden="true"><use href="#i-empty"/></svg>
+                                        <p>No withdrawal data for this period yet.</p>
+                                    </div>
+                                    {% endif %}
+                                </div>
+                            </div>
                         </div>
                     </div>
 
                     <div class="chart-box">
                         <div class="card-header">
-                            <h3>Top Withdrawn Products</h3>
-                            <a href="{{ url_for('admin_inventory_dashboard') }}" class="card-link">View Full Stock →</a>
+                            <h3>Top 10 Withdrawn Products</h3>
+                            <div class="card-header-side">
+                                <span class="card-count" title="Filtered by the Withdrawn filter">{{ wd_scope.label }}</span>
+                                <a href="{{ url_for('admin_inventory_dashboard') }}" class="card-link">View Full Stock →</a>
+                            </div>
                         </div>
                         {% if top_products is defined and top_products %}
-                        <ul class="top-products-list">
-                            {% for p in top_products %}
-                            <li class="tp-row">
-                                <div class="tp-meta">
+                        <div class="scroll-panel">
+                            <ul class="leader-list">
+                                {% for p in top_products %}
+                                <li class="leader-row">
                                     <span class="tp-rank">{{ loop.index }}</span>
-                                    <span class="tp-name">{{ p.name }}</span>
-                                    <span class="tp-qty">{{ p.qty }} withdrawn</span>
-                                </div>
-                                <div class="tp-bar">
-                                    <div class="tp-fill" style="width: {{ ((p.qty / (top_max | default(1))) * 100) | round(1) }}%;"></div>
-                                </div>
-                            </li>
-                            {% endfor %}
-                        </ul>
+                                    <span class="leader-name" title="{{ p.name }}">{{ p.name }}</span>
+                                    <span class="leader-dots" aria-hidden="true"></span>
+                                    <span class="leader-qty">{{ p.qty }}</span>
+                                </li>
+                                {% endfor %}
+                            </ul>
+                        </div>
                         {% else %}
                         <div class="chart-empty">
-                            <span class="empty-icon">📦</span>
+                            <svg class="act-icon empty-icon" aria-hidden="true"><use href="#i-empty"/></svg>
                             <p>No withdrawn products for this period yet.</p>
-                        </div>
-                        {% endif %}
-                    </div>
-
-                    <div class="chart-box">
-                        <div class="card-header">
-                            <h3>Returned</h3>
-                            <span class="card-count">{{ active_filter_label | default('All Time') }}</span>
-                        </div>
-                        <div class="chart-canvas-wrap">
-                            {% if return_labels is defined and return_labels %}
-                            <canvas id="monthlyReturnsChart" height="220"></canvas>
-                            {% else %}
-                            <div class="chart-empty">
-                                <span class="empty-icon">🔄</span>
-                                <p>No return data for this period yet.</p>
-                            </div>
-                            {% endif %}
-                        </div>
-                    </div>
-
-                    <div class="chart-box">
-                        <div class="card-header">
-                            <h3>Top Returned Products</h3>
-                            <a href="{{ url_for('admin_return_dashboard') }}" class="card-link">View Returns →</a>
-                        </div>
-                        {% if top_returned is defined and top_returned %}
-                        <ul class="top-products-list">
-                            {% for p in top_returned %}
-                            <li class="tp-row">
-                                <div class="tp-meta">
-                                    <span class="tp-rank tp-rank-return">{{ loop.index }}</span>
-                                    <span class="tp-name">{{ p.name }}</span>
-                                    <span class="tp-qty">{{ p.qty }} returned</span>
-                                </div>
-                                <div class="tp-bar">
-                                    <div class="tp-fill tp-fill-return" style="width: {{ ((p.qty / (top_returned_max | default(1))) * 100) | round(1) }}%;"></div>
-                                </div>
-                            </li>
-                            {% endfor %}
-                        </ul>
-                        {% else %}
-                        <div class="chart-empty">
-                            <span class="empty-icon">📦</span>
-                            <p>No returned products for this period yet.</p>
                         </div>
                         {% endif %}
                     </div>
                 </div>
             </section>
 
-            <!-- ROW 5: Global System Activity Ledger -->
-            <section class="dashboard-card-container">
-                <div class="card-header">
-                    <h3>Recent System Activity (Admin &amp; Staff)</h3>
-                    <span class="card-count">{{ system_activity | length if system_activity is defined else 0 }} events</span>
-                </div>
-                <div class="table-wrap">
-                    <table class="data-table">
-                        <thead>
-                            <tr>
-                                <th>Date</th>
-                                <th>User</th>
-                                <th>Action</th>
-                                <th>Reference</th>
-                                <th>Status</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% if system_activity is defined and system_activity %}
-                                {% for e in system_activity %}
-                                <tr>
-                                    <td>{{ e.date }}</td>
-                                    <td>{{ e.user }}</td>
-                                    <td>{{ e.action }}</td>
-                                    <td class="ref-cell">{{ e.ref }}</td>
-                                    <td><span class="status-badge status-{{ e.status | lower }}">{{ e.status }}</span></td>
-                                </tr>
-                                {% endfor %}
-                            {% else %}
-                                <tr><td colspan="5" class="table-empty">[ System activity will appear here — connect `system_activity` query ]</td></tr>
-                            {% endif %}
-                        </tbody>
-                    </table>
+            <!-- ROW 5: Inventory snapshot (50) + Today's activity (50).
+                 transparent-section, like rows 3 and 4: without it this row
+                 alone kept the white .dashboard-card-container frame and
+                 wrapped BOTH panels in one big rectangle. -->
+            <section class="dashboard-card-container transparent-section">
+                <div class="analytics-grid analytics-50-50">
+                    <div class="chart-box">
+                        <div class="card-header">
+                            <h3>Inventory Snapshot</h3>
+                            <a href="{{ url_for('admin_inventory_dashboard') }}" class="card-link">Full Ledger →</a>
+                        </div>
+                        {% if inventory_snapshot is defined and inventory_snapshot %}
+                        <div class="scroll-panel">
+                            <table class="data-table snapshot-table">
+                                <thead>
+                                    <tr>
+                                        <th>Item Name</th>
+                                        <th>Specification</th>
+                                        <th>Size</th>
+                                        <th>Category</th>
+                                        <th class="num-cell">Qty</th>
+                                        <th>Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for item in inventory_snapshot %}
+                                    <tr>
+                                        <td class="snap-name" title="{{ item.product_name }}">{{ item.product_name }}</td>
+                                        <td class="snap-spec" title="{{ item.details }}">{{ item.details or '—' }}</td>
+                                        <td>{{ item.size or '—' }}</td>
+                                        <td><span class="cat-chip cat-{{ (item.category | lower | replace(' ', '-')) }}">{{ item.category }}</span></td>
+                                        <td class="num-cell">{{ item.current_stock }}</td>
+                                        <td><span class="status-badge status-{{ item.stock_status | lower | replace(' ', '-') }}">{{ item.stock_status }}</span></td>
+                                    </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                        {% else %}
+                        <div class="chart-empty">
+                            <svg class="act-icon empty-icon" aria-hidden="true"><use href="#i-empty"/></svg>
+                            <p>No active products yet.</p>
+                        </div>
+                        {% endif %}
+                    </div>
+
+                    <div class="chart-box">
+                        <div class="card-header">
+                            <h3>Recent Activity</h3>
+                            <span class="card-count">Today{% if system_activity is defined and system_activity %} · {{ system_activity | length }}{% endif %}</span>
+                        </div>
+                        {% if system_activity is defined and system_activity %}
+                        <div class="scroll-panel">
+                            <table class="data-table activity-table">
+                                <thead>
+                                    <tr>
+                                        <th>Time</th>
+                                        <th>User</th>
+                                        <th>Action</th>
+                                        <th>Reference</th>
+                                        <th>Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for e in system_activity %}
+                                    <tr class="activity-row" onclick="window.location.href='{{ e.url }}'">
+                                        <td class="act-time">{{ e.date }}</td>
+                                        <td>{{ e.user }}</td>
+                                        <td>{{ e.action }}</td>
+                                        <td class="ref-cell">{{ e.ref }}</td>
+                                        <td><span class="status-badge status-{{ e.status | lower }}">{{ e.status }}</span></td>
+                                    </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                        {% else %}
+                        <div class="chart-empty chart-empty-tall">
+                            <svg class="act-icon empty-icon" aria-hidden="true"><use href="#i-clock"/></svg>
+                            <p>No activity recorded today.</p>
+                            <span class="empty-hint">Anything created today lands here — resets tomorrow.</span>
+                        </div>
+                        {% endif %}
+                    </div>
                 </div>
             </section>
 
@@ -410,48 +474,41 @@
 
     <!-- Skeleton Screen Transition (Modular - disable via SKELETON_ENABLED=false) + Progressive Cascade Unveil -->
 
-    <script src="{{ url_for('static', filename='js/ui_helpers.js') }}"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-    <script>
-    (function () {
-        if (typeof Chart === 'undefined') return;
-        function makeChart(id, labels, values, label, bg, border) {
-            var el = document.getElementById(id);
-            if (!el || !labels || !labels.length) return;
-            new Chart(el, {
-                type: 'bar',
-                data: {
-                    labels: labels,
-                    datasets: [{
-                        label: label,
-                        data: values,
-                        backgroundColor: bg,
-                        borderColor: border,
-                        borderWidth: 1,
-                        borderRadius: 6
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: { legend: { display: false } },
-                    scales: {
-                        y: { beginAtZero: true, ticks: { precision: 0 } }
-                    }
-                }
-            });
+    <script src="{{ url_for('static', filename='js/ui_helpers.js') }}?v=4"></script>
+    <!-- Chart.js is VENDORED LOCALLY (static/js/chart.umd.min.js, v4.4.1, MIT).
+     It must never point at a CDN: the demo machine has no reliable
+     internet, and a missing library would leave the analytics blank. -->
+    <script src="{{ url_for('static', filename='js/chart.umd.min.js') }}?v=1"></script>
+    <!-- Chart data bridge. Kept out of an inline script block so
+         dashboard_charts.js is the only place chart logic lives; that same file
+         is reused verbatim by the staff dashboard when it reaches parity. -->
+    <script type="application/json" id="dash-chart-data">{{ {
+        'pr': {
+            'labels': pr_labels | default([]),
+            'series': [
+                {'name': 'Pending',           'data': pr_series.get('Pending', [])           if pr_series else []},
+                {'name': 'Director Approved', 'data': pr_series.get('Director Approved', []) if pr_series else []},
+                {'name': 'Fully Approved',    'data': pr_series.get('Fully Approved', [])    if pr_series else []},
+                {'name': 'Rejected',          'data': pr_series.get('Rejected', [])          if pr_series else []}
+            ]
+        },
+        'users': {
+            'active': active_users | default(0),
+            'pending': pending_users | default(0),
+            'rejected': rejected_users | default(0)
+        },
+        'withdraw': {
+            'labels': chart_labels | default([]),
+            'values': chart_values | default([])
         }
-        makeChart('monthlyWithdrawalsChart',
-            {{ chart_labels | default([]) | tojson }},
-            {{ chart_values | default([]) | tojson }},
-            'Withdrawals', 'rgba(83, 197, 241, 0.65)', '#0277bd');
-        makeChart('monthlyReturnsChart',
-            {{ return_labels | default([]) | tojson }},
-            {{ return_values | default([]) | tojson }},
-            'Returns', 'rgba(46, 125, 50, 0.55)', '#2e7d32');
-    })();
-    </script>
-    <script src="{{ url_for('static', filename='js/filter-panel.js') }}"></script>
+    } | tojson }}</script>
+{{ filter_panel('pr', pr_scope, wd_scope, year_options) }}
+{{ filter_panel('wd', wd_scope, pr_scope, year_options) }}
+
+
+    <script src="{{ url_for('static', filename='js/dashboard_charts.js') }}?v=4"></script>
+    <script src="{{ url_for('static', filename='js/filter-panel.js') }}?v=4"></script>
+
 
 
 </body>

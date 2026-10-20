@@ -3,3 +3,10 @@ __pycache__/
 *.pyo
 .env
 *.db
+
+# Database dumps produced by the demo-seed / wipe tooling - never commit data.
+Tables/backups/
+*.sql
+
+# Runtime state of the demo-seed tooling (rollback watermarks). Never committed.
+Tables/demo_seed_manifest.json

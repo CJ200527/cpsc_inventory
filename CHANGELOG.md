@@ -5,6 +5,491 @@ Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Ver
 
 ---
 
+## [Unreleased] — Offline analytics, and a filter button that finally opens (2026-10-18)
+
+> The owner reported that clicking the funnel on the admin dashboard did
+> nothing, and that the demo machine cannot be relied on to have internet.
+
+#### Added
+- **Chart.js is now vendored locally** — `static/js/chart.umd.min.js`, v4.4.1
+  (UMD, MIT, 205,399 bytes, SHA-256
+  `D2AF8974E95271638772E9E9524DB5B9A6F58D6EC2D5D781400447B4A31C681E`),
+  downloaded from jsDelivr and **committed**. Both dashboards load it from
+  `static/`, so the app needs **no network at all**. The two remaining external
+  references were already decorative with local primaries: the login background
+  uses local `cpsc_bg.jpg` (Unsplash is layered *under* it) and the sidebar logo
+  uses local `cpsc_logo.png` (Wikimedia is only the `onerror` fallback).
+- `verify_offline.py` — enforces the vendored file's size and hash, that no
+  template loads Chart.js from a CDN, that both dashboards use the local copy,
+  that the decorative externals keep their local primaries, and that the file
+  is served byte-for-byte.
+
+#### Fixed
+- **The filter button on the admin dashboard did nothing.** Two causes:
+  - the two Chart Filters panels were emitted **after** the `<script>` tag that
+    binds them, so the binder's first pass found no panel;
+  - the binder claimed the trigger with `data-trigger-bound` **before** looking
+    the panel up, so a trigger whose panel was not yet parsed was flagged and
+    then abandoned — and the later pass skipped it, leaving **no click handler
+    ever attached**. The flag is now claimed only after the panel is in hand,
+    and the panels are emitted before the script. `verify_filter_bindings.py`
+    asserts both: the panel must precede the script tag in the **rendered**
+    page, and the bound flag must not be set before the panel lookup.
+- A test flake: the Top 10 comparison relied on row order, but two products can
+  share a quantity and `ORDER BY qty DESC` does not fix their relative order,
+  so MySQL may swap them between requests. The comparison is now order
+  independent.
+
+#### Changed
+- Templates are normalised to pure CRLF. A macro block inserted with plain LF
+  and a surgical replace that left a lone CR had produced a **mixed** file —
+  which is how the panel calls ended up glued onto the `tojson` line. The six
+  print sheets are the historical exception (pure LF in HEAD) and were left
+  alone.
+
+---
+
+## [Unreleased] — Each analytics card filters itself, and the filter panel is cut down (2026-10-18)
+
+> Filtering PR also moved Withdrawn and Top 10, because all three shared one
+> period. The owner asked for each card to filter only itself, and for the
+> panel to stop being a wall of inputs.
+
+#### Changed
+- **Each card carries its own filter.** The PR card reads a `pr` scope and
+  drives the PR chart; the Withdrawn card reads a `wd` scope and drives the
+  Withdrawn chart **and Top 10 Withdrawn Products**, which rides on it. The URL
+  parameters are prefixed with the scope (`pr_chart_filter`, `wd_chart_filter`,
+  …), and each panel's form carries the other scope's values as hidden fields
+  so a submit never disturbs the card that was not touched.
+- **Top 10 rides on the Withdrawn filter again**, so its pill shows the
+  Withdrawn label with the tooltip "Filtered by the Withdrawn filter". It has
+  no funnel of its own.
+- **The filter panel is cut down to the Defaults family alone:** a named
+  **Period**, an optional **Year** (for a month view) and an optional **Week**
+  of that month. Weeks are 1–7, 8–14, 15–21, and the 4th runs from the 22nd to
+  the end of the month, so no day is orphaned. The label reads `March 2025` or
+  `2nd Week of March 2025`.
+- **The pop-out now stays attached to its funnel.** It sits below it,
+  right-aligned, 8px away; it flips above only when it genuinely fits there,
+  and if it fits neither way it is capped and scrolls internally rather than
+  detaching. The previous fallback pinned a too-tall panel to the bottom of
+  the viewport, which left it floating in the middle of the screen — the owner
+  caught that on screen.
+- The count badge on a funnel now shows **that card's** settings, so a card you
+  never touched carries no badge.
+- Static assets changed this round are cache-busted at `?v=4` on all 20 app
+  sheets.
+
+#### Removed
+- **The By Date and By Year custom ranges**, and with them the `filter_mode`
+  machinery, the "impossible filter" warnings (a future start year, an end year
+  before the start year) and the `year` bucket type. The complaint that
+  produced them is deleted rather than patched.
+- Old single-filter URLs are ignored: both cards open on the default period.
+
+#### Fixed
+- **The filter dropdown on all 16 list pages and the whole Staff set was dead.**
+  A previous pass rewrote `filter-panel.js` to bind only the new
+  `data-filter-trigger` attribute, which exists solely on the admin
+  dashboard — so every other page's funnel stopped opening its panel. It was
+  missed because every test only ever rendered `/admin_dashboard`.
+  `filter-panel.js` now binds **both** patterns, and
+  `verify_filter_bindings.py` guards it: every `.filter-btn` in every template
+  must be reachable through one of them.
+- Two templates were still silently damaged by an earlier PowerShell
+  round-trip (`staff_product_management.html` had lost both peso signs,
+  `admin_settings.html` a cross glyph). Both are repaired, and the audit that
+  finds them now compares every template's non-ASCII characters against the
+  committed version.
+
+---
+
+## [Unreleased] — The filter moved onto the analytics cards it filters (2026-10-18)
+
+> The filter used to live in the page header, so it looked like it belonged to
+> the page rather than to the charts. It now lives in the card headers of the
+> analytics it actually drives.
+
+#### Changed
+- **The funnel is now in the card header of PR by Stage and Withdrawn**,
+  immediately before the filter-label pill, so the trigger and the value it
+  produced sit together. The page header keeps **only the bell** — the
+  active-label holder, the refresh button and the header funnel are gone.
+- **Top 10 Withdrawn Products is now a genuine lifetime ranking.** It has no
+  funnel, and its label is a static, muted **"All Time"** so a reader is not
+  misled into thinking the period filter applies to it. The backend was changed
+  to match: `_admin_top_items(...)` is called with `bounded=False`, which drops
+  the date predicate entirely. **The period filter now drives PR by Stage and
+  Withdrawn only.**
+- **The Chart Filters panel is one body-level card, placed by script.** It is
+  no longer absolutely positioned inside the header's `.filter-wrap`; it is
+  `#chart_filter_panel` inside `#chart-filter-form`, a direct child of
+  `<body>`, and `filter-panel.js` measures the clicked funnel and positions a
+  `position:fixed` panel under it — right-aligned to the funnel, clamped to
+  the viewport, flipped above when there is no room below, and repositioned on
+  scroll and resize.
+- Active Users, Inventory Snapshot and Recent Activity are untouched: no
+  funnel, no pill.
+
+#### Why the panel is body level
+A panel nested in a card subtree inherits that card's stacking context and can
+slice behind later content, and a transformed ancestor re-anchors fixed
+descendants so its coordinates misfire. Duplicating the panel into each card
+was the other option and is worse: it would put two elements with the same
+`id="filter_mode_input"` in the DOM, and `filter-panel.js` reads that id with
+`getElementById` — so the second card's form would have driven the first
+card's inputs. **One panel, many triggers.**
+
+#### Fixed
+- Static assets changed this round are cache-busted at `?v=3` on all 20 app
+  sheets, so a stale browser copy cannot masquerade as a new defect.
+
+---
+
+## [Unreleased] — A duplicate object key broke the chart legend and the y-axis (2026-10-17)
+
+> The owner reported three separate UI defects — a duplicate legend at the top of
+> the PR chart, missing y-axis values, and a year filter that "didn't work".
+> Two of them shared one cause, and it was invisible to every tool in the kit.
+
+#### Fixed
+- **`drawPr` declared `plugins` twice in one object literal.** JavaScript
+  resolves duplicate keys silently (last one wins), so the second
+  `plugins: [pinnedYAxisPlugin(...)]` erased the earlier
+  `legend: {display:false}` and the entire `tooltip` block. Consequences:
+  - the canvas legend came back at its default `position: 'top'`, producing a
+    **second legend** above the HTML one;
+  - an array in `options.plugins` is read as plugin *options*, never registered,
+    so the **pinned y-axis rail never ran** and the PR chart had no scale
+    numbers. (The Withdrawn chart registered its plugin at the top level, which
+    is why its axis still rendered — the asymmetry is what made this hard to
+    read.) The plugin is now a top-level `plugins: [...]` beside `options`.
+- **Impossible year ranges are no longer silent.** Start Year 2026 with End Year
+  2019 was discarded server-side, fell back to `This Year`, and looked like a
+  broken filter. The End select now disables options earlier than Start (and vice
+  versa), the pair is re-checked on submit so it cannot leave the browser, an
+  inline message names the problem, and the server flashes the same reason for a
+  crafted or stale URL. The flash is scoped to when the year family was actually
+  requested, so a stale URL cannot warn about a filter nobody is looking at.
+- **The Active Users donut no longer stalls half-drawn.** A doughnut animates its
+  circumference from `requestAnimationFrame`; the page arms a 0.9s cascade settle
+  plus a view-transition morph, and a sweep starting mid-transition can have its
+  rAF loop starved. The owner confirmed the partial ring persisted past a second,
+  so it was a stall rather than a transient frame. The sweep is now off, and all
+  three charts are re-fitted once after load and whenever the tab becomes
+  visible again. Its counts were never affected by the date filter — the query
+  is `FROM users` with no date predicate.
+
+#### Changed
+- **Year inputs span a ten-year window ending at the current year** (`_YEAR_MIN
+  = now - 10`, `_YEAR_MAX = now`, 11 options newest-first). Previously derived
+  from the data, which offered only the two years that hold records; then widened
+  to 1995..now+10, which allowed a *future start year* and made "end before
+  start" a one-click mistake. A year range can no longer exceed 11 buckets, which
+  is below the horizontal-scroll threshold — By Date ranges and the month view
+  still scroll.
+- Static assets changed this round are now cache-busted (`?v=2`) on all 20 app
+  sheets, matching the existing `glass-theme.css` pattern, so a stale asset can
+  no longer masquerade as a new defect.
+
+#### Added
+- `verify_no_dup_keys.py` — a regression guard for duplicate keys in JS object
+  literals, which `node --check` cannot detect. It embeds a self-test that
+  re-injects the original defect and asserts it is still caught.
+
+#### Fixed (process)
+- Bulk-editing templates with PowerShell `Get-Content`/`Set-Content` re-encoded
+  20 templates from UTF-8 to cp1252, destroying `₱`, `—`, `✕` and `→` and
+  stripping the BOM. All 20 were repaired from the committed version — cp1252
+  characters positionally, the lossy ones by hand — and re-verified as valid
+  UTF-8. Rule recorded in AGENTS.md: never bulk-edit templates from PowerShell.
+
+---
+
+## [Unreleased] — ~~Year picker reaches back to 1995~~ (SUPERSEDED same day)
+
+> Superseded by the duplicate-key entry above. The span described here
+> (`1995 .. now+10`) was tried and then narrowed to a ten-year window ending at
+> the current year, because allowing a *future start year* made "end before
+> start" a one-click mistake. Kept only as a record of what was tried.
+
+> The By Year filter was capped at the two years that happen to hold records, and
+> the validator rejected any future year outright — so it could not act as a
+> range picker at all.
+
+#### Fixed
+- **Year selects now span a fixed `_YEAR_MIN = 1995` → `_YEAR_MAX = now + 10`**,
+  newest-first, and both selects list the same options. Previously the list was
+  derived from the first record on file, which with the seeded dataset meant only
+  2025 and 2026.
+- **Future years are no longer rejected.** The validator was
+  `2000 <= year <= today.year`, so `2030` silently fell back to the default
+  period. It now uses the same span as the dropdown.
+- The month-view year input (`filter_year`) validates against the same bounds, so
+  the control and the server can never disagree about which years exist.
+
+#### Changed
+- A year range renders one bucket per year across its **full** extent with no
+  clamp to today — `1995 → 2030` is 36 buckets, the last of which are genuine
+  empty buckets, exactly like the future months inside "This Year".
+
+#### Verified
+- Live `test_client` across 5 ranges (1995→2030, single far-back year, 2020→2026,
+  an entirely-future window, and the full 1995→2036 span), asserting bucket count
+  and that the first/last buckets equal the chosen years; plus 4 out-of-span and
+  malformed inputs, which all still fall back to `This Year`.
+
+---
+
+## [Unreleased] — Emoji → SVG, one filter family at a time, scrollable long ranges (2026-10-17)
+
+> The dashboard still carried emoji glyphs, and the filter panel had grown
+> into one undifferentiated stack of inputs where a Defaults period silently
+> overrode the custom range. Both are now explicit and mutually exclusive.
+
+#### Added
+- **Filter panel regrouped into three families:** `Defaults` (period +
+  year-for-month), `Custom Filters → By Date`, `Custom Filters → By Year`.
+- **Year-range filtering:** `year_from` / `year_to` resolves to
+  `chart_filter="YearRange"` and a new `year` granularity, so buckets are
+  labelled `2024`, `2025`, `2026` instead of months. Labels read `Year 2025`
+  or `Years 2024 → 2026`.
+- **Horizontal chart scrolling:** the PR stack and the Withdrawn area sit in a
+  `.chart-scroll-host` and gain a `min-width` once they exceed 13 buckets, so a
+  40-bucket range stays readable instead of collapsing into overlapping labels.
+  The donut is deliberately never wrapped, so it keeps resizing.
+- **The PR legend moved out of the canvas into HTML** below the scroll host. A
+  Chart.js legend is painted inside the canvas, so it sat inside the scroll area:
+  it drifted sideways with the plot and forced the scrollbar to render *beneath*
+  it. It now renders as `<div class="chart-legend">` after the host, giving plot →
+  scrollbar → legend.
+
+#### Fixed
+- **Long ranges no longer blow out the page.** Grid tracks were declared `7fr 3fr`
+  instead of `minmax(0, 7fr) minmax(0, 3fr)`, and `.chart-box` had no
+  `min-width: 0`. A grid item defaults to `min-width: auto`, which resolves to
+  its min-**content** size — so the wide canvas forced the card and the whole
+  page wider and `overflow-x: auto` never engaged (no scrollbar anywhere, chart
+  spanning the full screen). The `minmax(0, …)` + `min-width: 0` chain across the
+  tracks, `.chart-box` and `.chart-scroll-host` is load-bearing; do not remove it.
+- `i-clock`, `i-empty` and `i-alert` glyphs in `action-icons.js`.
+
+#### Changed
+- **Exactly one filter family is active at any time.** A hidden `filter_mode`
+  field tells the server which one, and the route trusts it over the raw inputs
+  — the inactive family's values are discarded rather than merged.
+- `filter-panel.js` mirrors the rule with zero per-page code: touching a family
+  clears the others and dims the inactive groups.
+- **Emoji replaced with inline SVG** across dashboard empty states, the printer
+  buttons on all module dashboards, and the product deletion warning.
+- `active_filter_count` now counts only the family in charge: `0` for an
+  untouched default, `2` for either custom pair.
+
+#### Fixed
+- Hand-written or stale URLs are safe: a missing `filter_mode` infers from
+  whichever custom pair is complete, and an incomplete, future or inverted
+  range falls back to the default period instead of erroring.
+
+#### Notes
+- The standalone print sheets keep their 🖨 glyph on purpose: they load no SVG
+  sprite, and a `<use>` reference on paper would not resolve.
+
+---
+
+## [Unreleased] — Demo-seed tooling: a year of history, and a guaranteed way back (2026-10-17)
+
+> The redesigned dashboard was judged against near-empty data. Added a
+> reversible seed so the analytics rows could be reviewed with a full spread of
+> records, and so that spread can be removed again before the real demo.
+
+#### Added
+- **`Tables/SEED_Dashboard_Demo_Data.py`** — plants 13 months of realistic
+  production-office history: 46 purchase requests across all four workflow
+  stages, 13 IARs, 26 withdrawals, 13 returns, 10 catalogue items, and 4 users
+  (two approved, one pending, one rejected) so the Active Users donut shows a
+  genuine grey slice. Records are created through the app's own `crud_*`
+  helpers, so stock maths, the `items` ledger, `stock_movements` and
+  weighted-average valuation all stay internally consistent. The loop runs to
+  `n = 0` so the final pass lands on **today** — the activity feed is strictly
+  `DATE(...) = CURDATE()`, so without it the panel is empty.
+- **`Tables/UNSEED_Dashboard_Demo_Data.py`** — one command puts everything
+  back.
+
+#### Safety design
+- SEED records `MAX(pk)` per table **before** inserting and writes
+  `Tables/demo_seed_manifest.json` **before the first write**. UNSEED only ever
+  issues `DELETE ... WHERE pk > watermark`, so a pre-existing row is
+  *structurally* unreachable — not merely unlikely.
+- The only pre-existing rows SEED mutates are `products` (stock, price and
+  `is_active` move when an IAR is approved or a withdrawal issued); their exact
+  prior values are captured and restored.
+- A **missing watermark aborts** instead of defaulting to 0 — 0 would mean
+  "delete everything". Primary keys are read from `information_schema`, never
+  guessed; deletion order is rebuilt from the real foreign keys.
+- A full `mysqldump` is taken to `Tables/backups/` before anything is written.
+- Manifest, backups and `*.sql` are now gitignored.
+
+#### Fixed along the way (all caught by testing, all would have cost data)
+- A **guessed primary-key name** (`withdraw_items` is `withdraw_item_id`, not
+  `with_item_id`) made the capture default a watermark of **0** — which would
+  have deleted every row in that table on undo. Capture failures are now fatal.
+- **Stale REPEATABLE READ snapshot:** the script's own cursor could never see
+  rows the crud helpers committed on their own connections, so PRs appeared to
+  vanish and stock appeared to be zero. Post-write reads now use one-shot fresh
+  connections (`q1()`/`x1()`).
+- **Foreign-key delete order:** `items` references `iar`, but `iar` was deleted
+  first. The run aborted, rolled back and **kept the manifest** so it could be
+  retried after the order was rebuilt from `information_schema`.
+- **Signature mismatches:** `create_purchase_request` returns the pr *number*,
+  the IAR cost key is `unit_price`, and `create_return` returns three values.
+
+#### Verified
+- Rollback **proven, not assumed:** SEED → UNSEED compared against a pre-seed
+  baseline — row counts, max ids and every product's stock/price/is_active came
+  back identical, and the dormant catalogue items returned to `is_active = 0`.
+  Repeated after the FK fix.
+- Live `test_client`: the dashboard renders with all four PR stages populated
+  across the period, a 7-active / 2-not-active donut, 8 clickable activity rows
+  with correct `?open=<id>` deep links, 19 snapshot rows and 9 leader rows.
+  All six filters return 200 with populated data.
+
+#### Changed
+- **Period indicator on the Top 10 Withdrawn card (owner call 2026-10-17).** The
+  card now repeats the active period as a `.card-count` pill, matching the PR
+  and Withdrawn charts, so the reader never has to look up to the header to
+  know the window. The pill and the existing "View Full Stock" link are grouped
+  in `.card-header-side`; `.card-count` gained a `190px` cap with an ellipsis
+  because a custom-range label ("Custom: 2026-01-01 → 2026-01-31") would
+  otherwise push the link off the card, and all three period pills carry a
+  `title` for the full text on hover.
+- **Withdrawn area chart is angular, not wavy (owner call 2026-10-17).** The
+  first pass shipped a crypto-style S-curve (`tension: 0.35`, rounded joins).
+  The owner supplied a reference of a straight-segment peak/valley area and
+  asked for "pointy not wavy", so it is now `tension: 0` with miter/butt joins.
+  The gradient fill, glow and hover dots are unchanged. A dead `fade` gradient
+  and its unused `ctx` binding — superseded by the scriptable gradient — were
+  removed.
+- **Every named period now spans its FULL calendar extent (owner call
+  2026-10-17).** `This Year`/`Last Year` = 12 months, Q1–Q4 = 3 months, a named
+  month = every day of that month — **none truncated at today**. Previously an
+  in-progress period collapsed: Q4 rendered as a single `Oct` bucket because
+  `min(end, today)` clipped it, and `This Year` showed 10 months. An empty
+  month now renders as zero rather than disappearing, so "this month has no
+  records" reads as fact instead of looking like a broken chart.
+- **"All Time" is finally truthful.** It ran from `min(end, today)` over the
+  last 6 months, which is not what the label says. It now spans
+  `_earliest_activity_date()` (a NULL-safe `MIN` across all four modules — a
+  plain `LEAST()` would return NULL if any table were empty) to the end of the
+  current month, and is `bounded=True` so the Top 10 card obeys the same window
+  as the charts beside it.
+- **The dashboard now opens on the current year**, via a named
+  `DEFAULT_ADMIN_PERIOD` constant that the route default and the funnel's
+  `active_filter_count` both read, so "no filter chosen" has one definition.
+  Without that, the funnel would have shown a filter dot on every clean load.
+
+#### Fixed
+- **The bottom analytics row was wrapped in one big white rectangle.** Every
+  analytics `<section>` carries `transparent-section` except the inventory +
+  activity row, which kept the `.dashboard-card-container` frame — so a single
+  card sat *behind both* panels. Added the missing class. Each panel keeps its
+  own `.chart-box` card and its own `.scroll-panel` frame; only the shared
+  wrapper goes.
+- **The account donut hid the queue behind an "Inbox" bucket.** It plotted
+  Active vs "Not active", which merged Pending and Rejected into one meaningless
+  slice. It is now **Active / Pending / Rejected** — the three real
+  `Approved_By` states — coloured green / amber / red to match the PR workflow
+  stages. **The legend is now the control surface:** clicking a state moves the
+  centre number and caption to that state (the centre plugin reads
+  `value`/`label`/`tint` from `options.plugins.dashDonutCentre` instead of
+  hardcoding Active), the cursor becomes a pointer on hover, and the tooltip
+  always shows the real count so the faint `USER_GHOST` track can never be
+  misread as data.
+
+---
+
+## [Unreleased] — Admin dashboard redesign: PR stack, users donut, crypto area, snapshot + activity (2026-10-17)
+
+> Owner-driven redesign of the Admin dashboard. Return analytics removed; three
+> new analytics rows; inventory snapshot and a clickable today's-activity feed.
+> Admin only — the Staff dashboard reaches parity in the next build, reusing
+> the same chart module.
+
+#### Layout
+- KPI row unchanged, then three rows: **PR by stage (70%) + Active users (30%)**
+  · **Withdrawn crypto area (70%) + Top 10 Withdrawn (30%)** ·
+  **Inventory Snapshot (50%) + Recent Activity (50%)**. New `.analytics-70-30`
+  / `.analytics-50-50` grids declared beside `.analytics-grid` so the existing
+  1100px collapse still reaches them (after that rule, equal specificity would
+  have won at every width).
+- Both bottom panels are fixed-height with an internal scroll and a **sticky
+  header**, so a long ledger or a busy day never stretches the page.
+
+#### Added
+- **`_admin_period_series()` + `_admin_bucket_keys()`** (`App.py`) — zero-filled
+  multi-series buckets that share `_admin_period_counts`' axis, so a stacked
+  series can never drift out of line with the labels beside it. One grouped
+  query by day + stage, summed into day or month buckets.
+- **PR stacked bar** — Pending amber / Director Approved sky / Fully Approved
+  green / Rejected red, reusing the exact status colours the PR KPI badges
+  already teach. Rejected counts rejection at *either* gate, so the chart can
+  never contradict a card.
+- **Active users donut** — `users.Approved_By = 1` active (soft green
+  `#66BB6A`) vs everything else (soft grey `#B0BEC5`), with the active count
+  drawn in the centre by a small local Chart.js plugin. A faint grey track
+  renders behind an all-green ring so 100% active still reads as a proportion.
+- **Withdrawn area chart** — vertical gradient fill fading out below the line,
+  glow under the stroke (restored after each draw so hover stays crisp), no
+  per-point dots until hover, near-invisible gridlines. Segments are **straight
+  with sharp corners** (`tension: 0`, miter/butt joins): the first pass shipped
+  a crypto-style S-curve and the owner asked for the angular peak-and-valley
+  read instead, so smoothing is now off and must not be reintroduced.
+- **Top 10 withdrawn products** — `_admin_top_items()` gained a `limit=5`
+  default parameter (backward-safe) and the dashboard passes `10`. Rows are
+  rank · name · dotted leader · quantity; the filled progress bar per item is
+  gone, per the owner's call.
+- **Inventory snapshot** — reuses `get_inventory_items()`, so its Status badges
+  inherit the read-time `effective_reorder_for()` thresholds and therefore
+  agree with the Inventory page and the bell by construction. Columns exactly
+  as specified: Item Name, Specification, Size, Category, Qty, Status. New
+  `.status-in-stock` / `.status-low-stock` / `.status-out-of-stock` badge classes
+  — the admin sheet had none, and `.status-badge` alone paints an invisible
+  border, so the column would have read as bare text.
+- **Clickable today's activity** — the ledger is now today-only
+  (`DATE(...) = CURDATE()`), limit 25, and each row deep-links to its record via
+  `?open=<id>`. One shared handler, `cpscOpenFromUrl()` in `ui_helpers.js`,
+  finds the page's existing top-level `openViewModal(id)` and calls it, then
+  strips the param so a refresh does not re-open the modal. No new modal code:
+  all four modules already fetch `/<module>/details/<id>`, so a row opens a
+  record even when the current filter is hiding it.
+- **`static/js/dashboard_charts.js`** — the chart logic, extracted out of an
+  inline `<script>` into one shared module fed by a JSON bridge
+  (`#dash-chart-data`). This clears a long-standing inline-script violation on
+  this page and is the file the Staff dashboard will reuse verbatim for parity.
+
+#### Removed
+- **Return analytics from the admin dashboard** — the Returned chart, Top
+  Returned Products, their two queries, their four template variables and the
+  now-unused progress-bar markup. The "Pending Returns" KPI card stays: that is
+  a queue counter, not analytics.
+
+#### Verified
+- `py_compile` + `node --check` clean (6 JS files); all tag groups balanced on
+  the template; **no inline `<script>` body remains** on the page.
+- Live `test_client`: all 18 sheets 200 for admin and staff; the bridge parses
+  and every PR series matches the label axis; snapshot rows carry all six
+  columns; `?open=<id>` accepted on all four module pages.
+- 12 filter cases rendered 200 including a crafted `chart_filter`, an invalid
+  year, and a future custom range.
+- Activity deep-link e2e with an isolated `ZZZ-ACT-CHECK` fixture: row rendered,
+  href `/pr?open=9`, badge and action present, empty state restored after
+  cleanup, zero fixture rows left behind. Live data unchanged (users 5, PRs 3,
+  products 5 active, movements 6).
+- **Staff side untouched** — `git diff` shows no change to any staff template,
+  staff stylesheet or staff logic file.
+
+---
+
 ## [Unreleased] — Sidebar consistency across all sheets + no more CSS waterfall (2026-10-17)
 
 > The nav panel looked right on the two pilot pages (Admin Dashboard, PR) and
