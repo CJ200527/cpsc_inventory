@@ -5,6 +5,43 @@ Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Ver
 
 ---
 
+## [Unreleased] — Handover state: the admin filter opens; the admin is not finished (2026-10-21)
+
+> The admin dashboard's filter icon is now clickable and the panel opens, as
+> confirmed on screen. The rest of the release is verified by `test_client` and
+> static checks, not yet by a browser. The Staff dashboard port is **not**
+> started.
+
+#### Verified in a browser
+- The admin dashboard's Chart Filters funnel opens its panel.
+
+#### Still to verify in a browser
+- The charts render with the network off (Chart.js is vendored and committed,
+  but nobody has seen it draw offline).
+- Each funnel opens its OWN panel, directly under its own button.
+- Filtering PR leaves Withdrawn and Top 10 untouched, and filtering Withdrawn
+  moves both while PR stays put.
+- The Week row, the per-card count badge, the y-axis rail, the horizontal
+  scroll and the Active Users donut.
+- The Staff dashboard's filter dropdown, and the list pages' filter dropdowns.
+- The two chart bugs seen earlier under a By Year range (PR missing y-axis
+  values, a blank Withdrawn chart) - that range no longer exists, so they may
+  be gone by deletion.
+
+#### Notes
+- **The demo machine's MySQL can refuse to start** for reasons unrelated to
+  the app: a stale `mysql.pid`, and 3,194 junk relay-log files left by a
+  2026-09-28 replication session that make MariaDB abort with "Failed to
+  initialize multi master structures". The debris has been moved aside
+  (reversibly) and the server now starts in about four seconds. The
+  application data was never at risk.
+- The Staff dashboard port is **prepared, not built**: a plan for the two
+  scopes, the shared panel macro, the shared CSS extraction and the same
+  pinned y-axis rail the admin uses is on disk. It is deliberately a separate,
+  step-by-step job.
+
+---
+
 ## [Unreleased] — Offline analytics, and a filter button that finally opens (2026-10-18)
 
 > The owner reported that clicking the funnel on the admin dashboard did

@@ -26,6 +26,23 @@
 - **MySQL:** start via **XAMPP Control Panel**. Background/shell server launches
   get reaped (once mid-`CREATE`, leaving an orphan frm — dropped and recovered).
   Credentials: root / no password / `production_inventory_db` (env-overridable).
+  **If it will not start, check in this order (2026-10-21):**
+  1. **A stale `mysql.pid`** in `C:\xampp\mysql\data` with no `mysqld` behind
+     it — the server reads it, decides another instance is running, and exits.
+     Delete the file.
+  2. **Junk replication debris** in the data dir — relay logs whose NAMES are
+     old error messages, plus a `master.info` pointing at them. MariaDB then
+     aborts with *"Failed to initialize multi master structures"*. 3,194 such
+     files were moved to `%TEMP%\opencode\mysql_replication_debris`
+     (reversible) and the server then started in ~4 seconds.
+  3. **A garbage row in `mysql.slave_master_info`** whose "master" name is
+     literally an old error message — harmless (the server serves fine) but it
+     logs `Slave I/O thread exiting`. Clear it with
+     `DELETE FROM mysql.slave_master_info;` and restart.
+  The tail of `C:\xampp\mysql\data\CETWEN.err` always names the real reason.
+  **Do not `Stop-Process` mysqld while the suites need it** — each kill leaves
+  an unclean shutdown, and InnoDB then has to do crash recovery on the next
+  start, which looks exactly like a hang.
 - **Logins:** admin / Staff / Cj — all password `123`.
 - **Passwords are plaintext.** Werkzeug hashing was fully removed on purpose.
   Never re-add it. `__pycache__` staleness once re-hashed passwords — always
