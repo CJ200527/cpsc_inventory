@@ -22,9 +22,9 @@
      <body> and filter-panel.js places it under whichever funnel was clicked.
      The other scope's values ride along as hidden fields, so applying THIS
      card's filter never disturbs the other card. -->
-<form method="GET" action="{{ url_for('admin_dashboard') }}" class="filter-overlay-form">
+<form method="GET" action="{{ url_for('staff_dashboard') }}" class="filter-overlay-form">
     <div class="filter-panel" id="chart_filter_panel_{{ scope }}">
-        <div class="filter-panel-head"><span class="filter-panel-title">Chart Filters</span><a class="filter-clear-link" href="{{ url_for('admin_dashboard', **other.params) }}">Clear</a></div>
+        <div class="filter-panel-head"><span class="filter-panel-title">Chart Filters</span><a class="filter-clear-link" href="{{ url_for('staff_dashboard', **other.params) }}">Clear</a></div>
         {% for k, v in other.params.items() %}
         <input type="hidden" name="{{ k }}" value="{{ v }}">
         {% endfor %}

@@ -1331,7 +1331,7 @@ def staff_dashboard():
         chart_labels=chart_labels, chart_values=chart_values,
         return_labels=return_labels, return_values=return_values,
         wd_scope=wd_scope, rt_scope=rt_scope,
-        year_options=list(range(_YEAR_MAX, _YEAR_MIN - 1, -1)),
+        year_options=list(range(_ADMIN_YEAR_MAX, _ADMIN_YEAR_MIN - 1, -1)),
     )
 
 # --- ROUTE: Reports Hub — role redirect to the Comparative Report pages ---
