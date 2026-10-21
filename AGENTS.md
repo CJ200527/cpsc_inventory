@@ -39,6 +39,15 @@
      literally an old error message — harmless (the server serves fine) but it
      logs `Slave I/O thread exiting`. Clear it with
      `DELETE FROM mysql.slave_master_info;` and restart.
+  4. **Never start `mysqld.exe` directly from the shell.** Running bare
+     `mysqld.exe` uses MySQL's *built-in defaults* (128 MB buffer pool, 50 MB
+     transaction log) instead of XAMPP's `bin\my.ini` (16 MB / 5 MB). On the
+     next start with XAMPP's settings, MySQL rewrites its transaction log to a
+     different size and aborts mid-boot ("The log sequence number … does not
+     match …"). Always start via **XAMPP Control Panel**, or exactly as the
+     panel does: `mysqld --defaults-file=C:\xampp\mysql\bin\my.ini --standalone`.
+     If you ever mixed the two and the server crashes, delete `mysql.pid` and
+     restart with XAMPP's settings file.
   The tail of `C:\xampp\mysql\data\CETWEN.err` always names the real reason.
   **Do not `Stop-Process` mysqld while the suites need it** — each kill leaves
   an unclean shutdown, and InnoDB then has to do crash recovery on the next

@@ -157,8 +157,8 @@
                                     </select><span class="focus-border"><i></i></span></div>
                                 </div>
                                 <div class="filter-field">
-                                    <label for="filter_year_input">Year (for Month view)</label>
-                                    <div class="fx21-field"><input type="number" id="filter_year_input" name="filter_year" class="effect-21" min="2000" max="2100" placeholder="e.g. 2025" value="{{ filter_year | default('') }}"><span class="focus-border"><i></i></span></div>
+                                    <label for="filter_year_input">Year</label>
+                                    <div class="fx21-field"><input type="number" id="filter_year_input" name="filter_year" class="effect-21" min="{{ year_min }}" max="{{ year_max }}" placeholder="e.g. 2025" value="{{ filter_year | default('') }}"><span class="focus-border"><i></i></span></div>
                                 </div>
                                 <div class="filter-field">
                                     <label for="date_from_input">Start Date (for Custom Range)</label>

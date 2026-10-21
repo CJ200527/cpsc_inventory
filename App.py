@@ -498,33 +498,54 @@ def _admin_scope_period(chart_filter, filter_year, filter_week, today):
     happened yet: "This Year" is always 12 buckets and "Q4" is always
     Oct/Nov/Dec. A reader can then see that a month simply has no records
     instead of wondering whether the chart is broken.
+
+    THE YEAR NARROWS EVERY PERIOD (owner call 2026-10-21). The Year box is
+    not a month-view-only helper: it is the year the whole scope sits in, so
+    "All Time + 2025" is the calendar year 2025 and "Q1 + 2025" is Jan-Mar
+    2025. Before this, the year was read ONLY inside the month branch, so
+    every other period silently discarded it - the card kept its old label
+    and its old data while the badge counted the year as if it had been
+    applied. That is the "I picked 2025 and nothing happened" bug.
     """
     from calendar import monthrange
     first_of = lambda y, m: date(y, m, 1)
     last_of = lambda y, m: date(y, m, monthrange(y, m)[1])
 
+    # The year a period is anchored to. A year typed into the panel overrides
+    # the period's own year: "This Year" means the current year, but
+    # "This Year + 2025" means 2025.
+    anchor_year = filter_year or today.year
+
+    def week_window(y, m):
+        """1-7, 8-14, 15-21, and 22-to-the-end of the month."""
+        if filter_week >= 4:
+            return date(y, m, 22), last_of(y, m), "day"
+        d0 = (filter_week - 1) * 7 + 1
+        return date(y, m, d0), date(y, m, d0 + 6), "day"
+
     if chart_filter == "This Month":
-        return first_of(today.year, today.month), last_of(today.year, today.month), "day"
+        m = today.month
+        if filter_week:
+            return week_window(anchor_year, m)
+        return first_of(anchor_year, m), last_of(anchor_year, m), "day"
     if chart_filter == "This Year":
-        return first_of(today.year, 1), last_of(today.year, 12), "month"
+        return first_of(anchor_year, 1), last_of(anchor_year, 12), "month"
     if chart_filter == "Last Year":
-        return first_of(today.year - 1, 1), last_of(today.year - 1, 12), "month"
+        y = filter_year or (today.year - 1)
+        return first_of(y, 1), last_of(y, 12), "month"
     if chart_filter in ("Q1", "Q2", "Q3", "Q4"):
         sm = (int(chart_filter[1]) - 1) * 3 + 1
-        return first_of(today.year, sm), last_of(today.year, sm + 2), "month"
+        return first_of(anchor_year, sm), last_of(anchor_year, sm + 2), "month"
     if chart_filter in _ADMIN_MONTHS:
         m = _ADMIN_MONTHS.index(chart_filter) + 1
-        y = filter_year or today.year
         if filter_week:
-            # 1-7, 8-14, 15-21, and 22-to-the-end of the month.
-            if filter_week >= 4:
-                return date(y, m, 22), last_of(y, m), "day"
-            d0 = (filter_week - 1) * 7 + 1
-            return date(y, m, d0), date(y, m, d0 + 6), "day"
-        return first_of(y, m), last_of(y, m), "day"
+            return week_window(anchor_year, m)
+        return first_of(anchor_year, m), last_of(anchor_year, m), "day"
     # All Time - every month from the first record to the end of the current
     # month. This used to mean "the last 6 months", which is not what the label
-    # says.
+    # says. A year narrows it to that one calendar year.
+    if filter_year:
+        return first_of(filter_year, 1), last_of(filter_year, 12), "month"
     earliest = _earliest_activity_date()
     return (first_of(earliest.year, earliest.month),
             last_of(today.year, today.month), "month")
@@ -571,13 +592,27 @@ def _admin_scope_filter(args, scope, today):
     start, end, granularity = _admin_scope_period(
         chart_filter, filter_year, filter_week, today)
 
-    # The label for the card's pill.
+    # The label for the card's pill. It must name the year whenever a year is
+    # in force, or the card would claim one window and draw another.
     if chart_filter in _ADMIN_MONTHS:
         y = filter_year or today.year
         if filter_week:
             label = f"{_ADMIN_WEEK_LABELS[filter_week]} of {chart_filter} {y}"
         else:
             label = f"{chart_filter} {y}"
+    elif chart_filter == "This Month":
+        mname = _ADMIN_MONTHS[today.month - 1]
+        y = filter_year or today.year
+        if filter_week:
+            label = f"{_ADMIN_WEEK_LABELS[filter_week]} of {mname} {y}"
+        else:
+            label = f"{mname} {y}" if filter_year else chart_filter
+    elif filter_year:
+        # A year is in force: name it, with the quarter when the period is one.
+        if chart_filter in ("Q1", "Q2", "Q3", "Q4"):
+            label = f"{chart_filter} {filter_year}"
+        else:
+            label = str(filter_year)
     else:
         label = chart_filter
 
@@ -632,22 +667,31 @@ def _admin_period_range(chart_filter, filter_year, date_from, date_to,
     if chart_filter == "YearRange" and year_from and year_to and year_from <= year_to:
         # One bucket per calendar year, so 2020-2022 reads as 2020 | 2021 | 2022.
         return first_of(int(year_from), 1), last_of(int(year_to), 12), "year", True
+    # THE YEAR NARROWS EVERY PERIOD (owner call 2026-10-21) - the same rule
+    # the admin dashboard uses, so the Year box behaves identically on both
+    # pages. See _admin_scope_period for why: the year used to be read only
+    # inside the month branch, so every other period discarded it silently.
+    anchor_year = filter_year or today.year
     if chart_filter == "This Month":
-        return first_of(today.year, today.month), last_of(today.year, today.month), "day", True
+        m = today.month
+        return first_of(anchor_year, m), last_of(anchor_year, m), "day", True
     if chart_filter == "This Year":
-        return first_of(today.year, 1), last_of(today.year, 12), "month", True
+        return first_of(anchor_year, 1), last_of(anchor_year, 12), "month", True
     if chart_filter == "Last Year":
-        return first_of(today.year - 1, 1), last_of(today.year - 1, 12), "month", True
+        y = filter_year or (today.year - 1)
+        return first_of(y, 1), last_of(y, 12), "month", True
     if chart_filter in ("Q1", "Q2", "Q3", "Q4"):
         sm = (int(chart_filter[1]) - 1) * 3 + 1
-        return first_of(today.year, sm), last_of(today.year, sm + 2), "month", True
+        return first_of(anchor_year, sm), last_of(anchor_year, sm + 2), "month", True
     if chart_filter in _ADMIN_MONTHS:
         m = _ADMIN_MONTHS.index(chart_filter) + 1
-        y = filter_year or today.year
-        return first_of(y, m), last_of(y, m), "day", True
+        return first_of(anchor_year, m), last_of(anchor_year, m), "day", True
     # All Time - every month from the first record to the end of the current
     # month. This used to mean "the last 6 months", which is not what the label
     # says; bounded=True so the Top 10 card obeys the same window as the charts.
+    # A year narrows it to that one calendar year.
+    if filter_year:
+        return first_of(filter_year, 1), last_of(filter_year, 12), "month", True
     earliest = _earliest_activity_date()
     return (first_of(earliest.year, earliest.month),
             last_of(today.year, today.month), "month", True)
@@ -1098,6 +1142,9 @@ def staff_dashboard():
     today = datetime.now().date()
     try:
         filter_year = int((request.args.get("filter_year", "") or "").strip())
+        # The year narrows EVERY period now (owner call 2026-10-21), so the
+        # number box must offer the same range the server accepts - otherwise
+        # the browser lets you type a year that is silently discarded.
         filter_year = filter_year if _YEAR_MIN <= filter_year <= _YEAR_MAX else None
     except (TypeError, ValueError):
         filter_year = None
@@ -1288,6 +1335,13 @@ def staff_dashboard():
         active_filter_label = f"Custom: {date_from} → {date_to}"
     elif chart_filter in _ADMIN_MONTHS and filter_year:
         active_filter_label = f"{chart_filter} {filter_year}"
+    elif filter_year:
+        # A year is in force: name it, so the label can never claim a window
+        # the charts are not drawing.
+        if chart_filter in ("Q1", "Q2", "Q3", "Q4"):
+            active_filter_label = f"{chart_filter} {filter_year}"
+        else:
+            active_filter_label = str(filter_year)
     else:
         active_filter_label = chart_filter
 
@@ -1300,10 +1354,15 @@ def staff_dashboard():
         chart_labels=chart_labels, chart_values=chart_values,
         return_labels=return_labels, return_values=return_values,
         chart_filter=chart_filter, filter_year=filter_year or "",
+        year_min=_YEAR_MIN, year_max=_YEAR_MAX,
         date_from=date_from.isoformat() if date_from else "",
         date_to=date_to.isoformat() if date_to else "",
         active_filter_label=active_filter_label,
-        active_filter_count=(2 if date_from and date_to else 0),
+        # The badge counts the settings that are actually in force. A Custom
+        # range owns the window outright, so the year does not apply to it.
+        active_filter_count=(2 if (chart_filter == "Custom" and date_from and date_to) else 0)
+                             + (0 if chart_filter == "Custom" else (1 if filter_year else 0))
+                             + (0 if chart_filter == "Custom" else (1 if chart_filter != "All Time" else 0)),
     )
 
 # --- ROUTE: Reports Hub — role redirect to the Comparative Report pages ---
