@@ -551,7 +551,7 @@ def _admin_scope_period(chart_filter, filter_year, filter_week, today):
             last_of(today.year, today.month), "month")
 
 
-def _admin_scope_filter(args, scope, today):
+def _admin_scope_filter(args, scope, today, default_period=DEFAULT_ADMIN_PERIOD):
     """Parse ONE analytics scope's filter out of the request.
 
     Each card carries its own filter (owner call 2026-10-18): the PR card
@@ -559,6 +559,10 @@ def _admin_scope_filter(args, scope, today):
     reads the "wd" scope. The URL parameters are prefixed with the scope name
     - `pr_chart_filter`, `wd_chart_filter` and so on - so applying one card's
     filter never disturbs the other.
+
+    `default_period` is what counts as "no filter chosen" - Admin passes
+    DEFAULT_ADMIN_PERIOD ("This Year"), Staff passes "All Time". The same
+    helper, different default.
 
     Returns a dict with the resolved period, the label for the card's pill,
     the number of active settings (the funnel's count badge) and the raw
@@ -568,9 +572,9 @@ def _admin_scope_filter(args, scope, today):
     def raw(name):
         return (args.get(scope + "_" + name, "") or "").strip()
 
-    chart_filter = raw("chart_filter") or DEFAULT_ADMIN_PERIOD
+    chart_filter = raw("chart_filter") or default_period
     if chart_filter not in _ADMIN_FILTERS:
-        chart_filter = DEFAULT_ADMIN_PERIOD
+        chart_filter = default_period
 
     try:
         filter_year = int(raw("filter_year"))
@@ -619,7 +623,7 @@ def _admin_scope_filter(args, scope, today):
     # How many settings differ from the untouched default. The funnel's badge
     # shows this, so a card that was never touched carries no badge.
     count = 0
-    if chart_filter != DEFAULT_ADMIN_PERIOD:
+    if chart_filter != default_period:
         count += 1
     if filter_year:
         count += 1
@@ -908,8 +912,8 @@ def admin_dashboard():
     # By Date and By Year custom ranges are GONE, so there is no "end year
     # before start year" and no "future start year" left to get wrong.
     today = datetime.now().date()
-    pr_scope = _admin_scope_filter(request.args, "pr", today)
-    wd_scope = _admin_scope_filter(request.args, "wd", today)
+    pr_scope = _admin_scope_filter(request.args, "pr", today, default_period=DEFAULT_ADMIN_PERIOD)
+    wd_scope = _admin_scope_filter(request.args, "wd", today, default_period=DEFAULT_ADMIN_PERIOD)
     # --- Cleared defaults: empty analytics until live DB data fills them ---
     summary = {"total_unique": 0, "total_asset_value": 0, "low_stock_count": 0,
                "out_of_stock_count": 0, "in_stock_count": 0}
@@ -1135,31 +1139,14 @@ def staff_dashboard():
 
     user_id = session.get("user_id")
 
-    # --- Chart filter params (validated; mirrors admin — invalid falls back safely) ---
-    chart_filter = (request.args.get("chart_filter", "All Time") or "All Time").strip()
-    if chart_filter not in _ADMIN_FILTERS:
-        chart_filter = "All Time"
+    # --- Per-card filters (owner call 2026-10-18) ---
+    # Each Staff analytics card carries its OWN filter: Withdrawn reads the "wd"
+    # scope, Returned reads the "rt" scope. Each scope's default period is
+    # "All Time" (Staff kept All Time — see .opencode plans). Applying one
+    # card's filter never disturbs the other.
     today = datetime.now().date()
-    try:
-        filter_year = int((request.args.get("filter_year", "") or "").strip())
-        # The year narrows EVERY period now (owner call 2026-10-21), so the
-        # number box must offer the same range the server accepts - otherwise
-        # the browser lets you type a year that is silently discarded.
-        filter_year = filter_year if _YEAR_MIN <= filter_year <= _YEAR_MAX else None
-    except (TypeError, ValueError):
-        filter_year = None
-    date_from = date_to = None
-    try:
-        raw_from = (request.args.get("date_from", "") or "").strip()
-        raw_to = (request.args.get("date_to", "") or "").strip()
-        if raw_from and raw_to:
-            date_from = datetime.strptime(raw_from, "%Y-%m-%d").date()
-            date_to = datetime.strptime(raw_to, "%Y-%m-%d").date()
-    except (TypeError, ValueError):
-        date_from = date_to = None
-    if chart_filter == "Custom" and not (
-            date_from and date_to and date_from <= date_to and date_to <= today):
-        chart_filter, date_from, date_to = "All Time", None, None
+    wd_scope = _admin_scope_filter(request.args, "wd", today, default_period="All Time")
+    rt_scope = _admin_scope_filter(request.args, "rt", today, default_period="All Time")
 
     # Safe defaults — guarantee template never sees an UndefinedError
     kpi = {
@@ -1240,20 +1227,22 @@ def staff_dashboard():
         }
 
         # --- Workspace graphs (shared counts, same helpers as admin) ---
+        # Each chart reads its OWN scope's window so filtering Withdrawn never
+        # touches Returned and vice versa.
         try:
-            start, end, granularity, _bounded = _admin_period_range(
-                chart_filter, filter_year, date_from, date_to)
             gconn = get_db_connection()
             gcur = gconn.cursor(dictionary=True)
             try:
                 chart_labels, chart_values = _admin_period_counts(
-                    gcur, "`withdraw`", "date_requested", start, end, granularity)
+                    gcur, "`withdraw`", "date_requested",
+                    wd_scope["start"], wd_scope["end"], wd_scope["granularity"])
             except Exception as err:
                 print(f"[staff_dashboard] withdrawal chart error: {err}")
                 chart_labels, chart_values = [], []
             try:
                 return_labels, return_values = _admin_period_counts(
-                    gcur, "`return`", "date_returned", start, end, granularity)
+                    gcur, "`return`", "date_returned",
+                    rt_scope["start"], rt_scope["end"], rt_scope["granularity"])
             except Exception as err:
                 print(f"[staff_dashboard] return chart error: {err}")
                 return_labels, return_values = [], []
@@ -1330,21 +1319,9 @@ def staff_dashboard():
 
     # `alerts` is the name the template iterates; `actionable_alerts` is the
     # spec-required alias — pass both (same list) plus the fallback counters.
-    # --- Human-readable label for the active filter pill ---
-    if chart_filter == "Custom" and date_from and date_to:
-        active_filter_label = f"Custom: {date_from} → {date_to}"
-    elif chart_filter in _ADMIN_MONTHS and filter_year:
-        active_filter_label = f"{chart_filter} {filter_year}"
-    elif filter_year:
-        # A year is in force: name it, so the label can never claim a window
-        # the charts are not drawing.
-        if chart_filter in ("Q1", "Q2", "Q3", "Q4"):
-            active_filter_label = f"{chart_filter} {filter_year}"
-        else:
-            active_filter_label = str(filter_year)
-    else:
-        active_filter_label = chart_filter
-
+    # Each card's own filter pill and badge come from its scope dict. The
+    # panel macro renders with the current state; the other scope's values
+    # ride along as hidden fields so one card never moves the other.
     return safe_render_template(
         "Staff Dashboards/staff_dashboard.html",
         username=session.get("username"), role=session.get("role"), full_name=session.get("full_name"),
@@ -1353,16 +1330,8 @@ def staff_dashboard():
         inventory_snapshot=inventory_snapshot, recent_activity=recent_activity,
         chart_labels=chart_labels, chart_values=chart_values,
         return_labels=return_labels, return_values=return_values,
-        chart_filter=chart_filter, filter_year=filter_year or "",
-        year_min=_YEAR_MIN, year_max=_YEAR_MAX,
-        date_from=date_from.isoformat() if date_from else "",
-        date_to=date_to.isoformat() if date_to else "",
-        active_filter_label=active_filter_label,
-        # The badge counts the settings that are actually in force. A Custom
-        # range owns the window outright, so the year does not apply to it.
-        active_filter_count=(2 if (chart_filter == "Custom" and date_from and date_to) else 0)
-                             + (0 if chart_filter == "Custom" else (1 if filter_year else 0))
-                             + (0 if chart_filter == "Custom" else (1 if chart_filter != "All Time" else 0)),
+        wd_scope=wd_scope, rt_scope=rt_scope,
+        year_options=list(range(_YEAR_MAX, _YEAR_MIN - 1, -1)),
     )
 
 # --- ROUTE: Reports Hub — role redirect to the Comparative Report pages ---

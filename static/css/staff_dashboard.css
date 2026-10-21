@@ -233,6 +233,14 @@
             padding: 0;
         }
 
+        /* Row 2 is transparent — inner chart boxes carry the card styling */
+        .dashboard-card-container.transparent-section {
+            background: transparent;
+            border: none;
+            box-shadow: none;
+            padding: 0;
+        }
+
         .card-header {
             display: flex;
             align-items: center;
@@ -247,6 +255,28 @@
             font-weight: 700;
             color: #0d233a;
             margin: 0;
+            min-width: 0;
+        }
+
+        /* Funnel + filter-label pill live together in a card header. */
+        .card-header-side {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex: 0 0 auto;
+        }
+
+        .card-header-side .filter-btn { flex: 0 0 auto; }
+        .card-header-side .filter-btn + .card-count { margin-left: 5px; }
+
+        /* Chart Filters panel: BODY LEVEL, placed by script. */
+        .filter-overlay-form .filter-panel {
+            position: fixed;
+            right: auto;
+            top: auto;
+            z-index: 900;
+            max-height: calc(100vh - 20px);
+            overflow-y: auto;
         }
 
         .card-count,
@@ -574,13 +604,6 @@
             font-style: italic;
         }
 
-        /* Header chart-filter cluster (beside the bell, mirrors admin) */
-        .header-filter {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-        }
-        .header-filter .filter-active-label { color: #000000; }
         /* Canonical 32px action square (mirrors admin_dashboard) + bell-style white. */
         .btn-action {
             width: 32px;
@@ -608,8 +631,6 @@
             box-shadow: 0 4px 10px rgba(83,197,241,0.25);
         }
         a.btn-action { text-decoration: none; }
-        /* Bell-style buttons: white bg + border like the bell; hover stays blue. */
-        .header-filter .btn-action { background: #ffffff; border-color: #d0dbe5; }
 
         /* ROW 2: Withdraw + Return Analytics (2-column grid) */
         .analytics-grid {
@@ -655,9 +676,9 @@
         /* ROW 3 + 4: Snapshot (left) + Recent Activity (right) */
         .staff-duo-grid {
             display: grid;
-            grid-template-columns: 3fr 2fr;
+            grid-template-columns: 1fr 1fr;
             gap: 20px;
-            align-items: start;
+            align-items: stretch;
         }
         .staff-duo-grid .dashboard-card-container { min-width: 0; }
 
