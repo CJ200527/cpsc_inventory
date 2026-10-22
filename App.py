@@ -577,11 +577,11 @@ def _admin_scope_filter(args, scope, today, default_period=DEFAULT_ADMIN_PERIOD)
         chart_filter = default_period
 
     try:
-        filter_year = int(raw("filter_year"))
+        filter_year = int(raw("filter_year") or today.year)
         filter_year = (filter_year if _ADMIN_YEAR_MIN <= filter_year <= _ADMIN_YEAR_MAX
                        else None)
     except (TypeError, ValueError):
-        filter_year = None
+        filter_year = today.year
 
     try:
         filter_week = int(raw("filter_week"))
@@ -697,7 +697,9 @@ def _admin_period_range(chart_filter, filter_year, date_from, date_to,
     if filter_year:
         return first_of(filter_year, 1), last_of(filter_year, 12), "month", True
     earliest = _earliest_activity_date()
-    return (first_of(earliest.year, earliest.month),
+    # Start from January of the earliest year, not the exact month of the first
+    # record, so "All Time" always begins at Jan and reads cleanly on the axis.
+    return (first_of(earliest.year, 1),
             last_of(today.year, today.month), "month", True)
 
 
@@ -763,10 +765,13 @@ def _admin_period_counts(cur, table, date_col, start, end, granularity):
             m += 1
             if m == 13:
                 m, y = 1, y + 1
-        multi_year = len({b[0] for b in buckets}) > 1
+        # Label each bucket with just the month name (e.g. "Oct", "Nov", "Dec",
+        # "Jan", "Feb"). Never show the year — "Oct '25" looks like October 25th
+        # rather than October 2025, which misleads readers on multi-period views.
+        # (owner call 2026-10-21)
         for y, m in buckets:
             key = f"{y:04d}-{m:02d}"
-            labels.append(datetime(y, m, 1).strftime("%b '%y" if multi_year else "%b"))
+            labels.append(datetime(y, m, 1).strftime("%b"))
             values.append(got.get(key, 0))
     return labels, values
 
