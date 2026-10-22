@@ -661,6 +661,127 @@
             width: 100% !important;
             height: 100% !important;
         }
+
+        /* Charts sit a little taller so a stacked bar plus its legend still
+           breathes. */
+        .chart-canvas-wrap-tall { min-height: 300px; }
+
+        /* --- horizontal scroll for LONG ranges (owner call 2026-10-17) ---
+           Only the PR stack and the Withdrawn area carry
+           `data-chart-scroll`: a custom date range or a multi-year window can
+           produce 40+ buckets, and squeezing them into a 70% column turns the
+           axis into unreadable overlapping text. dashboard_charts.js sets a
+           min-width on the inner wrap once the bucket count justifies it, and
+           this host turns the overflow into a scrollbar. The donut is never
+           wrapped, so it keeps resizing normally.
+
+           THE `minmax(0, …)` + `min-width: 0` CHAIN IS LOAD-BEARING, not
+           tidying. A grid/flex item's default `min-width: auto` resolves to its
+           min-CONTENT width, so a 1428px canvas silently forced the whole
+           7fr card - and the page - wider instead of scrolling inside it.
+           Every box between the grid track and the canvas has to be allowed
+           to shrink below its content, or `overflow-x: auto` never engages. */
+        .chart-scroll-host {
+            flex: 1;
+            min-height: 0;
+            min-width: 0;
+            display: flex;
+            overflow-x: auto;
+            overflow-y: hidden;
+            scrollbar-width: thin;
+        }
+        .chart-scroll-host::-webkit-scrollbar { height: 8px; }
+        .chart-scroll-host::-webkit-scrollbar-track { background: transparent; }
+        .chart-scroll-host::-webkit-scrollbar-thumb {
+            background: #cfe0ea;
+            border-radius: 8px;
+        }
+        .chart-scroll-host::-webkit-scrollbar-thumb:hover { background: #b3cede; }
+        /* Grow to fill the host, but never shrink below the JS-set min-width,
+           which is what actually creates the scrollable overflow. */
+        .chart-scroll-host > .chart-canvas-wrap {
+            flex: 1 0 auto;
+            min-width: 0;
+        }
+        /* The scrollbar eats ~8px off the content box, and the host clips
+           vertically, so give the chart that height back once it scrolls -
+           otherwise the bottom of the last bucket sits under the bar. */
+        .chart-scroll-host[data-scrollable] > .chart-canvas-wrap {
+            min-height: 316px;
+        }
+
+        /* --- PINNED Y-AXIS RAIL (owner call 2026-10-17) ---
+           The y axis used to be painted inside the canvas, so it lived INSIDE
+           the scroll area: scroll right and the scale numbers went off with the
+           plot, leaving bars with no readable values.
+
+           The rail is a flex SIBLING of the scroll host, never a child, so it
+           cannot scroll. That forces a matching rule in JS: the canvas must
+           reserve NO left gutter (scale width forced to 0, ticks hidden). Any
+           reserved gutter would itself be inside the scroller and would slide
+           underneath the rail, putting labels on top of bars. */
+        .chart-plot {
+            flex: 1;
+            min-height: 0;
+            min-width: 0;
+            display: flex;
+            align-items: stretch;
+        }
+        .chart-plot > .chart-scroll-host {
+            flex: 1 1 auto;
+        }
+        .y-axis-rail {
+            flex: 0 0 auto;
+            position: relative;
+            /* Matches Y_RAIL_PX in dashboard_charts.js + the gap to the plot. */
+            width: 46px;
+            margin-right: 8px;
+            /* Never swallow a hover/tooltip meant for the plot beside it. */
+            pointer-events: none;
+            user-select: none;
+        }
+        .y-axis-tick {
+            position: absolute;
+            right: 0;
+            transform: translateY(-50%);
+            font-size: 11.5px;
+            line-height: 1;
+            color: #5A6B7B;
+            white-space: nowrap;
+        }
+
+        /* --- HTML legend, living BELOW the scroll host (owner call 2026-10-17)
+           A Chart.js legend is painted INSIDE the canvas, which put it INSIDE
+           the scroll area: it scrolled sideways with the plot and the
+           scrollbar could only ever land underneath it. Rendering it as HTML
+           after the host puts the scrollbar directly ABOVE the legend, and the
+           legend itself stops moving - so it stays centred, fully readable
+           and never clipped. */
+        .chart-legend {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: center;
+            gap: 6px 14px;
+            padding-top: 12px;
+            min-width: 0;
+        }
+        .chart-legend:empty { display: none; }
+        .chart-legend-item {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 11.5px;
+            line-height: 1.2;
+            color: #0D233A;
+            white-space: nowrap;
+        }
+        .chart-legend-swatch {
+            width: 9px;
+            height: 9px;
+            border-radius: 2px;
+            border: 1px solid currentColor;
+        }
         .chart-empty {
             display: flex;
             flex-direction: column;

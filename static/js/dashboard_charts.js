@@ -550,6 +550,51 @@
         }));
     }
 
+    /* ---- Staff: single-series bar chart (Withdrawn / Returned) ----
+       Same pinned rail + scroll host as Admin's charts, but a single series
+       bar chart instead of a stacked bar or area. No HTML legend needed -
+       one series is self-explanatory. */
+    function drawBar(cfg) {
+        if (!cfg || !cfg.id || !cfg.labels || !cfg.labels.length) return;
+        var el = document.getElementById(cfg.id);
+        if (!el) return;
+        applyScrollWidth(cfg.id, cfg.labels.length);
+
+        register(new Chart(el, {
+            type: 'bar',
+            data: {
+                labels: cfg.labels,
+                datasets: [{
+                    label: cfg.label || 'Value',
+                    data: cfg.values || [],
+                    backgroundColor: cfg.color || 'rgba(83, 197, 241, 0.65)',
+                    borderColor: cfg.border || '#0277bd',
+                    borderWidth: 1,
+                    borderRadius: 6,
+                    maxBarThickness: 46
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                animation: reducedMotion() ? false : { duration: 550 },
+                interaction: { mode: 'index', intersect: false },
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        backgroundColor: 'rgba(13,35,58,0.94)',
+                        titleFont: { family: FONT },
+                        bodyFont: { family: FONT },
+                        padding: 10,
+                        cornerRadius: 8
+                    }
+                },
+                scales: quietScales(true, true)
+            },
+            plugins: [pinnedYAxisPlugin(cfg.id)]
+        }));
+    }
+
     function boot() {
         if (typeof Chart === 'undefined') {
             console.warn('[dash] Chart.js unavailable - server empty states stay visible.');
@@ -560,6 +605,7 @@
         drawPr(cfg.pr);
         drawUsers(cfg.users);
         drawWithdraw(cfg.withdraw);
+        if (cfg.charts) cfg.charts.forEach(drawBar);
         armSettle();
     }
 

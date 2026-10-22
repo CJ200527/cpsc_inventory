@@ -280,14 +280,20 @@
                                 <span class="card-count" title="{{ wd_scope.label }}">{{ wd_scope.label }}</span>
                             </div>
                         </div>
-                        <div class="chart-canvas-wrap">
-                            {% if chart_labels is defined and chart_labels %}
-                            <canvas id="staffWithdrawalsChart" height="220"></canvas>
-                            {% else %}
-                            <div class="chart-empty">
-                                <p>No withdrawal data for this period yet.</p>
+                        <div class="chart-plot">
+                            <div class="y-axis-rail" data-yaxis-for="staffWithdrawalsChart" aria-hidden="true"></div>
+                            <div class="chart-scroll-host">
+                                <div class="chart-canvas-wrap chart-canvas-wrap-tall" data-chart-scroll>
+                                    {% if chart_labels is defined and chart_labels %}
+                                    <canvas id="staffWithdrawalsChart"></canvas>
+                                    {% else %}
+                                    <div class="chart-empty">
+                                        <svg class="act-icon empty-icon" aria-hidden="true"><use href="#i-empty"/></svg>
+                                        <p>No withdrawal data for this period yet.</p>
+                                    </div>
+                                    {% endif %}
+                                </div>
                             </div>
-                            {% endif %}
                         </div>
                     </div>
 
@@ -299,14 +305,20 @@
                                 <span class="card-count" title="{{ rt_scope.label }}">{{ rt_scope.label }}</span>
                             </div>
                         </div>
-                        <div class="chart-canvas-wrap">
-                            {% if return_labels is defined and return_labels %}
-                            <canvas id="staffReturnsChart" height="220"></canvas>
-                            {% else %}
-                            <div class="chart-empty">
-                                <p>No return data for this period yet.</p>
+                        <div class="chart-plot">
+                            <div class="y-axis-rail" data-yaxis-for="staffReturnsChart" aria-hidden="true"></div>
+                            <div class="chart-scroll-host">
+                                <div class="chart-canvas-wrap chart-canvas-wrap-tall" data-chart-scroll>
+                                    {% if return_labels is defined and return_labels %}
+                                    <canvas id="staffReturnsChart"></canvas>
+                                    {% else %}
+                                    <div class="chart-empty">
+                                        <svg class="act-icon empty-icon" aria-hidden="true"><use href="#i-empty"/></svg>
+                                        <p>No return data for this period yet.</p>
+                                    </div>
+                                    {% endif %}
+                                </div>
                             </div>
-                            {% endif %}
                         </div>
                     </div>
                 </div>
@@ -407,45 +419,19 @@
      It must never point at a CDN: the demo machine has no reliable
      internet, and a missing library would leave the analytics blank. -->
     <script src="{{ url_for('static', filename='js/chart.umd.min.js') }}?v=1"></script>
-    <script>
-    (function () {
-        if (typeof Chart === 'undefined') return;
-        function makeChart(id, labels, values, label, bg, border) {
-            var el = document.getElementById(id);
-            if (!el || !labels || !labels.length) return;
-            new Chart(el, {
-                type: 'bar',
-                data: {
-                    labels: labels,
-                    datasets: [{
-                        label: label,
-                        data: values,
-                        backgroundColor: bg,
-                        borderColor: border,
-                        borderWidth: 1,
-                        borderRadius: 6
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: { legend: { display: false } },
-                    scales: {
-                        y: { beginAtZero: true, ticks: { precision: 0 } }
-                    }
-                }
-            });
-        }
-        makeChart('staffWithdrawalsChart',
-            {{ chart_labels | default([]) | tojson }},
-            {{ chart_values | default([]) | tojson }},
-            'Withdrawals', 'rgba(83, 197, 241, 0.65)', '#0277bd');
-        makeChart('staffReturnsChart',
-            {{ return_labels | default([]) | tojson }},
-            {{ return_values | default([]) | tojson }},
-            'Returns', 'rgba(46, 125, 50, 0.55)', '#2e7d32');
-    })();
+    <script type="application/json" id="dash-chart-data">
+        { "charts": [
+            { "id": "staffWithdrawalsChart", "label": "Withdrawals",
+              "labels": {{ chart_labels | default([]) | tojson }},
+              "values": {{ chart_values | default([]) | tojson }},
+              "color": "rgba(83, 197, 241, 0.65)", "border": "#0277bd" },
+            { "id": "staffReturnsChart", "label": "Returns",
+              "labels": {{ return_labels | default([]) | tojson }},
+              "values": {{ return_values | default([]) | tojson }},
+              "color": "rgba(46, 125, 50, 0.55)", "border": "#2e7d32" }
+        ] }
     </script>
+    <script src="{{ url_for('static', filename='js/dashboard_charts.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/filter-panel.js') }}?v=4"></script>
 
     {{ filter_panel('wd', wd_scope, rt_scope, year_options) }}
