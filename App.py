@@ -18,10 +18,12 @@ Run: python App.py  (requires XAMPP MySQL, mysql-connector-python)
 """
 
 # --- Standard Library Imports (PEP8: stdlib first) ---
+import io
 import os
 import re
 import secrets
 import sys
+import uuid
 from datetime import datetime, date, timedelta
 
 # --- Third-Party Imports ---
@@ -45,6 +47,10 @@ from crud_users import (
     update_user_info,
     reset_password_verified,
     verify_user_password,
+    ensure_user_profile_columns,
+    get_user_profile,
+    update_own_profile,
+    set_profile_picture,
 )
 # Supplier module retired: supplier table removed; supplier captured as
 # free-text deliveries.supplier_name. No crud_suppliers import.
@@ -83,9 +89,6 @@ from crud_pr import (
 # --- PO MODULE RETIRED (PR-to-IAR workflow) ---
 # purchase_orders / po_items tables have been removed. IARs link directly
 # to purchase_requests via pr_id. The /po routes below are kept as redirects.
-
-# --- IMPORTS FOR IAR MODULE (legacy) ---
-from crud_iar import create_iar_record, get_iar_by_po
 
 # --- IMPORTS FOR IAR MODULE (PR-direct 2-step; canonical iar_* aliases) ---
 from crud_delivery import (
@@ -153,6 +156,15 @@ app.secret_key = os.environ.get("FLASK_SECRET_KEY", "cpsc_inventory_secret_key_c
 with app.app_context():
     ensure_settings_table()
     init_default_settings()
+    ensure_user_profile_columns()
+
+# Avatar uploads: hard ceiling on the whole request body. Generous enough for
+# the PR Excel import (.xlsx), while the avatar route enforces its own 2 MB cap.
+app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024
+AVATAR_MAX_BYTES = 2 * 1024 * 1024
+AVATAR_SUBDIR = os.path.join("uploads", "avatars")
+AVATAR_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
+AVATAR_SIZE = 256
 
 
 # Helper function to render template regardless of whether it's in a subfolder or root templates directory
@@ -229,14 +241,20 @@ def _notif_context():
 def _inject_notif():
     """Bell + profile vars on every render (zero / zeros when logged out).
 
-    Injected globally so all 14 dashboards — and any future page — get the
-    header data with no per-route wiring. Six indexed COUNT(*) queries only
-    run for authenticated renders.
+    Injected globally so all 18 sheets — and any future page — get the header
+    data with no per-route wiring. Six indexed COUNT(*) queries only run for
+    authenticated renders.
+
+    `avatar_url` is derived from the SESSION (never a query): login and every
+    avatar save write the stored file name into `session["avatar"]`, so the
+    header can show the photo on every page without an extra round trip.
     """
     if "user_id" not in session:
-        return {"notif_items": [], "notif_total": 0}
+        return {"notif_items": [], "notif_total": 0, "avatar_url": None}
     items, total = _notif_context()
-    return {"notif_items": items, "notif_total": total}
+    name = session.get("avatar") or ""
+    avatar_url = url_for("static", filename=AVATAR_SUBDIR.replace(os.sep, "/") + "/" + name) if name else None
+    return {"notif_items": items, "notif_total": total, "avatar_url": avatar_url}
 
 
 # --- ROUTE 1: Home Redirect ---
@@ -268,6 +286,7 @@ def login():
             session["username"] = user["username"]
             session["full_name"] = f"{user['Firstname']} {user['Lastname']}"
             session["role"] = user["Role"]
+            session["avatar"] = (user.get("profile_picture") or "").strip() or None
 
             flash(f"Log In Successfully! Welcome {user['username']}", "success")
             
@@ -427,28 +446,6 @@ _ADMIN_FILTERS = (("All Time", "This Month", "This Year", "Last Year",
 # uses this, and it ports later.
 _FILTER_MODES = ("default", "date", "year")
 
-# How far the year inputs may reach (owner call 2026-10-17).
-#
-# This went through three shapes, and the reason matters. It was first derived
-# from the data (`max(first_record_year, this_year - 12)` up to today), which
-# offered only the two years that happen to hold records and REJECTED any future
-# year outright - useless as a range picker. It was then widened to a fixed
-# 1995 .. now+10, which reached back as far as the owner asked but let a FUTURE
-# start year be chosen (nothing can exist yet, and it made "end before start" a
-# one-click mistake).
-#
-# The settled rule is a plain ten-year window ending at the current year:
-# `_YEAR_MIN` is always exactly 10 years back and `_YEAR_MAX` is the current
-# year, so 2026 offers 2016-2026. Widest possible span is therefore 11 buckets -
-# below the 13-bucket horizontal-scroll threshold, so a year range never scrolls
-# (By Date ranges and the month view still do).
-#
-# Keep the two ends in ONE place: both the year pair and the month-view
-# `filter_year` validate against these, so the dropdown and the server can never
-# disagree about which years exist.
-_YEAR_MIN = datetime.now().year - 10
-_YEAR_MAX = datetime.now().year
-
 # The dashboard opens on the current year, not "All Time" (owner call
 # 2026-10-17). Named here so the route default, the funnel's active-filter
 # count and the dropdown can never disagree about what "no filter chosen" means.
@@ -576,12 +573,20 @@ def _admin_scope_filter(args, scope, today, default_period=DEFAULT_ADMIN_PERIOD)
     if chart_filter not in _ADMIN_FILTERS:
         chart_filter = default_period
 
+    # An EMPTY year means "no year chosen", and that must stay empty all the
+    # way down. Defaulting it to `today.year` here made every period resolve to
+    # the current year: "Last Year" fell through to 2026 instead of 2025,
+    # "All Time" was silently narrowed to one calendar year, the pills read
+    # "2026" instead of the period's own name, and the funnel counted a filter
+    # nobody had applied. `_admin_scope_period` already knows what year each
+    # period means - it can only do that if this stays None.
+    year_raw = raw("filter_year")
     try:
-        filter_year = int(raw("filter_year") or today.year)
-        filter_year = (filter_year if _ADMIN_YEAR_MIN <= filter_year <= _ADMIN_YEAR_MAX
-                       else None)
+        filter_year = int(year_raw) if year_raw else None
     except (TypeError, ValueError):
-        filter_year = today.year
+        filter_year = None
+    if filter_year is not None and not (_ADMIN_YEAR_MIN <= filter_year <= _ADMIN_YEAR_MAX):
+        filter_year = None
 
     try:
         filter_week = int(raw("filter_week"))
@@ -648,61 +653,6 @@ def _admin_scope_filter(args, scope, today, default_period=DEFAULT_ADMIN_PERIOD)
     }
 
 
-def _admin_period_range(chart_filter, filter_year, date_from, date_to,
-                        year_from=None, year_to=None):
-    """Resolve a toolbelt filter to (start_date, end_date, granularity, bounded).
-
-    Every named period spans its WHOLE calendar extent and is never truncated at
-    today (owner call 2026-10-17). That is what makes an in-progress period show
-    the months that have not happened yet: "This Year" is always 12 buckets and
-    "Q4" is always Oct/Nov/Dec, so a reader can see that a month simply has no
-    records instead of wondering whether the chart is broken.
-
-    Only "Custom" (exact dates) and "YearRange" (whole years) are taken
-    literally, because there the user typed the exact bounds.
-    """
-    from calendar import monthrange
-    today = datetime.now().date()
-    first_of = lambda y, m: date(y, m, 1)
-    last_of = lambda y, m: date(y, m, monthrange(y, m)[1])
-    if chart_filter == "Custom" and date_from and date_to:
-        gran = "day" if (date_to - date_from).days <= 40 else "month"
-        return date_from, date_to, gran, True
-    if chart_filter == "YearRange" and year_from and year_to and year_from <= year_to:
-        # One bucket per calendar year, so 2020-2022 reads as 2020 | 2021 | 2022.
-        return first_of(int(year_from), 1), last_of(int(year_to), 12), "year", True
-    # THE YEAR NARROWS EVERY PERIOD (owner call 2026-10-21) - the same rule
-    # the admin dashboard uses, so the Year box behaves identically on both
-    # pages. See _admin_scope_period for why: the year used to be read only
-    # inside the month branch, so every other period discarded it silently.
-    anchor_year = filter_year or today.year
-    if chart_filter == "This Month":
-        m = today.month
-        return first_of(anchor_year, m), last_of(anchor_year, m), "day", True
-    if chart_filter == "This Year":
-        return first_of(anchor_year, 1), last_of(anchor_year, 12), "month", True
-    if chart_filter == "Last Year":
-        y = filter_year or (today.year - 1)
-        return first_of(y, 1), last_of(y, 12), "month", True
-    if chart_filter in ("Q1", "Q2", "Q3", "Q4"):
-        sm = (int(chart_filter[1]) - 1) * 3 + 1
-        return first_of(anchor_year, sm), last_of(anchor_year, sm + 2), "month", True
-    if chart_filter in _ADMIN_MONTHS:
-        m = _ADMIN_MONTHS.index(chart_filter) + 1
-        return first_of(anchor_year, m), last_of(anchor_year, m), "day", True
-    # All Time - every month from the first record to the end of the current
-    # month. This used to mean "the last 6 months", which is not what the label
-    # says; bounded=True so the Top 10 card obeys the same window as the charts.
-    # A year narrows it to that one calendar year.
-    if filter_year:
-        return first_of(filter_year, 1), last_of(filter_year, 12), "month", True
-    earliest = _earliest_activity_date()
-    # Start from January of the earliest year, not the exact month of the first
-    # record, so "All Time" always begins at Jan and reads cleanly on the axis.
-    return (first_of(earliest.year, 1),
-            last_of(today.year, today.month), "month", True)
-
-
 def _admin_period_counts(cur, table, date_col, start, end, granularity):
     """Zero-filled (labels, values) for a period at day / month / year grain."""
     labels, values = [], []
@@ -766,12 +716,21 @@ def _admin_period_counts(cur, table, date_col, start, end, granularity):
             if m == 13:
                 m, y = 1, y + 1
         # Label each bucket with just the month name (e.g. "Oct", "Nov", "Dec",
-        # "Jan", "Feb"). Never show the year — "Oct '25" looks like October 25th
-        # rather than October 2025, which misleads readers on multi-period views.
-        # (owner call 2026-10-21)
+        # "Jan", "Feb"). Never show the year as "Oct '25" — that reads like
+        # October 25th rather than October 2025 (owner call 2026-10-21).
+        #
+        # A MULTI-YEAR window is the one case that needs the year, because
+        # "Jan … Dec" then repeats once per year and the axis becomes a loop
+        # nobody can read: the same bar height sits over "Mar" in three
+        # different years. There the label is "Mar 2025" — a space, never an
+        # apostrophe, so it cannot be mistaken for a date. Single-year windows
+        # (every named period, and All Time inside one calendar year) keep the
+        # bare month name, byte-identical to before.
+        multi_year = start.year != end.year
         for y, m in buckets:
             key = f"{y:04d}-{m:02d}"
-            labels.append(datetime(y, m, 1).strftime("%b"))
+            month_name = datetime(y, m, 1).strftime("%b")
+            labels.append(f"{month_name} {y}" if multi_year else month_name)
             values.append(got.get(key, 0))
     return labels, values
 
@@ -3901,15 +3860,114 @@ def return_print_view(return_id):
 
 
 # --- SETTINGS ROUTES ---
+# Keys the System Settings card is allowed to write. The old handler persisted
+# EVERY posted field into admin_settings, so any extra input on the page (the
+# profile form included) would have silently become a setting. Allowlist only.
+_SETTINGS_WRITABLE_KEYS = (
+    "default_reorder_level",
+    "cat_reorder_consumables",
+    "cat_reorder_tools",
+    "cat_reorder_equipment",
+    "auto_approve_unserviceable",
+)
+
+
+def _settings_home():
+    """Where a settings action lands for THIS role.
+
+    Admin has the Settings page. Staff has no Settings sheet yet (Phase 2), so
+    their actions land on the dashboard with the flash toast — the endpoints
+    themselves are role-agnostic because a user always owns their own profile.
+    """
+    if session.get("role") == "Admin":
+        return url_for("admin_settings")
+    return url_for("staff_dashboard")
+
+
+def _avatar_dir():
+    path = os.path.join(app.static_folder, AVATAR_SUBDIR)
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def _delete_avatar_file(filename):
+    """Remove one stored avatar. Basename-only, so a crafted name can never
+    escape the avatars folder."""
+    name = os.path.basename(str(filename or "").strip())
+    if not name:
+        return
+    target = os.path.join(_avatar_dir(), name)
+    try:
+        if os.path.isfile(target):
+            os.remove(target)
+    except Exception as err:
+        print(f"[_delete_avatar_file] {err}")
+
+
+def _store_avatar(file_storage, user_id):
+    """Validate, square-crop and store an uploaded avatar.
+
+    Returns (filename, None) on success or (None, message) on any rejection.
+    The file is re-encoded through Pillow, so a renamed script or an oversized
+    image can never land on disk: only a clean 256x256 JPEG is written.
+    """
+    from PIL import Image
+
+    raw_name = (file_storage.filename or "").strip()
+    if not raw_name:
+        return None, "Choose an image first."
+    ext = os.path.splitext(raw_name)[1].lower()
+    if ext not in AVATAR_EXTS:
+        return None, "Unsupported file type. Use a PNG, JPG or WEBP image."
+
+    blob = file_storage.read()
+    if not blob:
+        return None, "That file is empty."
+    if len(blob) > AVATAR_MAX_BYTES:
+        return None, "Image is too large. Please keep it under 2 MB."
+
+    try:
+        probe = Image.open(io.BytesIO(blob))
+        probe.verify()
+        # verify() leaves the stream unusable, so reopen from the bytes.
+        img = Image.open(io.BytesIO(blob))
+        img = img.convert("RGB")
+    except Exception:
+        return None, "That file is not a readable image."
+
+    # Cover-crop to a centred square, then resize — no distortion, no stretch.
+    w, h = img.size
+    side = min(w, h)
+    left = (w - side) // 2
+    top = (h - side) // 2
+    img = img.crop((left, top, left + side, top + side))
+    img = img.resize((AVATAR_SIZE, AVATAR_SIZE), Image.LANCZOS)
+
+    filename = "u%d_%s.jpg" % (int(user_id), uuid.uuid4().hex[:12])
+    try:
+        img.save(os.path.join(_avatar_dir(), filename), "JPEG", quality=88, optimize=True)
+    except Exception as err:
+        print(f"[_store_avatar] save failed: {err}")
+        return None, "Could not save the image. Please try again."
+    return filename, None
+
+
+@app.errorhandler(413)
+def _too_large(err):
+    """Friendly landing for an over-limit upload instead of a bare 413 page."""
+    flash("That upload is too large. Images must be under 2 MB.", "error")
+    if "user_id" in session:
+        return redirect(_settings_home())
+    return redirect(url_for("login"))
+
+
 @app.route("/admin/settings", methods=["GET", "POST"])
 def admin_settings():
     if session.get("role") != "Admin":
         flash("Admin required.", "error")
         return redirect(url_for("admin_dashboard"))
     if request.method == "POST":
-        data = {}
-        for key in request.form:
-            data[key] = request.form[key]
+        data = {k: request.form[k] for k in _SETTINGS_WRITABLE_KEYS if k in request.form}
         # Unchecked checkboxes submit nothing — coerce the toggle explicitly
         # so unchecking it actually persists instead of keeping stale `true`.
         if "auto_approve_unserviceable" not in data:
@@ -3920,9 +3978,111 @@ def admin_settings():
             flash("Failed to save settings.", "error")
         return redirect(url_for("admin_settings"))
     settings = get_all_settings()
+    profile = get_user_profile(session.get("user_id")) or {}
     return render_template("Admin Dashboards/admin_settings.html", settings=settings,
+                           profile=profile,
                            username=session.get("username"), role=session.get("role"),
                            full_name=session.get("full_name"))
+
+
+@app.route("/admin/settings/profile", methods=["POST"])
+def admin_settings_profile():
+    """Self-service profile edit (name parts, username, contact).
+
+    ROLE IS NEVER READ FROM THE FORM. update_own_profile() has no Role column
+    in its UPDATE, so a crafted `role=Staff` changes nothing — the freeze is
+    enforced in SQL, not by hiding a control.
+    """
+    if "user_id" not in session:
+        flash("Please log in again.", "error")
+        return redirect(url_for("login"))
+
+    user_id = session.get("user_id")
+    first_name = request.form.get("first_name", "").strip()
+    middle_initial = request.form.get("middle_initial", "").strip()[:4]
+    last_name = request.form.get("last_name", "").strip()
+    username = request.form.get("username", "").strip()
+    contact_number = request.form.get("contact_number", "").strip()
+
+    if not first_name or not last_name or not username:
+        flash("First name, last name and username are required.", "error")
+        return redirect(_settings_home())
+    if not re.fullmatch(r"09\d{9}", contact_number):
+        flash("Invalid contact number. Use 11 digits starting with 09 (e.g. 09123456789).", "error")
+        return redirect(_settings_home())
+
+    ok, message = update_own_profile(
+        user_id, first_name, middle_initial, last_name, username, contact_number
+    )
+    if not ok:
+        flash(message or "Could not save your profile.", "error")
+        return redirect(_settings_home())
+
+    # Keep the header truthful without forcing a re-login.
+    session["full_name"] = f"{first_name} {last_name}".strip()
+    session["username"] = username
+    flash("Profile saved.", "success")
+    return redirect(_settings_home())
+
+
+@app.route("/admin/settings/profile/photo", methods=["POST"])
+def admin_settings_profile_photo():
+    """Upload or remove the account photo.
+
+    Its own endpoint on purpose: saving the text form must never re-upload a
+    file the user did not touch, and the photo form must never be able to
+    rewrite profile fields.
+    """
+    if "user_id" not in session:
+        flash("Please log in again.", "error")
+        return redirect(url_for("login"))
+
+    user_id = session.get("user_id")
+
+    if request.form.get("photo_action") == "remove":
+        previous = set_profile_picture(user_id, "")
+        if previous is None:
+            flash("Could not update your photo. Please try again.", "error")
+        else:
+            _delete_avatar_file(previous)
+            session["avatar"] = None
+            flash("Profile photo removed.", "success")
+        return redirect(_settings_home())
+
+    upload = request.files.get("photo")
+    if upload is None:
+        flash("Choose an image first.", "error")
+        return redirect(_settings_home())
+
+    filename, error = _store_avatar(upload, user_id)
+    if error:
+        flash(error, "error")
+        return redirect(_settings_home())
+
+    previous = set_profile_picture(user_id, filename)
+    if previous is None:
+        _delete_avatar_file(filename)
+        flash("Could not update your photo. Please try again.", "error")
+        return redirect(_settings_home())
+
+    _delete_avatar_file(previous)
+    session["avatar"] = filename
+    flash("Profile photo updated.", "success")
+    return redirect(_settings_home())
+
+
+@app.route("/settings/change-password", methods=["POST"])
+def settings_change_password():
+    """Log out and hand the user to Forgot Password.
+
+    There is deliberately no inline password form: resetting requires the
+    username + contact verification on /forgot_password, so the warning modal
+    explains that the session ends here.
+    """
+    session.clear()
+    flash("You have been logged out. Verify your account to set a new password.", "info")
+    return redirect(url_for("forgot_password"))
+
 
 @app.route("/api/settings")
 def api_settings():
@@ -4050,4 +4210,10 @@ def pr_import_confirm():
 
 
 if __name__ == "__main__":
-    app.run(debug=True, use_reloader=False, port=5000) 
+    # Debug is OPT-IN. `debug=True` leaves the Werkzeug interactive debugger
+    # reachable over the network, and that console can execute arbitrary code
+    # inside the server process - not something to leave on for a demo or a
+    # defence. `python App.py` therefore runs in production mode; set
+    # FLASK_DEBUG=1 (or true/yes/on) when you actually want tracebacks.
+    _debug = os.environ.get("FLASK_DEBUG", "0").strip().lower() in ("1", "true", "yes", "on")
+    app.run(debug=_debug, use_reloader=False, port=5000)

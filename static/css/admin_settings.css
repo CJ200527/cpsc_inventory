@@ -1,27 +1,31 @@
-/* admin_settings.css — System Settings page rules (theme-exact).
+/* admin_settings.css — System and Profile Settings page rules (theme-exact).
    --------------------------------------------------------------------------
-   Layout: header → .dashboard-container → one white .dashboard-card-container
-   holding the Stock Alerts panel and the save bar pinned at the card
-   bottom. fx21 fields use parked labels with 26px row rhythm; placeholders
-   stay as hint text only. (Single panel — no tab chrome remains.)
+   Layout: header → .dashboard-container → .settings-layout (two cards):
+     LEFT  · User Profile   — avatar + photo actions, name/role read-out,
+                              editable account fields, Change Password.
+     RIGHT · System Settings — reorder thresholds (admin only).
+   Each card owns its own <form> and its own hide-until-dirty save bar.
+   fx21 fields use parked labels with 26px row rhythm; placeholders stay as
+   hint text only.
    -------------------------------------------------------------------------- */
+
+/* Two cards, side by side. minmax(0, …) is load-bearing: a grid item's
+   default min-width:auto resolves to its min-content width, which lets a wide
+   child blow the track (and the page) out instead of shrinking. */
+.settings-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+}
+.settings-card { min-width: 0; }
 
 /* Panels */
 .settings-panel { padding-top: 6px; }
-/* Left card only: the white card ends after the reorder column so the right
-   side of the page stays open for a future settings block (Withdrawn/Returned
-   analytics pattern — two cards, not one wide card). */
-.settings-wrap.dashboard-card-container { max-width: 520px; }
 .settings-group { margin-bottom: 24px; }
 .settings-group:last-child { margin-bottom: 0; }
 .settings-group-title { font-size: 14px; font-weight: 700; color: #0d47a1; margin-bottom: 12px; padding-bottom: 6px; border-bottom: 1px solid #e3f2fd; }
 
-/* Single-column shell inside the left card (right-side block will mount as
-   its own card later; the reserved div stays in HTML as its anchor). */
-.settings-two-col { display: grid; grid-template-columns: 1fr; gap: 0; align-items: start; }
-.settings-left { min-width: 0; }
-/* Reserved right-hand block — hidden until its card is designed; div kept. */
-.settings-reserved { display: none; min-height: 1px; }
 /* Vertical stack: Global → Consumables → Tools → Equipment, 26px rhythm. */
 .settings-stack { display: flex; flex-direction: column; gap: 26px; }
 .settings-field { min-width: 0; }
@@ -32,29 +36,134 @@
 .settings-row.cols-3 { grid-template-columns: 1fr 1fr 1fr; }
 .settings-row:last-child { margin-bottom: 0; }
 .settings-field-label { display: block; font-size: 12px; font-weight: 600; color: #333333; margin-bottom: 6px; }
-.settings-wrap .effect-21 { width: min(240px, 100%); padding: 8px 10px; border: 1.5px solid #d0dbe5; border-radius: 6px; font-size: 12px; background: #f8fcff; box-sizing: border-box; font-family: sans-serif; }
-.settings-wrap .fx21-field { max-width: 240px; }
-.settings-wrap select.effect-21 { cursor: pointer; }
+.settings-card .effect-21 { width: min(240px, 100%); padding: 8px 10px; border: 1.5px solid #d0dbe5; border-radius: 6px; font-size: 12px; background: #f8fcff; box-sizing: border-box; font-family: sans-serif; }
+.settings-card .fx21-field { max-width: 240px; }
+.settings-card select.effect-21 { cursor: pointer; }
 
-/* Color picker + toggle switch */
-.color-picker-wrap { display: flex; align-items: center; gap: 8px; }
-.color-picker-wrap input[type="color"] { width: 40px; height: 32px; border: 1px solid #ccc; border-radius: 4px; cursor: pointer; padding: 2px; }
-.toggle-switch { position: relative; display: inline-block; width: 44px; height: 24px; flex-shrink: 0; }
-.toggle-switch input { opacity: 0; width: 0; height: 0; }
-.toggle-slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background: #ccc; border-radius: 24px; transition: .3s; }
-.toggle-slider:before { position: absolute; content: ""; height: 18px; width: 18px; left: 3px; bottom: 3px; background: #fff; border-radius: 50%; transition: .3s; }
-.toggle-switch input:checked + .toggle-slider { background: #53c5f1; }
-.toggle-switch input:checked + .toggle-slider:before { transform: translateX(20px); }
-.toggle-row { display: flex; align-items: center; gap: 10px; }
-.toggle-row-label { font-size: 12px; font-weight: 600; color: #333333; }
+/* ---------- USER PROFILE CARD ---------- */
+
+/* Photo row: circular avatar + name/role + the photo form, all on one line. */
+.profile-photo-row {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding-bottom: 16px;
+    margin-bottom: 18px;
+    border-bottom: 1px solid #eef2f5;
+}
+.profile-avatar {
+    width: 88px;
+    height: 88px;
+    border-radius: 50%;
+    background: #0277bd;
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 32px;
+    font-weight: 700;
+    flex: 0 0 88px;
+    overflow: hidden;
+    border: 3px solid #e1f3fe;
+    box-shadow: 0 2px 8px rgba(2, 119, 189, 0.18);
+}
+.profile-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.profile-photo-meta { min-width: 0; }
+.profile-name { font-size: 15px; font-weight: 700; color: #0d233a; margin-bottom: 2px; }
+.profile-role-line { font-size: 11px; font-weight: 600; color: #0277bd; margin-bottom: 8px; }
+.profile-photo-form { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+/* The native file input is hidden; its <label> is the visible control, so the
+   picker still opens natively (no JS click-forwarding). */
+.profile-file-input {
+    position: absolute;
+    width: 1px; height: 1px;
+    padding: 0; margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+}
+.btn-photo-pick {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 14px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #0277bd;
+    background: #f2f9ff;
+    border: 1.5px solid #b6dcf5;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.2s ease-in-out;
+}
+.btn-photo-pick:hover {
+    background: linear-gradient(135deg, #81c784, #4caf50);
+    color: #ffffff;
+    border-color: #4caf50;
+    transform: scale(1.04);
+    box-shadow: 0 4px 12px rgba(76, 175, 80, 0.35);
+}
+.btn-photo-pick .act-icon { width: 14px; height: 14px; }
+.btn-photo-remove {
+    background: none;
+    border: none;
+    padding: 4px 2px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #c62828;
+    cursor: pointer;
+    text-decoration: underline;
+    font-family: sans-serif;
+}
+.btn-photo-remove:hover { color: #8e0000; }
+.profile-hint { font-size: 11px; color: #7a8896; margin-top: 6px; line-height: 1.4; }
+
+/* Locked role box: reads as a value, not an input the user can type in. */
+.profile-readonly,
+.profile-readonly:focus {
+    background: #eef2f5 !important;
+    color: #546e7a !important;
+    border-color: #dbe3ea !important;
+    cursor: not-allowed;
+    font-weight: 600;
+}
+
+/* Change Password: a real button in the button family, not a link. Deliberately
+   NOT .btn-modal-cancel — its red hover reads as destructive, and this action
+   is neutral (it hands the user to Forgot Password). */
+.profile-pw-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 16px;
+    font-size: 12px;
+    font-weight: 600;
+    font-family: sans-serif;
+    color: #0277bd;
+    background: #f2f9ff;
+    border: 1.5px solid #b6dcf5;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.2s ease-in-out;
+}
+.profile-pw-btn:hover {
+    background: #e1f3fe;
+    border-color: #53c5f1;
+    color: #01579b;
+    transform: scale(1.03);
+}
+.profile-pw-btn:active { transform: scale(1.01); }
+.profile-pw-btn .act-icon { width: 15px; height: 15px; }
 
 /* Save bar pinned at the card bottom — right-aligned like the PR modal footer
-   (Cancel + Save docked right), hidden until a textbox goes dirty
+   (Cancel + Save docked right), hidden until a field goes dirty
    (settings_logic.js toggles .show). */
 .settings-save-bar { display: none; justify-content: flex-end; gap: 10px; padding-top: 14px; margin-top: 6px; border-top: 1px solid #eef2f5; }
 .settings-save-bar.show { display: flex; }
-/* Cancel is an anchor — kill the link underline so it reads as a button. */
-.settings-save-bar .btn-modal-cancel { text-decoration: none; }
+/* Cancel is a <button> — kill the native font so it matches the anchor it
+   replaced on every other sheet. */
+.settings-save-bar .btn-modal-cancel { text-decoration: none; font-family: sans-serif; }
 /* Save = Create-PR-exact green hover (default standard). Scoped to the settings
    save bar so it beats the generic blue .btn-modal-save:hover in modals.css
    regardless of stylesheet load order. */
@@ -73,10 +182,13 @@
     box-shadow: 0 2px 6px rgba(76, 175, 80, 0.4);
 }
 
-/* Narrow screens: single column rows */
+/* Narrow screens: one column, and the photo row stacks so the name never
+   squeezes the picker off the card. */
+@media (max-width: 1100px) {
+    .settings-layout { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 640px) {
     .settings-row { grid-template-columns: 1fr; }
     .settings-row.cols-3 { grid-template-columns: 1fr; }
-    .settings-two-col { grid-template-columns: 1fr; }
-    .settings-wrap.dashboard-card-container { max-width: none; }
+    .profile-photo-row { flex-direction: column; align-items: flex-start; }
 }

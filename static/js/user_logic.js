@@ -1,19 +1,10 @@
 /* user_logic.js — user edit modal + page transitions. Loaded after ui_helpers.js. */
 
-        
-        // Prevent Future Date Selection
-        const datePicker = document.getElementById('custom-date-picker');
-        const todayStr = new Date().toISOString().split('T')[0];
-        datePicker.setAttribute('max', todayStr);
-
-        function toggleCustomDate(val) {
-            if (val === 'Custom') {
-                datePicker.classList.remove('hidden');
-            } else {
-                datePicker.classList.add('hidden');
-                document.getElementById('filter-form').submit();
-            }
-        }
+        // (The old "custom-date-picker" block was removed with the filter-mode
+        // dropdown it belonged to. It grabbed a #custom-date-picker element
+        // that no longer exists, threw on setAttribute, and killed the rest of
+        // this file - so the edit modal never bound. The page's date boxes are
+        // #fStart-users / #fEnd-users and carry their own max= server-side.)
 
         // Modal Handlers
         function openEditModal(button) {

@@ -96,7 +96,7 @@
                             <div class="user-welcome">{{ user.full_name }}</div>
                             <span class="user-pill">{{ user.role }}</span>
                         </div>
-                        <div class="user-avatar">{{ user.full_name|initial }}</div>
+                        <div class="user-avatar">{% if avatar_url %}<img src="{{ avatar_url }}" alt="">{% else %}{{ user.full_name|initial }}{% endif %}</div>
                     </div>
                 </div>
         </div>

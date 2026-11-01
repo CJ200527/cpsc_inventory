@@ -212,7 +212,7 @@
                             <div class="user-welcome">{{ full_name }}</div>
                             <span class="user-pill">{{ role }}</span>
                         </div>
-                        <div class="user-avatar">{{ full_name|initial }}</div>
+                        <div class="user-avatar">{% if avatar_url %}<img src="{{ avatar_url }}" alt="">{% else %}{{ full_name|initial }}{% endif %}</div>
                     </div>
                 </div>
         </div>
@@ -506,7 +506,7 @@
 {{ filter_panel('wd', wd_scope, pr_scope, year_options) }}
 
 
-    <script src="{{ url_for('static', filename='js/dashboard_charts.js') }}?v=4"></script>
+    <script src="{{ url_for('static', filename='js/dashboard_charts.js') }}?v=5"></script>
     <script src="{{ url_for('static', filename='js/filter-panel.js') }}?v=4"></script>
 
 

@@ -33,6 +33,7 @@ def create_all_tables():
         Role VARCHAR(50) NOT NULL DEFAULT 'Staff',
         Contact_Number VARCHAR(11) NOT NULL,
         Approved_By BOOLEAN NOT NULL DEFAULT 0,
+        profile_picture VARCHAR(255) NOT NULL DEFAULT '',
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     """)

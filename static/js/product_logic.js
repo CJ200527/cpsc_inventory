@@ -1,7 +1,8 @@
 /* product_logic.js — shared product catalog logic (Admin + Staff). Loaded after ui_helpers.js. */
 
-        const dp=document.getElementById('custom-date-picker'); if(dp){ dp.setAttribute('max', new Date().toISOString().split('T')[0]); }
-        function toggleCustomDate(v){ const d=document.getElementById('custom-date-picker'); if(v==='Custom') d.classList.remove('hidden'); else { d.classList.add('hidden'); document.getElementById('filter-form').submit(); } }
+        // (The old "custom-date-picker" / toggleCustomDate helpers were removed
+        // with the filter-mode dropdown they served - no template renders that
+        // id any more, so they were dead code.)
 
         function openAddModal(){ document.getElementById('add-modal').classList.remove('hidden'); }
         function closeAddModal(){ document.getElementById('add-modal').classList.add('hidden'); }

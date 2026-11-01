@@ -64,6 +64,13 @@
             ['path', { d: 'M12 4.5l8.5 15h-17z' }],
             ['path', { d: 'M12 10v4' }],
             ['circle', { cx: '12', cy: '16.4', r: '0.9', fill: 'currentColor', stroke: 'none' }]
+        ]],
+        // i-lock (2026-11-01): the Change Password action on the settings
+        // profile card. A genuinely new action, so it earns a new glyph rather
+        // than borrowing the eye (reveal) or the alert triangle (warning).
+        ['i-lock', [
+            ['rect', { x: '4.5', y: '10.5', width: '15', height: '9.5', rx: '2' }],
+            ['path', { d: 'M8 10.5V7.5a4 4 0 0 1 8 0v3' }]
         ]]
     ];
     defs.forEach(function (d) {

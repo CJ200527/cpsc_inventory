@@ -268,10 +268,11 @@ def update_user_info(user_id, first_name, middle_initial, last_name, username, r
 
         query = """
         UPDATE users
-        SET Firstname = %s, MI = %s, Lastname = %s, username = %s, Role = %s, Contact_Number = %s
+        SET Firstname = %s, MI = %s, Lastname = %s, fullname = %s, username = %s, Role = %s, Contact_Number = %s
         WHERE id = %s;
         """
-        cursor.execute(query, (first_name, middle_initial, last_name, username, role, contact_number, user_id))
+        fullname = f"{first_name} {last_name}".strip()
+        cursor.execute(query, (first_name, middle_initial, last_name, fullname, username, role, contact_number, user_id))
         conn.commit()
         if cursor.rowcount == 0:
             # No rows updated — user not found
@@ -316,6 +317,209 @@ def verify_user_password(user_id, password):
     except Exception as err:
         print(f"[verify_user_password] DB error: {err}")
         return False
+    finally:
+        if cursor is not None:
+            try:
+                cursor.close()
+            except:
+                pass
+        if conn is not None:
+            try:
+                conn.close()
+            except:
+                pass
+
+
+# ---------------------------------------------------------------------------
+# SELF-SERVICE PROFILE (Settings page, both roles)
+# ---------------------------------------------------------------------------
+def ensure_user_profile_columns():
+    """Additive, idempotent schema guard for the self-service profile.
+
+    `profile_picture` holds the stored avatar FILE NAME (never a path, never a
+    blob) relative to static/uploads/avatars/. Empty string means "no photo —
+    render the initials circle". Existing databases get the column via ALTER;
+    a fresh build already has it from Tables/Database_Tables.py. Never
+    destructive, never re-runs the ALTER once the column exists.
+    """
+    conn = None
+    cursor = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS "
+            "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='users' "
+            "AND COLUMN_NAME='profile_picture'"
+        )
+        if cursor.fetchone()[0]:
+            return True
+        cursor.execute(
+            "ALTER TABLE users ADD COLUMN profile_picture VARCHAR(255) NOT NULL DEFAULT ''"
+        )
+        conn.commit()
+        print("[ensure_user_profile_columns] added users.profile_picture")
+        return True
+    except Exception as err:
+        print(f"[ensure_user_profile_columns] {err}")
+        try:
+            if conn:
+                conn.rollback()
+        except:
+            pass
+        return False
+    finally:
+        if cursor is not None:
+            try:
+                cursor.close()
+            except:
+                pass
+        if conn is not None:
+            try:
+                conn.close()
+            except:
+                pass
+
+
+def get_user_profile(user_id):
+    """One user's self-service profile row (never includes the password).
+
+    Returns a dict on success, None when the id does not exist. Callers must
+    treat a missing row as "not logged in any more" rather than crashing.
+    """
+    conn = None
+    cursor = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT id, username, Firstname AS first_name, MI AS middle_initial,
+                   Lastname AS last_name, fullname, Role AS role,
+                   Contact_Number AS contact_number,
+                   COALESCE(profile_picture, '') AS profile_picture,
+                   Approved_By AS is_approved, created_at
+            FROM users
+            WHERE id = %s
+            """,
+            (user_id,),
+        )
+        return cursor.fetchone()
+    except Exception as err:
+        print(f"[get_user_profile] DB error: {err}")
+        return None
+    finally:
+        if cursor is not None:
+            try:
+                cursor.close()
+            except:
+                pass
+        if conn is not None:
+            try:
+                conn.close()
+            except:
+                pass
+
+
+def update_own_profile(user_id, first_name, middle_initial, last_name, username, contact_number):
+    """Self-service edit: name parts + username + contact.
+
+    ROLE IS DELIBERATELY ABSENT FROM THE UPDATE. The profile route never reads
+    `role` from the request, and this statement has no column for it, so a
+    crafted POST cannot escalate an account — the freeze is structural, not a
+    UI hint. Same BINARY case-sensitive username guard and unique contact
+    guard as update_user_info(); `fullname` is kept in sync so the denormalised
+    column can never drift from the name parts.
+
+    Returns (True, None) on success or (False, message) on a guard failure.
+    """
+    conn = None
+    cursor = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+
+        cursor.execute(
+            "SELECT id FROM users WHERE BINARY username = %s AND id != %s",
+            (username, user_id),
+        )
+        if cursor.fetchone():
+            return False, f"Username '{username}' is already taken by another account."
+
+        cursor.execute(
+            "SELECT id FROM users WHERE Contact_Number = %s AND id != %s",
+            (contact_number, user_id),
+        )
+        if cursor.fetchone():
+            return False, f"Contact number '{contact_number}' is already registered to another account."
+
+        fullname = f"{first_name} {last_name}".strip()
+        cursor.execute(
+            """
+            UPDATE users
+            SET Firstname = %s, MI = %s, Lastname = %s, fullname = %s,
+                username = %s, Contact_Number = %s
+            WHERE id = %s
+            """,
+            (first_name, middle_initial, last_name, fullname, username, contact_number, user_id),
+        )
+        conn.commit()
+        if cursor.rowcount == 0:
+            return False, "No changes were saved — your account may no longer exist."
+        return True, None
+    except Exception as err:
+        print(f"[update_own_profile] DB error: {err}")
+        try:
+            if conn:
+                conn.rollback()
+        except:
+            pass
+        return False, "Could not save your profile. Please try again."
+    finally:
+        if cursor is not None:
+            try:
+                cursor.close()
+            except:
+                pass
+        if conn is not None:
+            try:
+                conn.close()
+            except:
+                pass
+
+
+def set_profile_picture(user_id, filename):
+    """Point the account at a stored avatar file ('' clears it).
+
+    Returns the PREVIOUS file name so the caller can delete the orphan, or
+    None when the row could not be updated. Storing the name only keeps the
+    row small and lets the template build the URL itself.
+    """
+    conn = None
+    cursor = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT COALESCE(profile_picture, '') FROM users WHERE id = %s", (user_id,)
+        )
+        row = cursor.fetchone()
+        if not row:
+            return None
+        previous = row[0] or ""
+        cursor.execute(
+            "UPDATE users SET profile_picture = %s WHERE id = %s", (filename, user_id)
+        )
+        conn.commit()
+        return previous
+    except Exception as err:
+        print(f"[set_profile_picture] DB error: {err}")
+        try:
+            if conn:
+                conn.rollback()
+        except:
+            pass
+        return None
     finally:
         if cursor is not None:
             try:

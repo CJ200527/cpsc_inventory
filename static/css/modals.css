@@ -858,6 +858,12 @@ textarea:focus {
     background: #0277bd; color: #fff;
     display: inline-flex; align-items: center; justify-content: center;
     font-size: 16px; font-weight: 700; flex-shrink: 0;
+    /* A photo fills the circle; overflow keeps it round without clipping the
+       initials fallback (which never overflows). */
+    overflow: hidden;
+}
+.user-avatar img {
+    width: 100%; height: 100%; object-fit: cover; display: block;
 }
 /* Header cluster: bell + welcome + avatar in one flex row (shared; page
    sheets only set text-align, so no conflicts). */

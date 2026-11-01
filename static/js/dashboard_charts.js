@@ -77,6 +77,12 @@
             try {
                 chart.resize();
                 chart.update('none');
+                /* The pinned rail is painted from a plugin hook, and a draw
+                   that lands before the card has a box can skip it. Re-derive
+                   it here, once layout is definitely final, so a chart can
+                   never be left sitting beside an empty scale. The helper
+                   no-ops when the chart has no rail. */
+                renderYAxisRail(chart, chart.canvas && chart.canvas.id);
             } catch (err) {
                 /* A chart that is already gone must never break the pass. */
             }
@@ -142,7 +148,14 @@
         var rail = document.querySelector('[data-yaxis-for="' + canvasId + '"]');
         if (!rail) return;
         var y = chart.scales && chart.scales.y;
-        if (!y || !chart.chartArea) { rail.innerHTML = ''; return; }
+        /* A draw can land before layout has given the plot a box - the cascade
+           pre-hide, or a chart created while its card is still collapsed. There
+           is no truthful scale to draw at that point (chartArea is absent, or
+           has zero height and would stack every tick at 0), but WIPING the rail
+           is what left the card looking like the axis had disappeared. Keep the
+           last good rail instead and let the settle pass re-render it once the
+           box has size. */
+        if (!y || !chart.chartArea || !(chart.chartArea.height > 0)) return;
         var ticks = (y.ticks || []).filter(function (t) {
             return t && t.value !== null && t.value !== undefined
                 && !isNaN(t.value);

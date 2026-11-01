@@ -4,20 +4,67 @@
 > and hard-won lesson so context is never lost. Plan mode = read-only
 > (no edits, no shell writes); build mode = edits allowed with verification.
 
-> **START HERE (2026-10-18 handover, owner end of day).**
-> - **OPEN BUG, uncommitted, not yet fixed:** with a By Year range applied
->   (e.g. `Years 2017 -> 2025`) the **PR chart shows no y-axis values** and the
->   **Withdrawn chart renders completely blank**. Both are fine on the default
->   `This Year` view. Leading suspect is the `flex: 1` + `min-height: 0` collapse
->   documented in §4, or stale browser JS despite `?v=2`. Read the
->   "HANDOVER" entry at the end of `SESSION_2026-09-26.md` FIRST - it has the
->   exact repro, the screenshots' symptoms, and a one-shot browser script to
->   separate the causes. The owner is also unhappy with the filter panel's shape
->   generally; ask what they want before extending it.
-> - **Nothing is committed** (31 modified + 3 untracked files on top of
->   `091900c`).
+> **START HERE (2026-11-01 handover, Settings / User Profile pilot).**
+> - **`/admin/settings` is now "System and Profile Settings"**: two cards side
+>   by side — **User Profile** (left) and **System Settings** (right). The nav
+>   entry still reads `Settings`; that is intentional and approved.
+> - **Three endpoints, never merged.** `/admin/settings` writes settings only,
+>   `/admin/settings/profile` writes the text fields, and
+>   `/admin/settings/profile/photo` owns the image. A single handler would let
+>   the text form re-upload a file the user never touched (and let the photo
+>   form rewrite profile fields).
+> - **`admin_settings` POST is allowlisted** (`_SETTINGS_WRITABLE_KEYS`: four
+>   thresholds + `auto_approve_unserviceable`). It used to persist *every*
+>   posted key, so adding a profile form to that page would have silently
+>   turned each profile field into a permanent setting.
+> - **Role freeze is structural:** `update_own_profile()`'s UPDATE has no
+>   `Role` column and the route never reads `role` from the form. A crafted
+>   `role=Admin` from a staff account is verified to change nothing.
+> - **Avatars:** filename in `users.profile_picture` (added by the idempotent
+>   `ensure_user_profile_columns()`), file in `static/uploads/avatars/`
+>   (gitignored, `.gitkeep` only), Pillow re-encode to a 256×256 centre-cropped
+>   JPEG with a UUID name, 2 MB cap + 16 MB `MAX_CONTENT_LENGTH` + friendly 413.
+>   Replace/remove deletes the old file.
+> - **The header photo is session-driven** (`session["avatar"]` →
+>   `avatar_url` in the `_inject_notif` context processor), so all **18** sheets
+>   show it with zero per-route wiring. Empty → initials circle.
+> - **Change Password is a warning modal**, not a form: Okay posts to
+>   `/settings/change-password`, which clears the session and lands on
+>   `/forgot_password`.
+> - **`_settings_home()` makes every settings redirect role-aware**, so the
+>   staff equivalent is presentation-only work (Phase 2, NOT started).
+> - **Verified live:** `python Tables\VERIFY_Settings_Profile.py` — 47 checks,
+>   0 failed, database restored afterwards. Browser-checked at 1440px (two
+>   531px columns, no overflow), header photo 40×40 `object-fit: cover`, modal
+>   Cancel/Okay, per-form save bars, global→category mirror.
+> - **Nothing is committed.** Demo seed data is still planted — run
+>   `python Tables\UNSEED_Dashboard_Demo_Data.py` before the real demo.
+
+> **2026-10-31 handover (Tier 1 + Tier 2 pass).**
+> - **The 2026-10-18 "no y-axis / blank Withdrawn card" bug is FIXED and
+>   verified.** Root cause was a *pre-settle timing artifact*, not a layout
+>   collapse: `renderYAxisRail()` bailed out whenever Chart.js had no
+>   `chartArea` yet, and `settleCharts()` never re-drew the rail after its
+>   `update('none')`, so the rail could stay empty forever. Both are now
+>   hardened (§4, "Pinned y-axis"). Measured live: 5 ticks on the PR and
+>   Withdrawn rails on default, `Last Year` and `All Time` views. Do not
+>   re-open this as a `flex: 1` investigation.
+> - **Filter year default fixed:** an empty `filter_year` used to resolve to
+>   `today.year`, which silently forced a month view. It now resolves to `None`
+>   and the card keeps its period label (§4).
+> - **`/admin/users` had a console `ReferenceError`** (dead
+>   `#custom-date-picker` / `toggleCustomDate` block). Removed from
+>   `user_logic.js` and `product_logic.js`.
+> - **New since the last handover:** `requirements.txt`, `tests/` (20 stdlib
+>   `unittest` tests, `python -m unittest discover -s tests`), refreshed
+>   `README.md`, `FLASK_DEBUG` opt-in for `app.run`, multi-year month labels
+>   (`Oct 2025` only when the window spans >1 calendar year).
+> - **Nothing is committed.** Working tree carries the above on top of
+>   `091900c`.
 > - **The database holds demo seed data.** Run
 >   `python Tables\UNSEED_Dashboard_Demo_Data.py` before the real demo/defence.
+> - **Deferred (NOT approved):** Reports hub, audit viewer, CSV export, dark
+>   mode, CSRF hardening. Ask before starting any of them.
 
 ## 1. Environment
 - **Working dir:** `C:\Users\user\OneDrive\Desktop\BSIT 3A 1ST SEM\IM 103 - ADVANCE DATABASE SYSTEM 2\CPSC INVENTORY FRESH`
@@ -48,10 +95,39 @@
      panel does: `mysqld --defaults-file=C:\xampp\mysql\bin\my.ini --standalone`.
      If you ever mixed the two and the server crashes, delete `mysql.pid` and
      restart with XAMPP's settings file.
+  5. **Corrupt grant/system tables (2026-10-31, fixed).** Symptom: the server
+     dies during crash recovery with `mysqld got exception 0xc0000005` and a
+     backtrace through `parse_user` / `acl_init`, and `REPAIR TABLE mysql.db`
+     crashes it identically. The Aria tables in `C:\xampp\mysql\data\mysql`
+     were unreadable. Fix used (do not improvise a different one):
+     1. Back up **first**: copy `data\production_inventory_db` and `data\mysql`
+        to `%TEMP%\opencode\mysql_backup_<date>`.
+     2. Build clean system tables in a scratch dir:
+        `mysql_install_db.exe --datadir=%TEMP%\opencode\mysql_init`
+        (it refuses a non-empty `--datadir`, so never point it at
+        `C:\xampp\mysql\data` itself).
+     3. Rename `data\mysql` → `data\mysql_corrupt_<date>` (keep it), then copy
+        the scratch `mysql` dir into place.
+     4. **Copy back the four `innodb_table_stats` / `innodb_index_stats`
+        `.frm`+`.ibd` files from the old dir** — they must match the existing
+        `ibdata1` data dictionary, or InnoDB refuses them.
+     5. Start normally and `CHECK TABLE` all 13 app tables. Harmless
+        "log sequence number … is in the future" warnings for the stats pages
+        remain and can be ignored.
+     Verified after the repair: 9 users / 49 PRs / 18 IARs / 83 movements
+     intact.
   The tail of `C:\xampp\mysql\data\CETWEN.err` always names the real reason.
   **Do not `Stop-Process` mysqld while the suites need it** — each kill leaves
   an unclean shutdown, and InnoDB then has to do crash recovery on the next
   start, which looks exactly like a hang.
+  **A background *shell* child is killed when the harness restarts** (seen
+  2026-10-31 → 11-01: `mysqld` and `python App.py` both vanished, leaving a
+  stale `mysql.pid` and an unclean shutdown). To keep MySQL alive across a
+  restart, launch it **detached** instead of as a shell child:
+  `Start-Process -FilePath "C:\xampp\mysql\bin\mysqld.exe" -ArgumentList '--defaults-file=C:\xampp\mysql\bin\my.ini','--standalone' -WindowStyle Hidden`
+  — and delete `mysql.pid` first if the last run died. Give it 10–15 s of crash
+  recovery, then probe with a real `mysql.connector` connect before assuming it
+  is up: `netstat` can still read 0 on `:3306` while the server is mid-recovery.
 - **Logins:** admin / Staff / Cj — all password `123`.
 - **Passwords are plaintext.** Werkzeug hashing was fully removed on purpose.
   Never re-add it. `__pycache__` staleness once re-hashed passwords — always
@@ -113,6 +189,39 @@
   `effective_reorder_for()` (category overrides Global, unknown → Global).
   Consumers: inventory summary/items, bell, picker snapshot. Never UPDATE
   `products.reorder_level`; safe defaults keep dashboards alive.
+- **Self-service profile (2026-11-01).** `/admin/settings` renders TWO cards:
+  **User Profile** (left) and **System Settings** (right), each with its own
+  `<form>` and its own hide-until-dirty save bar. Laws that must not be broken:
+  - **Three endpoints, never merged.** `/admin/settings` (settings only),
+    `/admin/settings/profile` (text fields), `/admin/settings/profile/photo`
+    (image). One handler would let a text save re-upload a file the user never
+    touched, and let the photo form rewrite profile fields.
+  - **`admin_settings` POST is ALLOWLISTED** (`_SETTINGS_WRITABLE_KEYS` = four
+    thresholds + `auto_approve_unserviceable`). It used to persist every posted
+    key; on a page that also carries a profile form that is a silent-write bug.
+  - **Role freeze is structural.** `update_own_profile()`'s UPDATE has no
+    `Role` column and the route never reads `role` from the form, so a crafted
+    `role=Staff`/`role=Admin` is a no-op. Never "fix" this by trusting a hidden
+    field, and never expose the role input as editable.
+  - **Avatars = filename in the row, file on disk.** `users.profile_picture`
+    (added by idempotent `ensure_user_profile_columns()`) holds the bare name;
+    the file lives in `static/uploads/avatars/` (gitignored, `.gitkeep` only).
+    Every upload is re-encoded by Pillow to a 256×256 centre-cropped JPEG with
+    a UUID name — a renamed script can never land on disk. 2 MB per image,
+    16 MB `MAX_CONTENT_LENGTH`, friendly 413. Replace/remove deletes the old
+    file. Only `/static/uploads/...` URLs are built, never an absolute path.
+  - **`avatar_url` comes from the SESSION, not a query.** Login and every
+    avatar save write `session["avatar"]`; `_inject_notif` builds the URL for
+    all 18 sheets. That is why the header photo appears everywhere instantly
+    and why no route needs wiring. Empty → the initials circle (unchanged).
+  - **`_settings_home()` makes settings redirects role-aware** (Admin →
+    `admin_settings`, else `staff_dashboard`), so Phase 2 (staff profile page)
+    is presentation-only. Do not hardcode `url_for("admin_settings")` in those
+    endpoints again.
+  - **Change Password is a warning modal, not an inline form.** Okay posts to
+    `/settings/change-password`, which clears the session and redirects to
+    `/forgot_password` (username + contact are verified there). Resetting
+    without that verification would be a security regression.
 
 ## 4. Frozen UI Defaults (apply to every new page/modal/print)
 - **Header card (all 14 dashboard sheets):** sky `#aae0f7`, `margin:14px 28px 0`,
@@ -127,7 +236,8 @@
   Popups = exactly Confirm (`btn-modal-save btn-confirm-go`) + Cancel
   (`btn-modal-cancel`); green Create-PR-exact hover is the default standard.
   Settings Save carries `btn-confirm-go` too (scoped green rule in
-  `admin_settings.css`); its bar is left-aligned + hidden until dirty.
+  `admin_settings.css`); its bar is right-aligned + hidden until dirty, and
+  EACH settings card owns its own bar (profile + system, never one shared bar).
   Popup header glyphs: 22px solid green/red (never white-on-pale).
 - **Modals:** 520px decision shells, droplet entrance, no X buttons (explicit
   Cancel/Close footers), hidden-POST-form + JS opener pattern (never native
@@ -137,6 +247,19 @@
   right-aligned with centered Print icon+word; money totals live once in the
   footer-left (IAR) and are never faked where no money exists (withdraw/return
   show none). Detail-heavy columns stay in See Details, not list tables.
+- **Settings / profile page (2026-11-01, admin pilot):** `.settings-layout` is
+  a two-card grid (`minmax(0, 1fr)` twice — the `minmax(0, …)` is load-bearing,
+  a default `min-width:auto` track lets a wide child blow the page out). Cards
+  are `.dashboard-card-container.settings-card` so they inherit the frozen card
+  chrome; the profile card carries an 88px circular avatar, the name + role
+  read-out, and its own photo form. Collapse to one column at `1100px`, and
+  stack the photo row at `640px`. The role box is `.profile-readonly` (grey,
+  `cursor:not-allowed`) — a locked value, never a disabled-looking input. The
+  Change Password button is its own `.profile-pw-btn` style (sky), NOT
+  `.btn-modal-cancel` (its red hover reads as destructive). The header avatar
+  is the SAME 40px circle on all 18 sheets; a photo fills it with
+  `object-fit: cover` and `overflow: hidden` keeps it round, and an empty
+  `avatar_url` must always fall back to the initials.
 - **Validation bubbles vs toasts:** row/field errors anchor with
   `setCustomValidity()` + `reportValidity()` on the offending input (native
   bubbles render above modals; typing clears them); `notifyErr()` toasts are
@@ -458,6 +581,18 @@
     Date ranges and the month view still do). Both the year pair **and** the
     month-view `filter_year` validate against the same bounds, so the dropdown
     and the server can never disagree about which years exist.
+    **An EMPTY `filter_year` must resolve to `None`, never `today.year`
+    (fixed 2026-10-31).** It used to default to the current year, which
+    silently turned every unfiltered visit into a *month* view — the card then
+    showed `January … December` of one year while its pill claimed `This Year`,
+    and `active_filter_count` disagreed with what the user had chosen. The
+    resolver now returns `None` and the period is taken literally.
+  - **Multi-year month labels carry the year; single-year ones do not (owner
+    call 2026-10-21, extended 2026-10-31).** `_admin_period_counts()` computes
+    `multi_year = start.year != end.year`; only then do month buckets render as
+    `Mar 2025`. A window inside one calendar year keeps bare `Jan` / `Feb`.
+    **Never reintroduce the `Oct '25` apostrophe form** — the owner rejected it.
+    The year-range buckets (`2016`, `2017`, …) are unaffected.
   - **An impossible filter must say WHY, never fall back silently (owner call
     2026-10-17).** `?year_from=2036&year_to=2019` used to be discarded, fall back
     to `This Year`, and look like "the filter is broken". Now: the End select
@@ -501,10 +636,19 @@
     inside the scroll area and will slide **under** the rail, putting labels on
     top of bars. Tick values and pixel positions are read back off the live scale
     in `afterDraw`, so the rail cannot drift and a resize re-renders it free.
-    **⚠ OPEN — this rail and the blank Withdrawn card below are the owner's
-    live complaint (2026-10-18) and are NOT yet fixed. See SESSION.**
-  - **`flex: 1` inside an AUTO-HEIGHT column collapses to 0 (suspected cause of
-    the blank analytics card).** `.chart-plot` is `flex: 1; min-height: 0`
+    **✅ RESOLVED 2026-10-31.** The "no y-axis / blank Withdrawn card" was a
+    *pre-settle timing artifact*, not a layout bug: `renderYAxisRail()` used to
+    bail out when `chartArea` was absent or zero-height, and `settleCharts()`
+    never re-drew the rail after its `update('none')`, so the rail could stay
+    empty permanently. `renderYAxisRail()` now keeps the last good rail instead
+    of wiping it, and `settleCharts()` explicitly calls
+    `renderYAxisRail(chart, chart.canvas.id)` after every settle. Verified: 5
+    ticks on both rails on default, `Last Year` and `All Time` views. If this
+    ever regresses, measure the rail's `children.length` after settle — do not
+    re-open it as a layout investigation.
+  - **`flex: 1` inside an AUTO-HEIGHT column can collapse to 0 — NOT the cause
+    of the 2026-10-18 blank card.** Kept as a warning for future chart boxes.
+    `.chart-plot` is `flex: 1; min-height: 0`
     inside `.chart-box`, which is a *content-sized* flex column. Basis `0` plus
     `min-height: 0` can resolve the box to **zero height**; the
     `.chart-canvas-wrap` `min-height: 300px` then overflows and is clipped by
@@ -512,7 +656,8 @@
     nothing at all. Give the plot an explicit `min-height` (or `flex-basis:
     auto`) so it cannot collapse, and re-measure `getBoundingClientRect()` for
     `.chart-plot` / `.chart-scroll-host` / `.chart-canvas-wrap` / `.y-axis-rail`
-    before guessing at any other cause.
+    before guessing at any other cause. (Measured 2026-10-31: the plot area was
+    a healthy 272px, which is how the timing explanation was confirmed.)
   - **NEVER declare the same key twice in one object literal (owner call
     2026-10-17).** `drawPr`'s `options` carried `plugins` twice; JS resolves
     duplicates silently (last wins), which erased `legend:{display:false}` and
@@ -732,6 +877,21 @@
 - `python -m py_compile <touched .py>` · `node --check <touched .js>` ·
   div open/close balance on every touched template · live render via
   `test_client` (login admin/123) for new routes · `Ctrl+Shift+R` after CSS.
+- **Analytics/filter changes: run `python -m unittest discover -s tests`**
+  (stdlib `unittest`, no pytest — the demo machine is offline). 20 tests cover
+  period resolution, week bucketing, multi-year labels, the per-scope split and
+  Top-10 period binding. Add a test before changing `_admin_scope_period` or
+  `_admin_period_counts`.
+- **After editing a template, restart `python App.py`.** With `FLASK_DEBUG`
+  off, Jinja caches templates and the change will not appear.
+- **Settings / profile changes: run `python Tables\VERIFY_Settings_Profile.py`**
+  against a running server. 47 assertions cover render, both saves, `fullname`
+  sync, the structural role freeze, duplicate username, contact validation,
+  PNG accept / `.txt` reject / oversize reject, old-file cleanup on replace and
+  remove, header propagation to other pages, the settings allowlist (a stray
+  key must not persist) and the password flow. It snapshots and restores every
+  row it touches — keep that property when extending it, and never point it at
+  a database you cannot restore.
 - Behavioral rules: never crash a dashboard (safe defaults), flash + redirect
   on invalid input, crafted-URL guards on all merge/print endpoints.
 - Never commit/push unless explicitly asked. Never delete records to "fix"
@@ -743,6 +903,9 @@
   `/delivery/*` (IAR),
   `/withdraw`, `/withdraw/print/<id>`, `/returns`, `/returns/print/<id>`,
   `/inventory`, `/inventory/print`, `/admin/*`, `/api/settings`,
+  `/admin/settings` (settings card only), `/admin/settings/profile`
+  (own text fields), `/admin/settings/profile/photo` (avatar upload/remove),
+  `/settings/change-password` (logout → Forgot Password),
   `/reports` (role redirect), `/admin/reports/comparative`,
   `/reports/comparative` (Admin + Staff).
 - Import (live: PR only) — openpyxl `.xlsx` templates, validate-all-first zero-writes,
