@@ -664,10 +664,13 @@
     the whole `tooltip` block. One invisible cause, two unrelated-looking
     symptoms: the canvas legend reappeared at its default `position:'top'`
     (a second legend) and the pinned-axis plugin was never registered (no scale
-    numbers). **`node --check` cannot catch this** — it only parses. The
-    `verify_no_dup_keys.py` guard exists for exactly this and is deliberately
-    scoped to the chart/filter modules; it embeds a self-test that re-injects
-    the original defect and asserts it is still detected.
+    numbers). **`node --check` cannot catch this** — it only parses. A
+    `verify_no_dup_keys.py` guard was written for exactly this and is
+    deliberately scoped to the chart/filter modules; it embeds a self-test that
+    re-injects the original defect and asserts it is still detected.
+    ⚠ **That script is NOT in the repository (checked 2026-11-01)** — only
+    `Tables/VERIFY_Settings_Profile.py` is committed. Re-create it before
+    relying on the word "guard" anywhere below.
   - **No entrance sweep on the donut (owner call 2026-10-17).** A doughnut
     animates `circumference` off requestAnimationFrame, and the page arms a
     0.9s cascade settle plus a view-transition morph; a donut that starts
@@ -699,8 +702,9 @@
     synchronously before `dashboard_charts.js` so `typeof Chart` is defined
     when `boot()` runs. The `if (typeof Chart === 'undefined')` guard stays as
     the safety net: a missing library leaves the server-rendered empty states
-    up instead of crashing the page. `verify_offline.py` enforces all of this,
-    including that the file is served byte-for-byte.
+    up instead of crashing the page. `verify_offline.py` was written to enforce
+    all of this, including that the file is served byte-for-byte — ⚠ **it is
+    absent from the tree as of 2026-11-01**, so nothing currently checks it.
     The other two external references are **decorative and already have a
     local primary**: the login background uses local `cpsc_bg.jpg` (the
     Unsplash URL is the layer *under* it) and the sidebar logo uses local
@@ -711,8 +715,9 @@
     `aria-controls`, so the panel has to be in the DOM when the binder runs.
     The panels were emitted AFTER the script tag, so the first pass found no
     panel — and the funnel did nothing when clicked. The panels now sit before
-    `dashboard_charts.js`. `verify_filter_bindings.py` asserts the order on the
-    **rendered** page.
+    `dashboard_charts.js`. A `verify_filter_bindings.py` script was written to
+    assert that order on the **rendered** page — ⚠ **it is not in the tree as of
+    2026-11-01**; the order is currently upheld only by reading the template.
   - **Claim a bound flag only AFTER the element is in hand.** The binder used
     to set `data-trigger-bound` / `data-panel-bound` *before* looking the
     panel up, so a trigger whose panel had not been parsed yet was flagged and
@@ -819,9 +824,11 @@
     (2) **SCRIPT-PLACED** — the admin analytics cards, as above. A past pass
     replaced (1) with (2) and **silently killed the filter dropdown on all 16
     list pages**, including the whole Staff set, because every test only ever
-    rendered `/admin_dashboard`. `verify_filter_bindings.py` is the guard: it
-    checks that every `.filter-btn` in every template is reachable through one
-    of the two paths, and that the JS binds both.
+    rendered `/admin_dashboard`. `verify_filter_bindings.py` was written as the
+    guard: it checks that every `.filter-btn` in every template is reachable
+    through one of the two paths, and that the JS binds both. ⚠ **It is absent
+    from the tree as of 2026-11-01** — until it is restored, a filter change
+    needs a manual check on one legacy list page AND `admin_dashboard`.
   - **The pop-out must stay ATTACHED to its funnel (owner call 2026-10-18).**
     The panel is placed below the funnel, right-aligned with it, 8px away. If
     it does not fit below it flips above — but ONLY when it fits there. If it
@@ -874,6 +881,12 @@
   no doc-code strip).
 
 ## 5. Verification Protocol (every build)
+- **Guard inventory (checked 2026-11-01):** the ONLY committed verifier is
+  `Tables/VERIFY_Settings_Profile.py`. `verify_no_dup_keys.py`,
+  `verify_offline.py`, `verify_filter_bindings.py` and `verify_plain_card.py`
+  are referenced in §4 but are **not in the repository** — every mention below
+  is marked ⚠. Do not report a build as "guarded" on the strength of a script
+  that is not there.
 - `python -m py_compile <touched .py>` · `node --check <touched .js>` ·
   div open/close balance on every touched template · live render via
   `test_client` (login admin/123) for new routes · `Ctrl+Shift+R` after CSS.

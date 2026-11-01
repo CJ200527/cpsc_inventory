@@ -14,3 +14,6 @@ Tables/demo_seed_manifest.json
 # Self-service profile photos: runtime user data, never committed.
 static/uploads/avatars/*
 !static/uploads/avatars/.gitkeep
+
+# Local agent/editor tooling (node_modules, lockfiles). Never committed.
+.opencode/
