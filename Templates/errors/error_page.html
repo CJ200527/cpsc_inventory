@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{ code }} - CPSC Production Inventory</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; align-items: center;
+    justify-content: center; padding: 24px; background: #eaf3f8;
+    font-family: "Segoe UI", Tahoma, Arial, sans-serif; color: #123047;
+  }
+  .error-card {
+    width: 100%; max-width: 520px; background: #ffffff; border: 1px solid #d0dbe5;
+    border-radius: 14px; padding: 36px 32px; text-align: center;
+    box-shadow: 0 14px 40px rgba(13, 71, 161, 0.10);
+  }
+  .error-code {
+    display: inline-block; padding: 6px 14px; border-radius: 999px;
+    background: #e1f3fe; color: #0d47a1; font-weight: 700; letter-spacing: .5px;
+    font-size: 14px; margin-bottom: 16px;
+  }
+  h1 { margin: 0 0 10px; font-size: 22px; font-weight: 600; }
+  p { margin: 0 0 24px; font-size: 14px; line-height: 1.55; color: #4a6172; }
+  .error-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  .error-btn {
+    display: inline-block; padding: 10px 20px; border-radius: 8px;
+    text-decoration: none; font-size: 14px; font-weight: 600;
+    background: #53c5f1; color: #ffffff; border: 1px solid #43b4e0;
+  }
+  .error-btn.secondary { background: #ffffff; color: #123047; border-color: #d0dbe5; }
+  .error-btn:hover { filter: brightness(0.96); }
+</style>
+</head>
+<body>
+  <main class="error-card">
+    <div class="error-code">HTTP {{ code }}</div>
+    <h1>{{ heading }}</h1>
+    <p>{{ message }}</p>
+    <div class="error-actions">
+      {% if home_url %}<a class="error-btn" href="{{ home_url }}">Back to Dashboard</a>{% endif %}
+      <a class="error-btn secondary" href="{{ url_for('login') }}">Go to Login</a>
+    </div>
+  </main>
+</body>
+</html>

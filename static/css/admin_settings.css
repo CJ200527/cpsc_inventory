@@ -9,6 +9,44 @@
    hint text only.
    -------------------------------------------------------------------------- */
 
+/* The decision modal is hidden until asked for. Every page CSS in this app
+   carries its own copy of this one-liner, and the settings sheet is shared by
+   BOTH roles — so it owns one here instead of inheriting it from a page shell
+   (the Staff sheet does not load admin_dashboard.css, and without this rule the
+   Change Password warning rendered open on first paint). */
+.hidden { display: none !important; }
+
+/* Overlay + box chrome for the Change Password decision modal. Same reason as
+   .hidden: these live in each page stylesheet, and staff_dashboard.css never
+   defined them, so on /staff/settings the "modal" rendered as an inline 520px
+   block in the content column — no backdrop, no centring. admin_dashboard.css
+   carries identical values for the Admin sheet, so this copy changes nothing
+   there and makes both sheets self-sufficient. */
+.modal-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    background: rgba(0, 0, 0, 0.35);
+    backdrop-filter: blur(6px);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    z-index: 9999;
+}
+
+.modal-box {
+    background: #ffffff;
+    border-radius: 12px;
+    padding: 26px 30px;
+    width: 860px;
+    max-width: 95%;
+    box-shadow: 0 15px 35px rgba(0, 0, 0, 0.2);
+    max-height: 92vh;
+    overflow-y: auto;
+}
+
 /* Two cards, side by side. minmax(0, …) is load-bearing: a grid item's
    default min-width:auto resolves to its min-content width, which lets a wide
    child blow the track (and the page) out instead of shrinking. */
@@ -19,6 +57,18 @@
     align-items: start;
 }
 .settings-card { min-width: 0; }
+
+/* Single-card variant: the Staff sheet has no System Settings card, so one
+   full-width column would stretch the profile fields across the page. Cap the
+   track and centre it — and keep the cap on a max-width, not the track size,
+   so a narrow viewport shrinks instead of overflowing. */
+.settings-layout.is-single {
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+    max-width: 760px;
+    margin-left: auto;
+    margin-right: auto;
+}
 
 /* Panels */
 .settings-panel { padding-top: 6px; }

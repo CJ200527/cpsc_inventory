@@ -27,12 +27,48 @@ Runtime dependencies live in `requirements.txt`; tests use the standard library 
 
 ---
 
+## Repository Layout
+
+Only `App.py`, the Markdown docs, `requirements.txt` and `.gitignore` sit at the
+project root. Everything else lives in a named folder:
+
+```text
+CPSC INVENTORY FRESH/
+├─ App.py                    # Flask application: routes, startup, diagnostics
+├─ core/                     # shared support modules (Python package)
+│  ├─ db.py                  # MySQL connection + pool + startup probe
+│  ├─ logging_setup.py       # rotating logs/app.log + console
+│  ├─ pagination.py          # screen-only pagination for list pages/registers
+│  ├─ report_specs.py        # one registry for the six report registers
+│  └─ report_csv.py          # CSV export writer for the registers
+├─ scripts/
+│  └─ run_production.py      # Waitress entry point (run from project root)
+├─ assets/
+│  └─ PR_Import_Template.xlsx # reference copy; the app builds it in memory
+├─ CRUD_Operations/          # crud_*.py data layer
+├─ Tables/                   # DB setup, indexes, seed/unseed, cleanup, verifiers
+├─ Templates/                # Jinja pages (Admin / Staff / reports / prints)
+├─ static/                   # CSS, JS, icons, images, uploaded avatars
+├─ tests/                    # stdlib unittest suite (no database needed)
+├─ instance/                 # gitignored: secret_key + db_config.json
+├─ logs/                     # gitignored: rotating app.log
+├─ requirements.txt
+└─ *.md
+```
+
+Run every command from the project root (`python App.py`,
+`python scripts\run_production.py`, `python Tables\...`) so the `core` package
+and the CRUD modules resolve without extra path setup.
+
+---
+
 ## Core Modules & Architecture
 
 ### 1. Role-Based Access Control (Admin vs Staff)
 - **Admin:** Dashboard metrics, user approval (`Approved_By`), full Product Add/Delete (no edit UI — catalog edits flow through Pending PRs), Approve/Reject PRs at both gates, approve IARs/Withdrawals/Returns, full inventory oversight.
 - **Staff:** Create PRs, edit Pending PRs, receive IARs, view inventory, request withdrawals/returns, add products. **Delete strictly Admin-only**; modifying an Approved record is blocked everywhere (Approved PRs/IARs are immutable history).
 - **Session Management:** `session['user_id','username','full_name','role']` set on `login_user()` (BINARY case-sensitive + `Approved_By` check), validated on every protected route. Registration requires Admin approval; password reset verifies username + contact number (`09\d{9}`).
+- **Audit visibility follows the role, in the data layer:** both roles can open the audit trail of every module they can see, but Staff rows never carry an IP address and never include `auth.*` events (sign-in, sign-out, failed and throttled sign-ins). Admin also sees the IP column and the link to the full paged log at `/admin/audit`. The fragment endpoint enforces this server-side, so a crafted `area=` cannot widen it.
 
 ### 2. Procurement Flow (PR → IAR, direct — no PO step)
 - **Purchase Request (PR) — Master-Detail form:** Header (`pr_number` auto `PR-YYYY-MM-DD-XXX` daily, `date_requested`, auto Grand Total) + dynamic typed line items (`item_name`, strict `category` ∈ Consumables/Tools/Equipment, `unit`, `size`, `details`, `price`, `quantity`, **`fund_source` per line** — required, free-typed with a memory datalist). The same item may appear on two different funds; fund joins the duplicate key but never product identity. Submitted via native POST to `/pr/add`.
@@ -50,7 +86,7 @@ Runtime dependencies live in `requirements.txt`; tests use the standard library 
 ### 4. Inventory Workspace & Stock Management (Real-time)
 - **Workspace Layout (Admin + Staff):** KPI cards removed to prevent dashboard fatigue — a single toolbelt card (search + guaranteed Consumables/Tools/Equipment + status filters + Refresh) above an expanded 7-column ledger (Code, Name, Category, Specs, Unit, Stock, Status). Financial/threshold columns stripped to keep the page focused on stock logistics.
 - **Live Ledger:** `products.current_stock` is the source of truth, plus the `items` ledger per IAR batch. `crud_inventory.py` provides `get_inventory_summary()` (unique count, asset value `sum(current_stock*price)`, low/out counts via `reorder_level`) and `get_inventory_items()` with category/stock filters.
-- **Movement Tracking:** Every stock change logs to `stock_movements` (`IAR`/`Withdrawal`/`Return`, `quantity_change`, `balance_after`, `user_id`) for audit.
+- **Movement Tracking:** Every stock change logs to `stock_movements` (`IAR`/`Withdrawal`/`Return`, `quantity_change`, `balance_after`, `user_id`) for audit. Both inventory sheets carry a **Stock Movement History** button in the search/action toolbar; it opens a body-level modal with the complete ledger — date, source chip, document, item, in/out, balance and who recorded it — plus a movement count and totals. The table header stays pinned while the modal body scrolls. This is deliberately a separate surface from the Reports Stock Movement register: the ledger shows its unfiltered history in place, while the report applies a period and prints.
 - **Strict Data Integrity Rules:** live inventory deductions on withdrawal approval (exact qty, re-validated), return handling with stock restoration rules per condition (Unserviceable auto-approve with zero stock change; Serviceable restocks on admin approval), and IAR-driven actual costs (weighted-average valuation; PR estimates and edits can never overwrite catalog prices).
 
 ### 5. Outbound Operations (Withdrawals / Returns)
@@ -66,18 +102,42 @@ Runtime dependencies live in `requirements.txt`; tests use the standard library 
 - **Modals:** strict 3-section Flexbox layout (sticky header, scrollable body, sticky footer), card-box sections with titles, auto-generated readonly numbers (daily `PR-`/`DEL-`/`IAR-`/`WD-`/`RET-YYYY-MM-DD-XXX` sequences via `/pr/get_next_number`, `/delivery/get_next_number`, `/delivery/get_next_iar`, `/withdraw/get_next_number`, `/returns/get_next_number`), no `X` buttons (explicit Cancel workflow only), droplet-animated Duplicate-Item warning modal, shared `.btn-modal-save` hover system (green `#2e7d32` hover scoped to its Understood button).
 
 ### 8. System and Profile Settings
-- **Admin-only page** (`/admin/settings`, h1 **System and Profile Settings**) — two cards side by side, each owning its own `<form>` and its own hide-until-dirty save bar:
+- **Two sheets, one write path.** Admin gets `/admin/settings` (h1 **System and Profile Settings**) — two cards side by side, each owning its own `<form>` and its own hide-until-dirty save bar. Staff gets `/staff/settings` — the **same User Profile card** on the Staff shell, profile only (System Settings are admin-only). Both sheets post to the same endpoints, so a staff save cannot take a different code path than an admin one, and `_settings_home()` returns a user to the sheet they saved from.
   - **User Profile (left)** — avatar (88px) with Change Photo / Remove, name + role read-out, editable first name / middle initial / last name / username / contact number, a **read-only** User Type box, and a Change Password button. Role can never be edited by the user.
   - **System Settings (right)** — Global Default + per-category Consumables/Tools/Equipment reorder thresholds, stored in the key-value `admin_settings` table. Thresholds are **read-time only**: `get_reorder_thresholds()` / `effective_reorder_for()` (category overrides global, unknown falls back to global) drive Inventory statuses, dashboard Low KPIs, bell counts, and picker snapshots — `products.reorder_level` is never rewritten.
 - **Three separate endpoints, on purpose.** `/admin/settings` writes settings only, `/admin/settings/profile` writes the text fields, `/admin/settings/profile/photo` handles the image. Saving the text form can never re-upload a file the user did not touch, and the photo form can never rewrite a profile field.
 - **Settings writes are allowlisted** (`_SETTINGS_WRITABLE_KEYS`: the four thresholds + `auto_approve_unserviceable`). The handler used to persist *every* posted key, which would have turned any stray input on the page into a permanent setting.
 - **Role freeze is structural, not cosmetic.** `update_own_profile()`'s `UPDATE` has no `Role` column and the route never reads `role` from the request, so a crafted `role=Staff` (or `role=Admin` from a staff account) changes nothing.
-- **Avatars** are stored as a *filename* in `users.profile_picture` (added by the idempotent `ensure_user_profile_columns()`), with the file itself in `static/uploads/avatars/` (gitignored). Every upload is re-encoded by Pillow to a 256×256 centre-cropped JPEG with a UUID name, so a renamed script or an oversized image can never land on disk; 2 MB per image, 16 MB per request (`MAX_CONTENT_LENGTH` + a friendly 413 handler). Replacing or removing a photo deletes the previous file.
-- **The header photo is session-driven.** Login and every avatar save write the stored name into `session["avatar"]`; the `_inject_notif` context processor turns it into `avatar_url` on every render, so all 18 app sheets show the photo with no per-route wiring and no extra query. An empty value falls back to the initials circle.
-- **Change Password is a warning, not a form.** It opens a body-level modal explaining that the session ends; Okay posts to `/settings/change-password`, which clears the session and lands on `/forgot_password`, where username + contact are verified before the reset.
+- **Avatars** are stored as a *filename* in `users.profile_picture` (added by the idempotent `ensure_user_profile_columns()`), with the file itself in `static/uploads/avatars/` (gitignored). Every upload is re-encoded by Pillow to a 256×256 centre-cropped JPEG with a UUID name, so a renamed script or an oversized image can never land on disk; **10 MB** per image, 16 MB per request (`MAX_CONTENT_LENGTH` + a friendly 413 handler), plus a 50 MP dimension guard so a small file describing a huge canvas cannot exhaust memory during decode. Replacing or removing a photo deletes the previous file.
+- **The header photo is session-driven.** Login and every avatar save write the stored name into `session["avatar"]`; the `_inject_notif` context processor turns it into `avatar_url` on every render, so all 25 app sheets (including both settings sheets) show the photo with no per-route wiring and no extra query. An empty value falls back to the initials circle.
+- **Change Password is a warning, not a form.** It opens a body-level modal explaining that the session ends; Okay posts to `/settings/change-password`, which clears the session and lands on `/forgot_password`, where username + contact are verified before the reset. Both settings sheets load `admin_settings.css`, which owns `.hidden`, `.modal-overlay` and `.modal-box` — the Staff shell's stylesheet defines none of them, so that file is what keeps the modal hidden until opened and centred when it is.
 - **Backend:** `crud_settings.py` — `ensure_settings_table()`, `init_default_settings()` (runs at startup), `get_all_settings()`, `get_setting(key)`, `save_settings(settings_dict)`, `get_reorder_thresholds()`, `effective_reorder_for(category)`. `crud_users.py` — `ensure_user_profile_columns()`, `get_user_profile()`, `update_own_profile()`, `set_profile_picture()`.
-- **Accessible from** all admin dashboard sidebars via a Settings button above Log Out. `_settings_home()` makes every settings redirect role-aware, so the staff equivalent (profile card only) is a presentation change rather than a backend one.
-- **Live check:** `python Tables/VERIFY_Settings_Profile.py` (47 assertions — render, saves, role freeze, duplicate username, contact validation, upload accept/reject, file replacement cleanup, header propagation, settings allowlist, password flow). It snapshots and restores everything it touches.
+- **Accessible from every sidebar** via a Settings entry under OTHERS (admin: Product · Report · Users · Audit Log · Settings; staff: Product · Report · Settings). `_settings_home()` makes every settings redirect role-aware — Admin → `/admin/settings`, Staff → `/staff/settings` — and `/staff/settings` renders the profile card only, reusing the admin write endpoints.
+- **Live check:** `python Tables/VERIFY_Settings_Profile.py` (52 assertions — render, saves, role freeze, duplicate username, contact validation, upload accept/reject at the 10 MB cap, file replacement cleanup, header propagation, settings allowlist, password flow). It snapshots and restores every row it touches **and the original avatar file's bytes**. For the Staff sheet also confirm four things by hand: anonymous → `/login`, Admin → `/admin/settings`, Staff → 200 with the Settings pill active, and a save that lands back on `/staff/settings`.
+
+### 9. Reports
+
+- **`/reports` is a real hub** (it used to be a redirect to the comparative page): grouped cards — **Transaction Registers** (PR, IAR, Withdrawal, Return), **Stock Reports** (Inventory Snapshot, Stock Movement Ledger) and **Performance** (the PR Fulfilment Comparative Report) — plus a **Record Lookup** box. Admin and Staff read the same team-wide data and only the shell differs. Every card draws an inline-SVG sprite glyph (`k-pr`, `k-iar`, `k-withdraw`, `k-return`, `n-inventory` and the opposed-arrows `k-movement`); both hub pages load the KPI sprite in `<head>`, because a `<use>` whose glyph is not defined paints as an empty slot.
+- **The Reports nav remembers where you were.** Opening any register, dossier or comparative page stores it (filters included) in the session, so clicking **Reports** in the sidebar returns you to that exact screen instead of resetting to the menu. Every report page carries a **Back to Reports Menu** button directly after Refresh; that button is what clears the memory and shows the hub again.
+- **Register layout matches the system default:** Header → **KPI cards** → search/action toolbar → records table, and the KPI cards are the same metric-card design the dashboards use (44px tinted icon badge, 24px sprite glyph, large value, caption line), so reports and dashboards read as one system.
+- **Long tables keep their header AND their scrollbar in reach.** The `<thead>` is sticky, so the column labels follow the page as you scroll through a long register, dossier or comparative ledger. The only horizontal scrollbar is the mirror strip pinned under the header — the native bar at the bottom of the table is gone. Mechanically the table wrapper clips (`overflow-x: clip`, which is not a scrolling ancestor) and sideways panning is a `translateX` on the table, which is what lets the header stick to the page rather than to the wrapper. A `@supports not (overflow: clip)` fallback keeps the older two-bar behaviour on browsers without clip.
+- **One registry, six registers.** `core/report_specs.py` declares each report's columns, totals, KPI cards (label, icon, tone, caption), filters and empty state, and is consumed by the screen, the shared print sheet and the unit tests, so a column cannot exist on paper but be missing on screen.
+- **Dates are the filter, not a hidden LIMIT.** Every dated register opens on **This Year** and offers This Month · Last Month · This Year · Custom range · All time. Named periods span their full calendar extent (an in-progress month still covers every day), and an impossible custom range says why, falls back safely and flashes the reason — server and browser agree. Inventory is a snapshot: no range controls at all.
+- **The stock movement ledger reads `stock_movements` directly** (`IAR` +, `Withdrawal` −, `Return` +, `Return-Unserviceable` 0) and shows in / out / signed change / balance after. It never sums `balance_after` — a running balance is not additive.
+- **Record dossier:** `/reports/record?q=PR-049` resolves exact numbers first, then short/bare sequences, and lists **every** candidate when a short form legitimately matches several documents. The dossier shows the header, line items, the status chain, related documents (PR ⇄ IAR, RIS ⇄ Return) and PR fulfilment per line, with two actions: the official print sheet and the module list at `?open=<id>`.
+- **Compare Selected opens a modal, not a new page.** Selecting two or more PRs and clicking **Compare Selected** pops up the merged Requested-vs-Received table in a body-level modal — Close button, Esc or backdrop closes it, and it carries **Print Comparison**. The page never reloads and the ledger below is never pushed down; the table is fetched from `/reports/comparative/compare?ids=…`, which also refuses fewer than two ids and non-dual-approved PRs. A bookmarked `?ids=` URL still renders the same table inline, from one shared partial.
+- **Print = one shared A4 sheet** for all six registers: college header, report/period/record-count/generated-on/generated-by/filters block, repeating `thead`, `tfoot` totals, system footer. Print preview and Save-as-PDF are available, and every register also has **Export CSV** (the download button beside Print). The CSV is built from the same report context as the screen and print sheet, so it always contains the **full filtered set**, not just the visible page: UTF-8 with a BOM (Excel opens it cleanly), CRLF line endings, quoted cells, totals as a final `TOTAL` row, and a formula-injection guard on text cells (`=`, `+`, `-`, `@`, tab and CR are prefixed with an apostrophe; numbers stay numeric). Each export is recorded in the audit trail.
+- **Live check:** `python Tables/VERIFY_Reports.py` (164 read-only GET assertions, no writes): both roles on hub, all six registers and their print sheets, KPI cards and back button in the right order, nav resume plus `?menu=1`, unknown kind → 404, anonymous → `/login`, the legacy comparative routes still resolve, print sheets carry the period label and generated-by line, a real PR/IAR/RIS/Return number resolves to the right dossier, the compare modal fragment returns the merged table (and refuses fewer than two ids), and an empty custom range renders the empty state. The Inventory Ledger's separate history modal has its own read-only sheet: `python Tables/VERIFY_Inventory_Movements.py` (57 checks — route guards, both inventory sheets, the fragment's count matched against the `stock_movements` table, hub sprite glyphs, and the clip-pan scroll contract).
+
+### 10. Audit Trail (per-module modal + full log)
+
+- **Every working module page and every register has its own audit button** — except `/admin/users`. The clock button in the toolbar opens a body-level pop-up with that module's events — no navigation, no page refresh, so an open filter or a half-filled search survives. The modal is wired on **PR, IAR, Withdraw, Return, Inventory and Products** for both roles, plus all six report registers (the Stock Movement register reads the Inventory trail).
+- **The full log has its own Admin sidebar entry.** Every Admin sheet carries **OTHERS → Audit Log** (clock icon, directly after Users); it points at `/admin/audit` and is highlighted only while that page is open. The entry does not exist on any Staff sidebar and the route is Admin-only. The Users page deliberately has **no** audit button — its trail is read on the full log, and the modal footer's "Open full audit log" link goes to the same place.
+- **One endpoint, one query builder.** The modal fetches `GET /audit/events?area=<module>&period=<window>` and gets JSON `{ok, html, count, shown, label, period, limit}`. The rows and the total come from the same `_audit_where()` clause, so the count can never disagree with the table. Areas are path prefixes matched exactly or as a child (`path = '/pr' OR path LIKE '/pr/%'`) — a bare prefix would let `/pr` swallow `/products`. The Inventory area also matches the four stock-moving approval actions, because no write route lives under `/inventory`.
+- **Newest 50 of the true total.** The modal shows the latest 50 events and says "Showing the latest 50 of N"; the period selector (All · Today · Last 7 days · Last 30 days) re-queries. Unknown period values degrade to "all".
+- **Who sees what is decided on the server.** Anonymous → `401` JSON (a fetch cannot surface an HTML redirect); an unknown area → `400`; Staff rows are fetched with `action NOT LIKE 'auth.%'` and the IP is never selected or rendered; Admin gets the IP column and an **Open full audit log** link to `/admin/audit`. The `users` area is **retired** (2026-11-03): `/audit/events?area=users` answers `400`, so a crafted Staff URL cannot read admin user-management events.
+- **Chrome is self-contained** (`static/css/module_audit.css` `?v=4`, `static/js/module_audit.js`) because `.modal-overlay`/`.modal-box` are defined per page sheet in this project. The overlay is fixed at `z-index: 9999`, the table header pins inside the scrolling body, all server error text is written with `textContent`, and Escape / backdrop / Close all dismiss it and restore focus. **The table is fixed-layout with an explicit `<colgroup>`** (17/11/14/15/11/7 %) and every body cell is `white-space: normal; overflow-wrap: anywhere` — the page sheets carry a bare `td { white-space: nowrap }`, which used to let a long Detail value paint across the IP and Status columns.
+- **Live check:** open any module or register as Admin and as Staff — same button, same rows, but no IP column and no sign-in events for Staff; switch the period and watch the count; press Escape and click the backdrop; and confirm the page underneath did not reload. Then sign in as Admin, use **OTHERS → Audit Log**, and confirm the Users page has no clock button and that a Staff sidebar has no Audit Log entry. `tests/test_module_audit.py` (28 tests) locks the area map (including the retired `users` area), the role rules, the fragment guards, the sidebar entry, the fixed-layout contract and the wiring on 14 templates.
 
 ---
 
@@ -104,8 +164,27 @@ Runtime dependencies live in `requirements.txt`; tests use the standard library 
     ```
 
 4.  **Configure Database**
-    - App auto-creates `production_inventory_db` on first run via `db.py:get_db_connection()` (catches `1049` → `CREATE DATABASE`).
+    - App auto-creates `production_inventory_db` on first run via `core/db.py:get_db_connection()` (catches `1049` → `CREATE DATABASE`).
     - Manual alternative: `python Tables/Database_Tables.py`
+    - **Recommended (stops the app running as `root`):**
+      ```bash
+      python Tables/SETUP_APP_DB_USER.py
+      ```
+      Creates the `cpsc_app` MySQL user with a random password, grants it only
+      what this database needs (`SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER,
+      INDEX, REFERENCES` — no `DROP`, no `GRANT`, no global rights) and writes
+      `instance/db_config.json`, which `core/db.py` reads automatically. `--revert`
+      removes the file and drops the user. Restart the app after either.
+    - Resolution order: `DB_HOST` / `DB_USER` / `DB_PASSWORD` / `DB_NAME` env
+      vars → `instance/db_config.json` → XAMPP defaults (`root`, no password).
+      Deleting the JSON file is the one-step rollback to the old behaviour.
+    - **Add the performance indexes (once per database):**
+      ```bash
+      python Tables/ADD_PERFORMANCE_INDEXES.py
+      ```
+      Adds 8 indexes (including the `users.username` UNIQUE key) and is safe to
+      re-run — anything already present is skipped. It **refuses the unique key
+      and changes nothing** if duplicate usernames exist, printing them first.
 
 5.  **Run Flask**
     ```bash
@@ -134,17 +213,170 @@ python Tables/Database_Cleanup.py
 
 **Demo data:** `python Tables/SEED_Dashboard_Demo_Data.py` plants 13 months of history for the analytics rows; `python Tables/UNSEED_Dashboard_Demo_Data.py` puts the database back. **Always UNSEED before the real demo or the defense** — the rollback only ever deletes rows created after the recorded watermark.
 
-### C. Tests
+### C. Production Run (`scripts/run_production.py`)
+
+`python App.py` is the local demo (Werkzeug's dev server). To serve real users,
+run the same app behind **Waitress** from the project root:
+
+```bash
+python scripts\run_production.py                       # http://127.0.0.1:5000
+HOST=0.0.0.0 PORT=8080 python scripts\run_production.py
+python scripts\run_production.py --host 0.0.0.0 --port 8080 --threads 8
+```
+
+- Binds `127.0.0.1` by default — set `HOST=0.0.0.0` (or a LAN IP) to accept
+  connections from other machines.
+- `SESSION_COOKIE_SECURE=1` only when the site is served over HTTPS; on plain
+  HTTP it makes the login cookie unusable.
+- The Werkzeug debugger is never enabled by this runner.
+- **Do not run two servers on the same port**, and stop the old one before
+  checking a change: a stale `python App.py` keeps answering on `:5000` while
+  the file on disk already differs.
+
+### D. Tests
 
 ```bash
 python -m unittest discover -s tests -v
 ```
 
-Standard library only (no pytest needed). The suite covers the dashboard's per-card filter resolver, its labels and the untouched-default badge — the 2026-10-30 "Last Year / All Time resolve to this year" regression in particular. It needs no database.
+Standard library only (no pytest needed). **216 tests**, no database required. The suite covers the dashboard's per-card filter resolver, its labels and the untouched-default badge (the 2026-10-30 "Last Year / All Time resolve to this year" regression in particular), the Recent Activity filter resolver and card chrome (period/type allowlists, unknown values degrading to the defaults, the third body-level filter panel and its pre-merged Clear links), plus the Reports period resolver, its spec integrity (every column format implemented, every summary card providing an icon, tone and caption, every hub card pointing at a real report, and every hub card's glyph existing in a loaded sprite), the resume guard (`_safe_report_resume` accepts registers/dossiers and refuses the hub, print sheets, compare fragments and absolute or traversing URLs), the route map (`/reports/comparative` and `/reports/record` must keep outranking `/reports/<kind>`), the template order (KPI strip above the toolbar, back button after Refresh), the sticky-header/clip-pan contract (mirror + clip wrapper + transform script on every table page and the shared compare body), CRLF hygiene on the report templates, the CSV export (money/int/qty/date/status formatting, the formula guard, all six specs, the route contract and the export button), the audit viewer (Admin-only route, read-only handler, filter allowlist, friendly labels, KPI strip and body-level detail modal), the per-module audit modal (the area map that keeps `/pr` from capturing `/products`, the retired `users` area answering 400, the one WHERE builder behind rows and count, Admin/Staff visibility enforced in the data layer, the 401/400 fragment guards, the Admin-only sidebar entry on every Admin sheet, the fixed-layout audit table, and the wiring on all 14 module and register templates), the Inventory Ledger's own history modal (separate endpoint, JSON 401 for an anonymous fetch, body-level overlay wiring, pinned table CSS, no link to the Reports register), the system-wide sticky-table contract (all 13 module templates carrying one clip wrapper + mirror + shared CSS/JS, the bound-flag ordering, CRLF, and the Staff dashboard snapshot rule), the pagination contract (page clamping, accepted sizes, All mode, filter-preserving links and the full-set badge total), the custom-range toggle (the filter script must clear the `.filter-field` class that owns `pointer-events: none`, or the date inputs stay unclickable), the shared header chrome (every sheet that renders a notification bell loads `filter-panel.js`, and the header avatar is exactly one link to the role's Settings page on all 25 sheets), the connection diagnostics (a 1045 rejection names `SETUP_APP_DB_USER.py`, an unreachable server names XAMPP, the startup probe never raises, and the login page flashes the access-denied remedy), and the medium-hardening pass (PR status transitions refuse a replayed decision, the index migration is idempotent and refuses a non-unique username set, the bell cache is per-role with failure-never-cached and clear-on-write, the pool config resolves and falls back, the 403/404/500 pages render, every response carries the security headers, the audit recorder never raises, and no JS writes `data.error` through raw `innerHTML`).
+
+### E. If login says "Database connection failed"
+
+The app now probes the database on startup and prints one of these lines in the
+console **before** the server URL:
+
+```
+[db] OK - connected as 'cpsc_app' to 'production_inventory_db'
+[db] ATTENTION - MySQL rejected the app account 'cpsc_app' (1045 Access denied). ...
+```
+
+- **`ATTENTION ... 1045 Access denied` means MySQL is running fine** — the
+  limitation is the app account, not the service. MariaDB keeps its grant
+  tables in Aria tables, and an **unclean shutdown** can roll `global_priv`
+  back to an older state, removing accounts created since the last checkpoint.
+  XAMPP then still shows "Running", yet `cpsc_app` no longer exists.
+- **Fix (one command):** `python Tables\SETUP_APP_DB_USER.py`, then restart the
+  app (`python App.py`). The script recreates or rotates `cpsc_app`, repairs the
+  orphan `mysql.db` row that causes error 1396, rewrites
+  `instance/db_config.json`, and verifies the new login before reporting success.
+- **Prevent it:** always stop MySQL with the **XAMPP Control Panel** (or
+  `mysqladmin shutdown`), never by killing `mysqld.exe`. After any MySQL repair,
+  reinstall or data-directory restore, re-run the setup script once and confirm
+  the startup line says `[db] OK`.
+- Do not "fix" this by deleting `instance/db_config.json` (that reverts the app
+  to `root` and undoes the least-privilege hardening), and do not commit the
+  file.
 
 ---
 
 **Capstone Team — BSIT 3A, CPSC | Prototype 2 (2026) | Tip: Demo the variant flow (same name, changed size → new product), the PR duplicate block (droplet modal), an invoice-price override flowing into weighted-average valuation, and the double-click approval guard live.**
+
+> **Status 2026-11-03 — fulfilment, per-module audit, CSV export, activity filter.**
+> The feature set approved on 2026-11-02 is shipped; **dark mode is the only
+> item left** and stays last (Admin pilot, per-browser). (1) **PR fulfilment is
+> always visible for fully approved PRs** — the View modal now renders the
+> Requested/Delivered/Outstanding/% table even when nothing has been delivered,
+> with an amber "No IAR received yet" note, so a stalled PR is obvious at a
+> glance. Rejected PRs show a closed-history note; PRs still awaiting a decision
+> keep the quiet pre-approval note. (2) **Every working module page and every
+> register can open its own audit trail in a pop-up** — a clock button in the
+> toolbar opens a body-level modal that fetches `GET /audit/events?area=…` and
+> shows the newest 50 events for that module with the true total ("Showing the
+> latest 50 of 214"), a period selector (All · Today · Last 7 days · Last 30
+> days), and Close / Esc / backdrop dismissal. There is no navigation and no
+> page refresh, so the ledger underneath is never lost. The same modal is wired
+> on PR, IAR, Withdraw, Return, Inventory, Products and all six registers
+> for **both roles**: Admin sees the IP column and an "Open full audit log" link;
+> Staff sees the same rows minus the IP column and minus sign-in/password
+> events. Those two rules are enforced in the data layer, not the view. The
+> paged read-only **Audit Log viewer at `/admin/audit`** is now a dedicated
+> **Audit Log** entry in the Admin sidebar (OTHERS, directly after Users) on
+> every Admin sheet, active only on that page — Staff sidebars never show it.
+> The Users page has **no** audit button (its `users` area is retired and the
+> fragment answers `400`), and the modal's Detail column uses a fixed
+> `<colgroup>` layout so long text wraps inside its own column instead of
+> painting over IP/Status. The record dossier header icon was also restored
+> (its sheets now load `kpi-icons.js`). Unknown filter values degrade to
+> "all". (3) **CSV export on all six registers** — full filtered set, UTF-8 BOM,
+> CRLF, totals row, formula-injection guard; each download is recorded in the
+> audit trail. The **Export CSV** button sits in the register toolbar directly
+> before **Print** (it is not on the working `/pr` page). (4) **Recent Activity
+> now filters itself** — period (Today · Last 7 Days · Last 30 Days · All Time)
+> and type (All · PRs · IARs · Withdrawals · Returns), with the card pill naming
+> the active window and a filtered empty state that says why it is empty.
+> Product add/edit confirmations now read `Product '…' saved.` like the rest of
+> the system. **Verified:** 216 unit tests OK; `VERIFY_Reports` 164/164,
+> `VERIFY_Inventory_Movements` 57/57, `VERIFY_Settings_Profile` 52/52; all six
+> downloads, the audit page, every activity-filter state and the per-module
+> modal (Admin and Staff, module pages and registers) checked against the
+> running app.
+
+> **Status 2026-11-05 — login outage fixed (app database account).** Login
+> showed "Database connection failed. Is MySQL/XAMPP running?" while XAMPP was
+> healthy. The app account `cpsc_app` had vanished from MariaDB's authoritative
+> `mysql.global_priv` table (Aria grant tables rolled back after an unclean
+> shutdown) while its orphan `mysql.db` grant row survived, so MySQL answered
+> **1045 Access denied** rather than "down". The orphan row also made
+> `CREATE USER IF NOT EXISTS` a silent no-op and `ALTER USER` fail with
+> **1396**. Recovery: removed the orphan row + `FLUSH PRIVILEGES`, re-ran
+> `python Tables\SETUP_APP_DB_USER.py` (rotates the password, rewrites
+> `instance/db_config.json`, verifies the new login), restarted the app.
+> **Prevention shipped:** startup DB probe prints `[db] OK …` or
+> `[db] ATTENTION …` with the real cause before the URL (both `App.py` and
+> `scripts/run_production.py`); the login page now flashes an access-denied remedy
+> instead of blaming XAMPP; and the setup script self-heals the 1396/orphan-row
+> state, so recovery stays a single command. New tests cover the diagnostics.
+> **Verified:** 216 unit tests OK; login + dashboard/users/audit/reports 200 as
+> Admin, Staff login OK, `VERIFY_Settings_Profile` 52/52 (write path under the
+> restored account) and `VERIFY_Reports` 164/164.
+
+> **Status 2026-11-02 — medium hardening pass (M1–M8, M10).** Status writers are
+> guarded in the data layer (`set_pr_status` accepts only Approved/Rejected and
+> its UPDATE requires `status='Pending'`, so a replayed decision changes
+> nothing); `Tables/ADD_PERFORMANCE_INDEXES.py` adds 8 indexes including a
+> UNIQUE `users.username` and refuses rather than half-migrating if duplicates
+> exist; the app now uses a MySQL connection pool (`DB_POOL_SIZE`, direct-connect
+> fallback) and the bell badge reads a 10-second per-role cache that is cleared
+> on every write and never caches a failure; logging is rotating
+> (`logs/app.log`) and every state-changing request is recorded in a new
+> append-only `audit_log` table by a best-effort writer that can never fail the
+> request; 403/404/500 render a branded error page and `safe_render_template`
+> only forgives a missing template; server error text is escaped before it
+> reaches the DOM in all six module scripts; and one `after_request` sets CSP,
+> `X-Frame-Options`, `nosniff`, `Referrer-Policy` and `Permissions-Policy`
+> while the server version is hidden. **M9 (password policy / OTP reset) was
+> deliberately not implemented — owner decision.** `Contact_Number` stays
+> non-unique on purpose (households share numbers). Verified: 132 unit tests,
+> `VERIFY_Reports` 164/164, `VERIFY_Inventory_Movements` 57/57,
+> `VERIFY_Settings_Profile` 52/52, and `python scripts\run_production.py` answering
+> with `Server: CPSC Inventory` plus all five headers. **Operator note:**
+> XAMPP's `my.ini` still uses a 16 MB InnoDB buffer pool; raising it needs a
+> MariaDB restart and is intentionally not automated.
+
+> **Status 2026-11-02 — deployability hardening (C1–C3, H2–H5).** The session
+> secret moved out of `App.py` into the gitignored `instance/secret_key` and
+> cookies are `HttpOnly` + `SameSite=Lax`; passwords are now Werkzeug scrypt
+> hashes (legacy plaintext rows are upgraded automatically, the column is
+> `VARCHAR(255)`, and the demo logins still use `123`); a same-origin
+> Origin/Referer guard blocks cross-site form posts, and every referrer
+> redirect is same-origin only; login and password reset are rate-limited
+> (in-process, per IP); every list page and report register is paginated
+> 25/50/100/All on the screen only, so KPI counts, totals and printed sheets
+> still reflect the full filtered set; `scripts/run_production.py` serves the app
+> through Waitress; and `Tables/SETUP_APP_DB_USER.py` provisions a
+> least-privilege `cpsc_app` MySQL user written to `instance/db_config.json`,
+> so the application no longer connects as `root`. Self-service Admin
+> registration was intentionally left as-is (admin approval remains the gate).
+> Verified: 87 unit tests, `VERIFY_Reports` 164/164,
+> `VERIFY_Inventory_Movements` 57/57, `VERIFY_Settings_Profile` 52/52, with the
+> app connecting as `cpsc_app` throughout.
+
+> **Status 2026-11-02 — sticky tables now cover the whole system.** The Reports table contract (header pins while the page scrolls, one horizontal bar mirrored above the table) was generalised into `static/css/table_sticky.css` + `static/js/table_sticky_scroll.js` and applied to all 13 module lists on both shells: PR, IAR, Withdraw, Return, Inventory Ledger, Products and Users for Admin; PR, IAR, Inventory, Withdraw, Return and Products for Staff. Each table card is `overflow: visible` and its rows sit in an `overflow-x: clip` wrapper, so the `<thead>` sticks to the page scroller and the mirror bar pans the table with `translateX` — the native bottom bar is gone. The add-record modal line tables (PR create/edit, IAR, Withdraw, Return) needed no wrapper because their modal bodies already scroll, so their headers pin with CSS alone, and the Staff dashboard's internally scrolling snapshot panel gained the matching rule. Measured in headless Edge: header → mirror → thead pin at 80 / 84 / 108px after a 900px page scroll, `translateX(-260px)` from the mirror, 19-row PR and 17-row Withdraw modal headers pinned at 0, and zero page overflow on a staff page. Verified with `python -m unittest discover -s tests` (87 tests) plus `python Tables/VERIFY_Reports.py` (164 checks) and `python Tables/VERIFY_Inventory_Movements.py` (57 checks), all passing.
+
+> **Status 2026-11-02 — the Reports module is complete.** `/reports` is now a grouped hub (transaction registers, stock reports, the comparative report and a record lookup) instead of a redirect. Six registers — PR, IAR, Withdrawal, Return, Inventory Snapshot and Stock Movement Ledger — are driven by one spec registry (`core/report_specs.py`) and share one A4 print sheet; each opens on This Year and honours month/last-month/year/custom/all-time ranges with explicit validation. A single record can be looked up by number and opened as a dossier that reuses the four official print sheets. The comparative report's **Compare Selected** now opens a no-refresh modal (Close button, Esc, backdrop, Print Comparison) fed by `/reports/comparative/compare`, and a bookmarked `?ids=` URL still renders the same table inline. Every report page now carries a **Back to Reports Menu** button after Refresh, and the Reports nav resumes that page with its filters instead of resetting; registers follow the system page order (Header → KPI cards → toolbar → table) using the dashboard's own metric-card design, and a sticky mirrored horizontal scrollbar sits under the header so long tables can be panned without scrolling to the bottom first. The follow-up pass removed the native bottom scrollbar (the header mirror is now the only horizontal control), made every report table header stick to the page while scrolling, gave the five hub cards their missing sprite glyphs, and added the Inventory Ledger's own **Stock Movement History** modal as a separate surface from the Reports register. Verified with `python Tables/VERIFY_Reports.py` (164 read-only checks, 0 failed), `python Tables/VERIFY_Inventory_Movements.py` (57 checks, 0 failed) plus `python -m unittest discover -s tests` (69 tests).
+
+> **Status 2026-11-01 — self-service Settings complete for both roles.** Admin keeps the two-card System and Profile sheet at `/admin/settings`; Staff now has `/staff/settings` with the same User Profile card on their own shell, reachable from a new Settings entry in every staff sidebar (staff OTHERS is now Product · Report · Settings). The sheet is presentation-only: it posts to the same three endpoints, so there is no second write path and the structural role freeze still holds. Settings redirects are role-aware, so a save returns the user to the sheet they came from. Both sheets share `admin_settings.css` (including the `.hidden` rule the Change Password modal needs); the staff variant caps its single card at 760px and centres it.
 
 > **Status 2026-10-30 — analytics filter corrected.** The per-card Year box no longer defaults to the current year, so "Last Year" resolves to last year (it used to draw this year's data), "All Time" is no longer narrowed to one calendar year, and an untouched card reports no active filter. Multi-year windows label their buckets with the year (`Oct 2025`, never `Oct '25`), so a long All Time axis cannot repeat Jan–Dec. Also: the `/admin/users` script no longer dies on a removed element, the y-axis rail can no longer be wiped by a pre-layout draw, the Werkzeug debugger is opt-in (`FLASK_DEBUG=1`), and `python -m unittest discover -s tests -v` covers the resolver.
 

@@ -26,7 +26,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from db import get_db_connection  # noqa: E402
+from core.db import get_db_connection  # noqa: E402
 
 MANIFEST = os.path.join(ROOT, "Tables", "demo_seed_manifest.json")
 

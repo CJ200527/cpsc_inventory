@@ -25,7 +25,7 @@ def create_all_tables():
     CREATE TABLE IF NOT EXISTS users (
         id INT AUTO_INCREMENT PRIMARY KEY,
         username VARCHAR(50) NOT NULL,
-        password VARCHAR(50) NOT NULL,
+        password VARCHAR(255) NOT NULL,
         Firstname VARCHAR(50) NOT NULL,
         Lastname VARCHAR(50) NOT NULL,
         MI VARCHAR(4) NOT NULL,

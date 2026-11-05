@@ -206,7 +206,7 @@
             var printBtn = document.getElementById('view-print-btn');
             if (printBtn) printBtn.href = '/withdraw/print/' + id;
             fetch('/withdraw/details/'+id).then(r=>r.json()).then(data=>{
-                if(data.error){ c.innerHTML=data.error; return; }
+                if(data.error){ c.textContent=data.error; return; }
                 document.getElementById('view-ris-number').innerText=shortWdNum(data.header.ris_number) + ' Details';
                 let html=`<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px 14px;background:#f8fcff;border:1px solid #e2f0fb;border-radius:8px;padding:12px;margin-bottom:12px;color:#333;">`;
                 html+=`<div><strong>WD No.:</strong> <span title="${data.header.ris_number||''}">${shortWdNum(data.header.ris_number)}</span></div><div><strong>Department:</strong> ${data.header.department||'-'}</div><div><strong>Date:</strong> ${fmtViewDate(data.header.date_requested)}</div>`;
@@ -227,7 +227,7 @@
             document.getElementById('edit-withdraw-modal').classList.remove('hidden');
             document.getElementById('withdraw-edit-form').action='/withdraw/update/'+id;
             fetch('/withdraw/details/'+id).then(r=>r.json()).then(data=>{
-                if(data.error){ tbody.innerHTML='<tr><td colspan="5" style="text-align:center;color:#c62828;">'+data.error+'</td></tr>'; return; }
+                if(data.error){ tbody.innerHTML='<tr><td colspan="5" style="text-align:center;color:#c62828;">'+escHtml(data.error)+'</td></tr>'; return; }
                 if(data.header.status!=='Pending'){
                     alert('Withdrawal is '+data.header.status+' and locked as an immutable record. Only Pending withdrawals can be edited.');
                     closeEditWithdrawModal();

@@ -10,7 +10,7 @@ Finalized schema (DO NOT modify — no DDL here):
 - No supplier_id, no has_po, no purchase_orders / po_items.
 """
 
-from db import get_db_connection
+from core.db import get_db_connection
 
 from datetime import datetime
 
@@ -323,6 +323,7 @@ def get_all_purchase_requests(search_query="", status_filter="All", date_filter=
 
         sql = """
         SELECT pr.pr_id, pr.pr_number, pr.date_requested, pr.status, pr.po_status, pr.total_price,
+               pr.fund_source,
                COALESCE(pr.source, 'Encoded') AS source,
                u.id AS user_id, u.Firstname, u.Lastname, u.username, u.Role
         FROM purchase_requests pr
@@ -767,17 +768,28 @@ def update_purchase_request(pr_id, fund_source="Fund 05", date_requested=None, i
 def update_pr_status(pr_id, new_status):
     """Updates status of a PR to 'Approved' or 'Rejected'.
 
+    Only a Pending PR can move: the UPDATE carries `AND status = 'Pending'`,
+    so a replayed or crafted POST can never flip an approved/rejected record
+    (approved records are immutable history). rowcount 0 = missing or already
+    decided, and the caller reports it as a failed action.
+
     Pricing integrity: PR approval NO LONGER rewrites products.price.
     Estimated PR prices stay on pr_items only; the true unit cost enters the
     catalog via delivery approval (weighted-average in approve_delivery),
     keeping the product catalog stable against estimate fluctuations.
     """
+    if new_status not in ("Approved", "Rejected"):
+        return False
     conn = None
     cursor = None
     try:
         conn = get_db_connection()
         cursor = conn.cursor()
-        cursor.execute("UPDATE purchase_requests SET status = %s WHERE pr_id = %s;", (new_status, pr_id))
+        cursor.execute(
+            "UPDATE purchase_requests SET status = %s "
+            "WHERE pr_id = %s AND status = 'Pending';",
+            (new_status, pr_id),
+        )
         if cursor.rowcount == 0:
             conn.rollback()
             return False

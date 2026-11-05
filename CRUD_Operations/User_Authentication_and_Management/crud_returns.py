@@ -5,7 +5,7 @@ Staff creates return linked to Approved withdrawal (withdraw_id optional).
 Admin approves/rejects. Unserviceable logged as Return-Unserviceable (0 change).
 """
 
-from db import get_db_connection
+from core.db import get_db_connection
 from datetime import datetime
 
 STOCK_COL = "current_stock"
@@ -238,7 +238,14 @@ def create_return(user_id, return_number, withdraw_id, department, reason, date_
             try: conn.close()
             except: pass
 
-def get_all_returns(search_query="", status_filter="All", user_id=None):
+def get_all_returns(search_query="", status_filter="All", user_id=None,
+                    date_from="", date_to=""):
+    """Records from `return` + `return_items`.
+
+    date_from/date_to (YYYY-MM-DD) narrow on DATE(date_returned); both bounds
+    are required for a range and are supplied by the Reports registers. Existing
+    call sites pass no dates and are unaffected.
+    """
     conn=None; cur=None
     try:
         conn=get_db_connection()
@@ -271,6 +278,9 @@ def get_all_returns(search_query="", status_filter="All", user_id=None):
                 OR u.Firstname LIKE %s OR u.Lastname LIKE %s
             )"""
             params.extend([pat]*6)
+        if date_from and date_to:
+            sql+=" AND DATE(r.date_returned) BETWEEN %s AND %s"
+            params.extend([date_from, date_to])
         sql+=" ORDER BY r.return_id DESC"
         cur.execute(sql, tuple(params))
         return cur.fetchall()

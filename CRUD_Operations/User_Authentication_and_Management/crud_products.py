@@ -3,7 +3,7 @@ Products table has NO supplier linkage (supplier captured as free-text
 deliveries.supplier_name). No DDL in this module.
 """
 
-from db import get_db_connection
+from core.db import get_db_connection
 
 
 def get_all_products_filtered(search_query="", date_filter="All", custom_date="", date_from="", date_to="",

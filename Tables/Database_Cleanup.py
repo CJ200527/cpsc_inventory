@@ -6,7 +6,7 @@ cleared table's AUTO_INCREMENT to 1, so the next inserts restart at ID 1.
 Safe to re-run (idempotent): missing tables are skipped, not errors.
 
 Run:  python Tables/Database_Cleanup.py
-      (requires XAMPP MySQL running; root with no password, like db.py)
+      (requires XAMPP MySQL running; root with no password, like core/db.py)
 """
 
 import mysql.connector

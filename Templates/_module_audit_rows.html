@@ -1,0 +1,49 @@
+{% if rows %}
+<table class="audit-table">
+    <colgroup>
+        <col class="audit-col-when">
+        <col class="audit-col-user">
+        <col class="audit-col-action">
+        <col class="audit-col-record">
+        <col class="audit-col-detail">
+        {% if show_ip %}<col class="audit-col-ip">{% endif %}
+        <col class="audit-col-status">
+    </colgroup>
+    <thead>
+        <tr>
+            <th>When</th>
+            <th>User</th>
+            <th>Action</th>
+            <th>Record</th>
+            <th>Detail</th>
+            {% if show_ip %}<th>IP</th>{% endif %}
+            <th>Status</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for a in rows %}
+        <tr>
+            <td class="audit-when">{{ a.created_at|ph_datetime }}</td>
+            <td class="audit-user"><strong>{{ a.username or '—' }}</strong><div class="audit-role">{{ a.role or '—' }}</div></td>
+            <td class="audit-action" title="{{ a.action }}">{{ a.action_label }}</td>
+            <td class="audit-record">{% if a.entity %}{{ a.entity_label }}{% if a.entity_id %} #{{ a.entity_id }}{% endif %}{% else %}—{% endif %}</td>
+            <td class="audit-detail">{{ a.detail or '—' }}</td>
+            {% if show_ip %}<td class="audit-ip">{{ a.ip or '—' }}</td>{% endif %}
+            <td class="nowrap">
+                {% if a.status is none %}
+                    —
+                {% elif a.status >= 400 %}
+                    <span class="badge badge-rejected">{{ a.status }}</span>
+                {% elif a.status >= 300 %}
+                    <span class="badge badge-pending">{{ a.status }}</span>
+                {% else %}
+                    <span class="badge badge-approved">{{ a.status }}</span>
+                {% endif %}
+            </td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<div class="audit-empty">No audit events have been recorded for this module yet.</div>
+{% endif %}

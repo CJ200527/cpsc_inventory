@@ -3,7 +3,7 @@ Reads products.current_stock (live ledger, not static quantity). Provides get_in
 No DDL in this module — schema is finalized (products, no supplier table).
 """
 
-from db import get_db_connection
+from core.db import get_db_connection
 
 def _stock_expr():
     return "COALESCE(p.current_stock, p.quantity, 0)"

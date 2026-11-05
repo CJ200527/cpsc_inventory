@@ -10,10 +10,12 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/product_catalog.css') }}">
     <!-- GLASS THEME (remove this line to revert to the flat theme) -->
     <link rel="preload" as="image" href="{{ url_for('static', filename='cpsc_bg.jpg') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/table_sticky.css') }}?v=2">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/glass-theme.css') }}?v=3">
     <script src="{{ url_for('static', filename='js/action-icons.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
     <script src="{{ url_for('static', filename='js/kpi-icons.js') }}"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/module_audit.css') }}?v=4">
 </head>
 <body>
     <div id="toast-container" class="toast-container">
@@ -55,6 +57,7 @@
                 <a href="{{ url_for('admin_products') }}" class="nav-btn nav-sec-stocks active"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-product"/></svg></span><span>Product</span></a>
                 <a href="{{ url_for('reports_hub') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-reports"/></svg></span><span>Reports</span></a>
                 <a href="{{ url_for('admin_users') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-users"/></svg></span><span>Users</span></a>
+                <a href="{{ url_for('admin_audit_log') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#i-clock"/></svg></span><span>Audit Log</span></a>
                 <a href="{{ url_for('admin_settings') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-settings"/></svg></span><span>Settings</span></a>
             </div>
         </div>
@@ -83,7 +86,7 @@
                         <div class="user-welcome">{{ user.full_name }}</div>
                         <span class="user-pill">{{ user.role }}</span>
                     </div>
-                    <div class="user-avatar">{% if avatar_url %}<img src="{{ avatar_url }}" alt="">{% else %}{{ user.full_name|initial }}{% endif %}</div>
+                    <a class="user-avatar-link" href="{{ url_for('admin_settings') }}" title="Open profile settings" aria-label="Open profile settings" style="display:inline-flex;border-radius:50%;text-decoration:none;color:inherit;flex:0 0 auto;"><div class="user-avatar">{% if avatar_url %}<img src="{{ avatar_url }}" alt="">{% else %}{{ user.full_name|initial }}{% endif %}</div></a>
                 </div>
             </div>
         </div>
@@ -158,8 +161,9 @@
                     <a href="{{ url_for('admin_products') }}" class="btn-action btn-view" title="Refresh List"><svg class="act-icon" aria-hidden="true"><use href="#i-refresh"/></svg></a>
                 </form>
                 <div class="filter-controls">
+                    <button type="button" class="btn-action btn-audit" data-audit-open="product" title="Audit trail for this module" aria-label="Audit trail for this module"><svg class="act-icon" aria-hidden="true"><use href="#i-clock"/></svg></button>
                     <div class="filter-wrap">
-                        <button type="button" class="btn-action btn-view filter-btn" title="Filters" aria-expanded="false" aria-label="Filters"><svg class="act-icon" aria-hidden="true"><use href="#i-filter"/></svg>{% if active_filter_count %}{% if products|length %}<span class="filter-count">{{ products|length }}</span>{% else %}<span class="filter-dot"></span>{% endif %}{% endif %}</button>
+                        <button type="button" class="btn-action btn-view filter-btn" title="Filters" aria-expanded="false" aria-label="Filters"><svg class="act-icon" aria-hidden="true"><use href="#i-filter"/></svg>{% if active_filter_count %}{% if pager and pager.total %}<span class="filter-count">{{ pager.total }}</span>{% else %}<span class="filter-dot"></span>{% endif %}{% endif %}</button>
                         <div class="filter-panel">
                             <form method="GET" action="{{ url_for('admin_products') }}">
                                 <input type="hidden" name="search" value="{{ search }}">
@@ -210,7 +214,9 @@
             </div>
             <!-- ===== DATA TABLE (Products with badges, hover, responsive) -->
             <!-- ===== DATA TABLE (Badges, hover, responsive) ===== -->
-            <div class="table-card">
+            <div class="table-card table-scroll-card">
+                <div class="table-scroll-mirror" data-table-scroll-mirror aria-hidden="true"><div class="table-scroll-spacer"></div></div>
+                <div class="table-scroll-host" data-table-scroll>
                 <table>
                     <thead>
                         <tr>
@@ -245,6 +251,8 @@
                         {% endif %}
                     </tbody>
                 </table>
+                </div>
+                {% include "_pager.html" %}
             </div>
         </div>
     </div>
@@ -374,6 +382,9 @@
     <script src="{{ url_for('static', filename='js/filter-panel.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/product_logic.js') }}"></script>
 
+    {% include "_module_audit_modal.html" %}
+    <script src="{{ url_for('static', filename='js/module_audit.js') }}?v=1"></script>
+    <script src="{{ url_for('static', filename='js/table_sticky_scroll.js') }}?v=1"></script>
 </body>
 </html>
 

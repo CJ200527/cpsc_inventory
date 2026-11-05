@@ -1,9 +1,41 @@
 """crud_users.py — User Auth & RBAC (Study Guide)
 Handles users (BINARY case-sensitive username, 09 contact). register_user() checks duplicates, login_user() checks Approved_By, update_user_info() guards duplicate BINARY username/contact for edits.
+Passwords are stored as Werkzeug hashes (scrypt). Legacy plaintext rows still
+authenticate and are upgraded to a hash on their next successful login;
+migrate_plaintext_passwords() does the same in bulk at startup.
 Used by /login, /register, /admin/users, /forgot_password.
 """
 
-from db import get_db_connection
+import hmac
+
+from werkzeug.security import check_password_hash, generate_password_hash
+
+from core.db import get_db_connection
+
+
+# --- Password helpers (hashing + legacy plaintext compatibility) ---
+_HASH_PREFIXES = ("scrypt:", "pbkdf2:", "argon2")
+
+
+def _is_password_hash(value):
+    """True when `value` is already a Werkzeug password hash."""
+    return isinstance(value, str) and value.startswith(_HASH_PREFIXES)
+
+
+def _hash_password(password):
+    return generate_password_hash(password)
+
+
+def _password_matches(stored, password):
+    """Constant-time check that also accepts one legacy plaintext row."""
+    if not stored or not password:
+        return False
+    if _is_password_hash(stored):
+        try:
+            return check_password_hash(stored, password)
+        except (ValueError, TypeError):
+            return False
+    return hmac.compare_digest(str(stored), str(password))
 
 # --- 1. CREATE: Register New User ---
 def register_user(first_name, middle_initial, last_name, username, password, role="Staff", contact_number=""):
@@ -27,7 +59,7 @@ def register_user(first_name, middle_initial, last_name, username, password, rol
         VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 0);
         """
         fullname = f"{first_name} {last_name}"
-        cursor.execute(query, (first_name, middle_initial, last_name, fullname, username, password, role, contact_number))
+        cursor.execute(query, (first_name, middle_initial, last_name, fullname, username, _hash_password(password), role, contact_number))
         conn.commit()
         return True
     except Exception as err:
@@ -43,20 +75,42 @@ def register_user(first_name, middle_initial, last_name, username, password, rol
 
 # --- 2. READ: Authenticate Login ---
 def login_user(username, password):
-    """Verifies credentials case-sensitive and checks if approved by Admin."""
+    """Verifies credentials case-sensitive and checks if approved by Admin.
+
+    Accepts a Werkzeug hash and, for rows written before hashing existed, the
+    old plaintext value. A successful plaintext login immediately rewrites that
+    row as a hash, so the plaintext secret stops existing after first use.
+    """
     conn = get_db_connection()
     cursor = conn.cursor(dictionary=True)
-    
-    query = "SELECT * FROM users WHERE BINARY username = %s AND BINARY password = %s;"
-    cursor.execute(query, (username, password))
+
+    query = "SELECT * FROM users WHERE BINARY username = %s;"
+    cursor.execute(query, (username,))
     user = cursor.fetchone()
-    
+
+    if user and _password_matches(user.get("password"), password):
+        if not _is_password_hash(user.get("password") or ""):
+            try:
+                cursor.execute(
+                    "UPDATE users SET password = %s WHERE id = %s;",
+                    (_hash_password(password), user["id"]),
+                )
+                conn.commit()
+            except Exception as err:
+                print(f"[login_user] password upgrade skipped: {err}")
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+    else:
+        user = None
+
     cursor.close()
     conn.close()
-    
+
     if not user or int(user.get('Approved_By', 0) or 0) != 1:
         return None
-        
+
     return user
 
 # --- UPDATE: Reset Password using Username + Contact Verification ---
@@ -77,9 +131,9 @@ def reset_password_verified(username, contact_number, new_password):
         conn.close()
         return False  # Verification failed
 
-    # 2. Update password (plain as per existing schema)
+    # 2. Update password (stored as a hash)
     query_update = "UPDATE users SET password = %s WHERE id = %s;"
-    cursor.execute(query_update, (new_password, user["id"]))
+    cursor.execute(query_update, (_hash_password(new_password), user["id"]))
     conn.commit()
 
     cursor.close()
@@ -298,8 +352,8 @@ def update_user_info(user_id, first_name, middle_initial, last_name, username, r
 
 def verify_user_password(user_id, password):
     """Re-verifies an Admin's own password for destructive confirms (delete).
-    Same BINARY plaintext compare as login_user. Returns True/False only —
-    never the row, never the secret."""
+    Works against hashed rows and (for un-migrated rows) legacy plaintext.
+    Returns True/False only — never the row, never the secret."""
     conn = None
     cursor = None
     try:
@@ -311,9 +365,9 @@ def verify_user_password(user_id, password):
             return False
         conn = get_db_connection()
         cursor = conn.cursor()
-        cursor.execute("SELECT 1 FROM users WHERE id = %s AND BINARY password = %s LIMIT 1",
-                       (uid, password))
-        return cursor.fetchone() is not None
+        cursor.execute("SELECT password FROM users WHERE id = %s LIMIT 1", (uid,))
+        row = cursor.fetchone()
+        return bool(row) and _password_matches(row[0], password)
     except Exception as err:
         print(f"[verify_user_password] DB error: {err}")
         return False
@@ -368,6 +422,105 @@ def ensure_user_profile_columns():
         except:
             pass
         return False
+    finally:
+        if cursor is not None:
+            try:
+                cursor.close()
+            except:
+                pass
+        if conn is not None:
+            try:
+                conn.close()
+            except:
+                pass
+
+
+# ---------------------------------------------------------------------------
+# PASSWORD HASH MIGRATION (runs once at startup, idempotent)
+# ---------------------------------------------------------------------------
+def ensure_password_column_capacity(min_length=255):
+    """Widen users.password so a Werkzeug hash fits.
+
+    The original column was VARCHAR(50); a scrypt hash is ~162 chars and MySQL
+    in non-strict mode TRUNCATES silently — which would lock every account out.
+    Returns True only when the column is genuinely wide enough, so the caller
+    can refuse to migrate plaintext rows into a column that would corrupt them.
+    """
+    conn = None
+    cursor = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT CHARACTER_MAXIMUM_LENGTH FROM INFORMATION_SCHEMA.COLUMNS "
+            "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='users' "
+            "AND COLUMN_NAME='password'"
+        )
+        row = cursor.fetchone()
+        if not row:
+            return False
+        current = int(row[0] or 0)
+        if current >= min_length:
+            return True
+        cursor.execute(
+            f"ALTER TABLE users MODIFY COLUMN password VARCHAR({int(min_length)}) NOT NULL"
+        )
+        conn.commit()
+        print(f"[ensure_password_column_capacity] widened users.password {current} -> {min_length}")
+        return True
+    except Exception as err:
+        print(f"[ensure_password_column_capacity] {err}")
+        try:
+            if conn:
+                conn.rollback()
+        except:
+            pass
+        return False
+    finally:
+        if cursor is not None:
+            try:
+                cursor.close()
+            except:
+                pass
+        if conn is not None:
+            try:
+                conn.close()
+            except:
+                pass
+
+
+def migrate_plaintext_passwords():
+    """Replace legacy plaintext passwords with Werkzeug hashes, once.
+
+    Idempotent: rows that are already hashed are skipped, so a restart costs one
+    SELECT and no writes. Safe to run only after
+    ensure_password_column_capacity() returned True — see its docstring.
+    Returns the number of rows upgraded (0 on failure).
+    """
+    conn = None
+    cursor = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute("SELECT id, password FROM users;")
+        legacy = [(row[0], row[1]) for row in cursor.fetchall() if not _is_password_hash(row[1])]
+        for user_id, plain in legacy:
+            cursor.execute(
+                "UPDATE users SET password = %s WHERE id = %s;",
+                (_hash_password(plain or ""), user_id),
+            )
+        if legacy:
+            conn.commit()
+            print(f"[migrate_plaintext_passwords] hashed {len(legacy)} legacy row(s)")
+        return len(legacy)
+    except Exception as err:
+        print(f"[migrate_plaintext_passwords] {err}")
+        try:
+            if conn:
+                conn.rollback()
+        except:
+            pass
+        return 0
     finally:
         if cursor is not None:
             try:

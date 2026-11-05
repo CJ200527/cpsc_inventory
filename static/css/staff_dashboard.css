@@ -469,6 +469,15 @@
 
         .inventory-scroll { max-height: 250px; }
 
+        /* The snapshot panel owns its own vertical scroll, so its header pins
+           to the panel (same rule the admin dashboard's .scroll-panel uses). */
+        .table-scroll .data-table thead th {
+            position: sticky;
+            top: 0;
+            z-index: 2;
+            box-shadow: 0 1px 0 #e0e0e0;
+        }
+
         .table-wrap {
             border: 1px solid #eef2f5;
             border-radius: 8px;

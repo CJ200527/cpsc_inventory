@@ -15,7 +15,7 @@
     <script src="{{ url_for('static', filename='js/kpi-icons.js') }}"></script>
 </head>
 <body>
-{% macro filter_panel(scope, sc, other, year_options) %}
+{% macro filter_panel(scope, sc, other, year_options, act=None, clear_params=None) %}
 <!-- Chart Filters panel for the {{ scope | upper }} card: BODY LEVEL on purpose.
      A panel nested in a card subtree inherits that card's stacking context
      and can slice behind later content, so the panel lives at the end of
@@ -24,10 +24,13 @@
      card's filter never disturbs the other card. -->
 <form method="GET" action="{{ url_for('admin_dashboard') }}" class="filter-overlay-form">
     <div class="filter-panel" id="chart_filter_panel_{{ scope }}">
-        <div class="filter-panel-head"><span class="filter-panel-title">Chart Filters</span><a class="filter-clear-link" href="{{ url_for('admin_dashboard', **other.params) }}">Clear</a></div>
+        <div class="filter-panel-head"><span class="filter-panel-title">Chart Filters</span><a class="filter-clear-link" href="{{ url_for('admin_dashboard', **(clear_params or other.params)) }}">Clear</a></div>
         {% for k, v in other.params.items() %}
         <input type="hidden" name="{{ k }}" value="{{ v }}">
         {% endfor %}
+        {% if act %}{% for k, v in act.params.items() %}
+        <input type="hidden" name="{{ k }}" value="{{ v }}">
+        {% endfor %}{% endif %}
         <div class="filter-group">
             <div class="filter-group-title">Defaults</div>
             <div class="filter-field">
@@ -64,6 +67,47 @@
                     <option value="2" {% if sc.filter_week == 2 %}selected{% endif %}>2nd Week</option>
                     <option value="3" {% if sc.filter_week == 3 %}selected{% endif %}>3rd Week</option>
                     <option value="4" {% if sc.filter_week == 4 %}selected{% endif %}>4th Week</option>
+                </select><span class="focus-border"><i></i></span></div>
+            </div>
+        </div>
+        <div class="filter-actions">
+            <button type="button" class="btn-modal-cancel" data-filter-cancel>Cancel</button>
+            <button type="submit" class="btn-modal-save btn-confirm-go">Apply Filters</button>
+        </div>
+    </div>
+</form>
+{% endmacro %}
+
+{% macro activity_filter_panel(act, pr_scope, wd_scope, clear_params) %}
+<!-- Recent Activity's own filter (owner call 2026-11-03). BODY LEVEL for the
+     same stacking-context reason as the chart panels: a panel inside a card
+     subtree can slice behind later content. The two chart scopes ride along as
+     hidden fields, so applying this filter never disturbs their cards. -->
+<form method="GET" action="{{ url_for('admin_dashboard') }}" class="filter-overlay-form">
+    <div class="filter-panel" id="activity_filter_panel">
+        <div class="filter-panel-head"><span class="filter-panel-title">Activity Filters</span><a class="filter-clear-link" href="{{ url_for('admin_dashboard', **clear_params) }}">Clear</a></div>
+        {% for k, v in pr_scope.params.items() %}
+        <input type="hidden" name="{{ k }}" value="{{ v }}">
+        {% endfor %}
+        {% for k, v in wd_scope.params.items() %}
+        <input type="hidden" name="{{ k }}" value="{{ v }}">
+        {% endfor %}
+        <div class="filter-group">
+            <div class="filter-group-title">Defaults</div>
+            <div class="filter-field">
+                <label for="act_period_input">Period</label>
+                <div class="fx21-field"><select id="act_period_input" name="act_period" class="effect-21">
+                    {% for value, label in [('today', 'Today'), ('7d', 'Last 7 Days'), ('30d', 'Last 30 Days'), ('all', 'All Time')] %}
+                    <option value="{{ value }}" {% if act.period == value %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select><span class="focus-border"><i></i></span></div>
+            </div>
+            <div class="filter-field">
+                <label for="act_type_input">Activity</label>
+                <div class="fx21-field"><select id="act_type_input" name="act_type" class="effect-21">
+                    {% for value, label in [('all', 'All Activity'), ('pr', 'Purchase Requests'), ('iar', 'IARs'), ('withdraw', 'Withdrawals'), ('return', 'Returns')] %}
+                    <option value="{{ value }}" {% if act.type == value %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
                 </select><span class="focus-border"><i></i></span></div>
             </div>
         </div>
@@ -168,6 +212,7 @@
                 <a href="{{ url_for('admin_products') }}" class="nav-btn nav-sec-stocks"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-product"/></svg></span><span>Product</span></a>
                 <a href="{{ url_for('reports_hub') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-reports"/></svg></span><span>Reports</span></a>
                 <a href="{{ url_for('admin_users') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-users"/></svg></span><span>Users</span></a>
+                <a href="{{ url_for('admin_audit_log') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#i-clock"/></svg></span><span>Audit Log</span></a>
                 <a href="{{ url_for('admin_settings') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-settings"/></svg></span><span>Settings</span></a>
             </div>
         </div>
@@ -212,7 +257,7 @@
                             <div class="user-welcome">{{ full_name }}</div>
                             <span class="user-pill">{{ role }}</span>
                         </div>
-                        <div class="user-avatar">{% if avatar_url %}<img src="{{ avatar_url }}" alt="">{% else %}{{ full_name|initial }}{% endif %}</div>
+                        <a class="user-avatar-link" href="{{ url_for('admin_settings') }}" title="Open profile settings" aria-label="Open profile settings" style="display:inline-flex;border-radius:50%;text-decoration:none;color:inherit;flex:0 0 auto;"><div class="user-avatar">{% if avatar_url %}<img src="{{ avatar_url }}" alt="">{% else %}{{ full_name|initial }}{% endif %}</div></a>
                     </div>
                 </div>
         </div>
@@ -429,7 +474,10 @@
                     <div class="chart-box">
                         <div class="card-header">
                             <h3>Recent Activity</h3>
-                            <span class="card-count">Today{% if system_activity is defined and system_activity %} · {{ system_activity | length }}{% endif %}</span>
+                            <div class="card-header-side">
+                                <button type="button" class="btn-action btn-view filter-btn card-filter-btn" data-filter-trigger aria-controls="activity_filter_panel" title="Activity Filters" aria-expanded="false" aria-label="Activity Filters"><svg class="act-icon" aria-hidden="true"><use href="#i-filter"/></svg>{% if act_scope.count %}<span class="filter-count">{{ act_scope.count }}</span>{% endif %}</button>
+                                <span class="card-count" title="{{ act_scope.label }}{% if act_scope.type != 'all' %} · {{ act_scope.type_label }}{% endif %}">{{ act_scope.label }}{% if act_scope.type != 'all' %} · {{ act_scope.type_label }}{% endif %}{% if system_activity is defined and system_activity %} · {{ system_activity | length }}{% endif %}</span>
+                            </div>
                         </div>
                         {% if system_activity is defined and system_activity %}
                         <div class="scroll-panel">
@@ -459,8 +507,8 @@
                         {% else %}
                         <div class="chart-empty chart-empty-tall">
                             <svg class="act-icon empty-icon" aria-hidden="true"><use href="#i-clock"/></svg>
-                            <p>No activity recorded today.</p>
-                            <span class="empty-hint">Anything created today lands here — resets tomorrow.</span>
+                            <p>No activity in this view.</p>
+                            <span class="empty-hint">{% if act_scope.count %}Nothing matches the current activity filter — Clear it to see everything.{% else %}Anything created today lands here — resets tomorrow.{% endif %}</span>
                         </div>
                         {% endif %}
                     </div>
@@ -502,8 +550,9 @@
             'values': chart_values | default([])
         }
     } | tojson }}</script>
-{{ filter_panel('pr', pr_scope, wd_scope, year_options) }}
-{{ filter_panel('wd', wd_scope, pr_scope, year_options) }}
+{{ filter_panel('pr', pr_scope, wd_scope, year_options, act_scope, pr_clear_params) }}
+{{ filter_panel('wd', wd_scope, pr_scope, year_options, act_scope, wd_clear_params) }}
+{{ activity_filter_panel(act_scope, pr_scope, wd_scope, act_clear_params) }}
 
 
     <script src="{{ url_for('static', filename='js/dashboard_charts.js') }}?v=5"></script>

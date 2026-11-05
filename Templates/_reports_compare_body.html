@@ -1,0 +1,51 @@
+<!-- Shared merged-compare body (2026-11-02).
+     Rendered inline for a bookmarked ?ids= URL AND returned by
+     /reports/comparative/compare, which feeds the Compare Selected modal.
+     One copy: the modal and a direct link can never drift apart. -->
+<div class="table-card-header">
+    <h3>Merged Compare — Requested vs Received</h3>
+    <span class="count-pill">Merged from: ({{ compared_numbers | join('), (') }})</span>
+</div>
+<div class="rpt-scroll-mirror" data-rpt-scroll-mirror aria-hidden="true"><div class="rpt-scroll-spacer"></div></div>
+<div class="rpt-table-scroll" data-rpt-scroll>
+<table>
+    <thead>
+        <tr>
+            <th>Item</th>
+            <th>Unit</th>
+            <th>Requested per Fund</th>
+            <th>Total Requested</th>
+            <th>Total Received</th>
+            <th>Outstanding</th>
+            <th>Fulfillment</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for it in compared_items %}
+        <tr>
+            <td><strong>{{ it.item_name }}</strong>{% if it.details %} {{ it.details }}{% endif %}{% if it.size and it.size != 'N/A' %} ({{ it.size }}){% endif %}</td>
+            <td style="text-align:center;">{{ it.unit or '' }}</td>
+            <td>{% for fund, qty in it.fund_list %}<span class="fund-tag">{{ fund }}: {{ qty }}</span>{% endfor %}</td>
+            <td style="text-align:center;">{{ it.requested_qty }}</td>
+            <td style="text-align:center;">{{ it.delivered_qty }}</td>
+            <td style="text-align:center; font-weight:700;">{{ it.outstanding_qty }}</td>
+            <td>
+                <div class="fulfill-wrap" title="{{ it.fulfillment_pct }}% fulfilled">
+                    <div class="fulfill-bar"><div class="fulfill-fill" style="width: {{ it.fulfillment_pct }}%;"></div></div>
+                    <span class="fulfill-pct">{{ it.fulfillment_pct }}%</span>
+                </div>
+            </td>
+        </tr>
+        {% endfor %}
+    </tbody>
+    <tfoot>
+        <tr>
+            <td colspan="3" style="text-align:right; font-weight:700;">GRAND TOTAL</td>
+            <td style="text-align:center; font-weight:700;">{{ compared_totals.requested_qty }}</td>
+            <td style="text-align:center; font-weight:700;">{{ compared_totals.delivered_qty }}</td>
+            <td style="text-align:center; font-weight:700;">{{ compared_totals.outstanding_qty }}</td>
+            <td><span class="fulfill-pct">{{ compared_totals.fulfillment_pct }}%</span></td>
+        </tr>
+    </tfoot>
+</table>
+</div>

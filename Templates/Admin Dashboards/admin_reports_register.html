@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CPSC Inventory - {{ spec.title }}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/input_box_enlargement.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/action-icons.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/modals.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_reports.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/reports_extra.css') }}?v=4">
+    <!-- GLASS THEME (remove this line to revert to the flat theme) -->
+    <link rel="preload" as="image" href="{{ url_for('static', filename='cpsc_bg.jpg') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/glass-theme.css') }}?v=3">
+    <script src="{{ url_for('static', filename='js/action-icons.js') }}?v=6"></script>
+    <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/kpi-icons.js') }}"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/module_audit.css') }}?v=4">
+</head>
+<body>
+    <div id="toast-container" class="toast-container">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+            {% for category, message in messages %}
+                <div class="toast-card toast-{{ category }}">
+                    <span class="toast-icon">
+                        {% if category == 'success' %}<svg class="act-icon toast-ico toast-ico-success" aria-hidden="true"><use href="#i-check"/></svg>{% elif category == 'error' or category == 'danger' %}<svg class="act-icon toast-ico toast-ico-error" aria-hidden="true"><use href="#i-x"/></svg>{% else %}<svg class="act-icon toast-ico toast-ico-info" aria-hidden="true"><use href="#i-bell"/></svg>{% endif %}
+                    </span>
+                    <span class="toast-message">{{ message }}</span>
+                    <button type="button" class="toast-close" onclick="this.parentElement.remove()">✕</button>
+                </div>
+            {% endfor %}
+        {% endif %}
+    {% endwith %}
+</div>
+
+    <!-- LEFT SIDEBAR (ADMIN PORTAL) -->
+    <!-- ===== SIDEBAR NAVIGATION (RBAC: Admin vs Staff, 9-button, 42px no-shift) ===== -->
+    <div class="sidebar">
+        <div>
+            <div class="sidebar-header">
+                <img class="sidebar-logo"
+                     src="{{ url_for('static', filename='cpsc_logo.png') }}"
+                     alt="CPSC Seal"
+                     onerror="this.src='https://upload.wikimedia.org/wikipedia/commons/e/ea/Camiguin_Polytechnic_State_College_logo.png'">
+                <div>
+                    <div class="school-title">Camiguin Polytechnic State College</div>
+                    <div class="school-subtitle">Balbagon, Mambajao, Camiguin</div>
+                </div>
+            </div>
+
+                        <div class="nav-menu">
+                <a href="{{ url_for('admin_dashboard') }}" class="nav-btn nav-sec-admin"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-dashboard"/></svg></span><span>Dashboard</span></a>
+                <div class="nav-group-label">Operations</div>
+                <a href="{{ url_for('pr_management') }}" class="nav-btn nav-sec-procurement"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-pr"/></svg></span><span>Submit PR</span></a>
+                <a href="{{ url_for('delivery_dashboard') }}" class="nav-btn nav-sec-procurement"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-iar"/></svg></span><span>Receive IAR</span></a>
+                <a href="{{ url_for('admin_withdraw_dashboard') }}" class="nav-btn nav-sec-operations"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-withdraw"/></svg></span><span>Withdraw</span></a>
+                <a href="{{ url_for('admin_return_dashboard') }}" class="nav-btn nav-sec-operations"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-return"/></svg></span><span>Return</span></a>
+                <div class="nav-group-label">Inventory</div>
+                <a href="{{ url_for('admin_inventory_dashboard') }}" class="nav-btn nav-sec-stocks"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-inventory"/></svg></span><span>Stock Inventory</span></a>
+                <div class="nav-group-label">Others</div>
+                <a href="{{ url_for('admin_products') }}" class="nav-btn nav-sec-stocks"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-product"/></svg></span><span>Product</span></a>
+                <a href="{{ url_for('reports_hub') }}" class="nav-btn nav-sec-others active"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-reports"/></svg></span><span>Reports</span></a>
+                <a href="{{ url_for('admin_users') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-users"/></svg></span><span>Users</span></a>
+                <a href="{{ url_for('admin_audit_log') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#i-clock"/></svg></span><span>Audit Log</span></a>
+                <a href="{{ url_for('admin_settings') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-settings"/></svg></span><span>Settings</span></a>
+            </div>
+        </div>
+
+        <div>
+            <a href="/logout" class="nav-btn logout-btn">
+                <span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-logout"/></svg></span>
+                <span>Log Out</span>
+            </a>
+            <div class="sidebar-footer">@ CPSC Production Office 2026</div>
+        </div>
+    </div>
+
+    {% macro fmt_total(value, fmt) -%}
+        {%- if fmt == 'money' -%}{{ value|peso }}
+        {%- elif fmt == 'qty_signed' -%}<span class="{{ 'qty-in' if value >= 0 else 'qty-out' }}">{{ '+' if value > 0 else '' }}{{ value }}</span>
+        {%- else -%}{{ value }}
+        {%- endif -%}
+    {%- endmacro %}
+
+    {% macro render_cell(row, col) -%}
+        {%- set v = row[col.key] -%}
+        {%- if col.fmt == 'ref' -%}
+            {% if row._record_url %}<a class="ref-link" href="{{ row._record_url }}">{{ v|short_pr }}</a>{% else %}<strong>{{ v|short_pr }}</strong>{% endif %}
+        {%- elif col.fmt == 'ref_plain' -%}
+            {{ v or '—' }}
+        {%- elif col.fmt == 'text_strong' or col.fmt == 'strong' -%}
+            <strong>{{ v or '—' }}</strong>
+        {%- elif col.fmt == 'money' -%}
+            {{ v|peso }}
+        {%- elif col.fmt == 'int' -%}
+            {{ v if v is not none else 0 }}
+        {%- elif col.fmt == 'date' -%}
+            {{ v|ph_date }}
+        {%- elif col.fmt == 'datetime' -%}
+            {{ v|ph_datetime }}
+        {%- elif col.fmt == 'status' -%}
+            <span class="badge badge-{{ (v or 'Pending')|lower }}">{{ v or 'Pending' }}</span>
+        {%- elif col.fmt == 'stock' -%}
+            <span class="status-badge status-{{ (v or '')|lower|replace(' ', '-') }}">{{ v or '—' }}</span>
+        {%- elif col.fmt == 'partial' -%}
+            {% if v %}<span class="chip-partial">Partial</span>{% else %}<span class="chip-complete">Complete</span>{% endif %}
+        {%- elif col.fmt == 'fund' -%}
+            {% if v %}<span class="fund-tag">{{ v }}</span>{% else %}—{% endif %}
+        {%- elif col.fmt == 'qty_signed' -%}
+            <span class="{{ 'qty-in' if (v or 0) >= 0 else 'qty-out' }}">{{ '+' if (v or 0) > 0 else '' }}{{ v or 0 }}</span>
+        {%- else -%}
+            {{ v or '—' }}
+        {%- endif -%}
+    {%- endmacro %}
+
+    <!-- MAIN WORKSPACE -->
+    <div class="main-wrapper">
+        <!-- ===== TOP HEADER (Live clock #live-clock + session user profile) ===== -->
+        <div class="top-header">
+            <div class="header-title-box">
+                <h1>{{ spec.title }}</h1>
+                <div class="date-time-box" id="live-clock">Loading Date & Time...</div>
+            </div>
+            <div class="user-profile-box">
+                    <div class="notif-wrap">
+                        <button type="button" class="notif-bell" title="Notifications" aria-expanded="false" aria-label="Notifications"><svg class="act-icon" aria-hidden="true"><use href="#i-bell"/></svg>{% if notif_total|default(0) %}<span class="notif-badge">{{ notif_total if notif_total <= 99 else '99+' }}</span>{% endif %}</button>
+                        <div class="notif-panel">
+                            {% if notif_items|default([]) %}
+                            {% for n in notif_items %}
+                            <a class="notif-row" href="{{ n.url }}"><span class="notif-dot"></span><span class="notif-label">{{ n.label }}</span><strong>{{ n.count }}</strong></a>
+                            {% endfor %}
+                            {% else %}
+                            <div class="notif-empty">All caught up. Nothing needs attention.</div>
+                            {% endif %}
+                        </div>
+                    </div>
+                    <div class="user-block">
+                        <div>
+                            <div class="user-welcome">{{ user.full_name }}</div>
+                            <span class="user-pill">{{ user.role }}</span>
+                        </div>
+                        <a class="user-avatar-link" href="{{ url_for('admin_settings') }}" title="Open profile settings" aria-label="Open profile settings" style="display:inline-flex;border-radius:50%;text-decoration:none;color:inherit;flex:0 0 auto;"><div class="user-avatar">{% if avatar_url %}<img src="{{ avatar_url }}" alt="">{% else %}{{ user.full_name|initial }}{% endif %}</div></a>
+                    </div>
+                </div>
+        </div>
+
+        <div class="dashboard-container">
+
+            <!-- ===== KPI CARDS (system metric-card design) ===== -->
+            <section class="report-kpi-grid" aria-label="Report summary">
+                {% for card in summary %}
+                <div class="metric-card">
+                    <div class="metric-main">
+                        <div class="metric-icon-box"><span class="metric-badge badge-{{ card.tone }}"><svg class="kpi-icon" aria-hidden="true"><use href="#{{ card.icon }}"/></svg></span></div>
+                        <div class="metric-text">
+                            <div class="metric-title">{{ card.label }}</div>
+                            <div class="metric-value{% if card.fmt == 'money' %} is-money{% endif %}">{{ fmt_total(card.value, card.fmt) }}</div>
+                        </div>
+                    </div>
+                    <div class="metric-sub">{{ card.sub }}</div>
+                </div>
+                {% endfor %}
+            </section>
+
+            <!-- ===== CONTROL BAR (Search + Period + Anchored Filters + Print) ===== -->
+            <div class="control-card">
+                <form method="GET" action="{{ url_for('reports_register', kind=kind) }}" class="search-form">
+                    <div class="search-input-box fx21-field">
+                        <span class="search-ico"><svg class="act-icon" aria-hidden="true"><use href="#i-view"/></svg></span>
+                        <input type="text" name="search" class="effect-21" value="{{ search }}" placeholder="{{ spec.search_placeholder }}" autocomplete="off">
+                        <span class="focus-border"><i></i></span>
+                    </div>
+                    <button type="submit" class="icon-btn">Search</button>
+                    <a href="{{ url_for('reports_register', kind=kind) }}" class="btn-action btn-view" title="Refresh"><svg class="act-icon" aria-hidden="true"><use href="#i-refresh"/></svg></a>
+                    <a href="{{ url_for('reports_hub', menu=1) }}" class="btn-action btn-view" title="Back to Reports Menu" aria-label="Back to Reports Menu"><svg class="act-icon" aria-hidden="true"><use href="#i-back"/></svg></a>
+                </form>
+
+                <div class="filter-controls">
+                    <button type="button" class="btn-action btn-audit" data-audit-open="{{ audit_area }}" title="Audit trail for this module" aria-label="Audit trail for this module"><svg class="act-icon" aria-hidden="true"><use href="#i-clock"/></svg></button>
+                    <span class="period-pill" title="{{ period.label }}">
+                        {% if spec.date_field %}<svg class="act-icon" aria-hidden="true"><use href="#i-clock"/></svg>{% endif %}{{ period.label }}
+                    </span>
+                    {% if spec.date_field %}
+                    <div class="filter-wrap">
+                        <button type="button" class="btn-action btn-view filter-btn" title="Filters" aria-expanded="false" aria-label="Filters"><svg class="act-icon" aria-hidden="true"><use href="#i-filter"/></svg>{% if active_filter_count %}{% if pager and pager.total %}<span class="filter-count">{{ pager.total }}</span>{% else %}<span class="filter-dot"></span>{% endif %}{% endif %}</button>
+                        <div class="filter-panel">
+                            <form method="GET" action="{{ url_for('reports_register', kind=kind) }}">
+                                <input type="hidden" name="search" value="{{ search }}">
+                                <div class="filter-panel-head">
+                                    <span class="filter-panel-title">Filters</span>
+                                    <a class="filter-clear-link" href="{{ url_for('reports_register', kind=kind) }}">Clear</a>
+                                </div>
+                                <div class="filter-field">
+                                    <label for="rpt-range-{{ kind }}">Period</label>
+                                    <select name="range" id="rpt-range-{{ kind }}" data-range-select>
+                                        {% for key, label in range_choices %}
+                                        <option value="{{ key }}"{% if range_key == key %} selected{% endif %}>{{ label }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </div>
+                                <div class="rpt-range-row" data-custom-range>
+                                    <div class="filter-field{% if range_key != 'custom' %} is-disabled{% endif %}">
+                                        <label for="rpt-from-{{ kind }}">Start Date</label>
+                                        <input type="date" id="rpt-from-{{ kind }}" name="date_from" value="{{ date_from }}" max="{{ current_date }}"{% if range_key != 'custom' %} disabled{% endif %}>
+                                    </div>
+                                    <div class="filter-field{% if range_key != 'custom' %} is-disabled{% endif %}">
+                                        <label for="rpt-to-{{ kind }}">End Date</label>
+                                        <input type="date" id="rpt-to-{{ kind }}" name="date_to" value="{{ date_to }}" max="{{ current_date }}"{% if range_key != 'custom' %} disabled{% endif %}>
+                                    </div>
+                                </div>
+                                {% if kind == 'inventory' %}
+                                <div class="filter-field">
+                                    <label for="rpt-category">Category</label>
+                                    <select name="category" id="rpt-category">
+                                        <option value="All">All categories</option>
+                                        {% for c in categories %}
+                                        <option value="{{ c }}"{% if category == c %} selected{% endif %}>{{ c }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </div>
+                                {% endif %}
+                                {% for f in spec.filters %}
+                                <div class="filter-field">
+                                    <label for="{{ f.id }}">{{ f.label }}</label>
+                                    <select name="{{ f.name }}" id="{{ f.id }}">
+                                        {% for choice in f.choices %}
+                                        <option value="{{ choice }}"{% if filters[f.name] == choice %} selected{% endif %}>{{ choice }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </div>
+                                {% endfor %}
+                                <div class="filter-actions">
+                                    <button type="button" class="btn-modal-cancel" data-filter-cancel>Cancel</button>
+                                    <button type="submit" class="btn-modal-save btn-confirm-go">Apply Filters</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                    {% else %}
+                    <div class="filter-wrap">
+                        <button type="button" class="btn-action btn-view filter-btn" title="Filters" aria-expanded="false" aria-label="Filters"><svg class="act-icon" aria-hidden="true"><use href="#i-filter"/></svg>{% if active_filter_count %}{% if pager and pager.total %}<span class="filter-count">{{ pager.total }}</span>{% else %}<span class="filter-dot"></span>{% endif %}{% endif %}</button>
+                        <div class="filter-panel">
+                            <form method="GET" action="{{ url_for('reports_register', kind=kind) }}">
+                                <input type="hidden" name="search" value="{{ search }}">
+                                <div class="filter-panel-head">
+                                    <span class="filter-panel-title">Filters</span>
+                                    <a class="filter-clear-link" href="{{ url_for('reports_register', kind=kind) }}">Clear</a>
+                                </div>
+                                <div class="filter-field">
+                                    <label for="rpt-category">Category</label>
+                                    <select name="category" id="rpt-category">
+                                        <option value="All">All categories</option>
+                                        {% for c in categories %}
+                                        <option value="{{ c }}"{% if category == c %} selected{% endif %}>{{ c }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </div>
+                                {% for f in spec.filters %}
+                                <div class="filter-field">
+                                    <label for="{{ f.id }}">{{ f.label }}</label>
+                                    <select name="{{ f.name }}" id="{{ f.id }}">
+                                        {% for choice in f.choices %}
+                                        <option value="{{ choice }}"{% if filters[f.name] == choice %} selected{% endif %}>{{ choice }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </div>
+                                {% endfor %}
+                                <div class="filter-actions">
+                                    <button type="button" class="btn-modal-cancel" data-filter-cancel>Cancel</button>
+                                    <button type="submit" class="btn-modal-save btn-confirm-go">Apply Filters</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                    {% endif %}
+                    <a href="{{ export_url }}" class="icon-btn" style="text-decoration:none;" title="Download this report as CSV"><svg class="act-icon" aria-hidden="true"><use href="#i-download"/></svg> Export CSV</a>
+                    <a href="{{ print_url }}" class="btn-add-primary" style="text-decoration:none;" title="Print this report"><svg class="act-icon" aria-hidden="true"><use href="#i-print"/></svg> Print</a>
+                </div>
+            </div>
+
+            <!-- ===== DATA TABLE ===== -->
+            <div class="table-card rpt-table-card">
+                <div class="table-card-header">
+                    <h3>{{ spec.title }}</h3>
+                    <span class="count-pill">{{ total_rows }} record{{ '' if total_rows == 1 else 's' }}</span>
+                </div>
+                <div class="rpt-scroll-mirror" data-rpt-scroll-mirror aria-hidden="true"><div class="rpt-scroll-spacer"></div></div>
+                <div class="rpt-table-scroll" data-rpt-scroll>
+                <table>
+                    <thead>
+                        <tr>
+                            {% for col in spec.columns %}<th class="{{ col.align|default('') }}">{{ col.label }}</th>{% endfor %}
+                            {% if spec.row_link %}<th class="center" style="width:96px;">Actions</th>{% endif %}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% if rows %}
+                            {% for row in rows %}
+                            <tr>
+                                {% for col in spec.columns %}<td class="{{ col.align|default('') }}">{{ render_cell(row, col) }}</td>{% endfor %}
+                                {% if spec.row_link %}
+                                <td class="center">
+                                    <span class="rpt-actions">
+                                        <a class="btn-action btn-view" href="{{ row._record_url }}" title="Open record dossier"><svg class="act-icon" aria-hidden="true"><use href="#i-view"/></svg></a>
+                                        <a class="btn-action btn-view" href="{{ row._print_url }}" title="Print official sheet"><svg class="act-icon" aria-hidden="true"><use href="#i-print"/></svg></a>
+                                    </span>
+                                </td>
+                                {% endif %}
+                            </tr>
+                            {% endfor %}
+                        {% else %}
+                            <tr>
+                                <td colspan="{{ spec.columns|length + (1 if spec.row_link else 0) }}">
+                                    <div class="empty-state">
+                                        <p>{{ spec.empty }} {% if spec.date_field %}<br>Period: {{ period.label }}.{% endif %}</p>
+                                        {% if spec.date_field and range_key != 'all' %}<a class="empty-action" href="{{ url_for('reports_register', kind=kind, range='all') }}">View all time →</a>{% endif %}
+                                    </div>
+                                </td>
+                            </tr>
+                        {% endif %}
+                    </tbody>
+                    {% if rows and totals %}
+                    <tfoot>
+                        <tr>
+                            {% for col in spec.columns %}
+                                {% if loop.first %}<td class="right">TOTAL</td>
+                                {% elif col.key in totals_map %}<td class="{{ col.align|default('') }}">{{ fmt_total(totals_map[col.key].value, totals_map[col.key].fmt) }}</td>
+                                {% else %}<td></td>{% endif %}
+                            {% endfor %}
+                            {% if spec.row_link %}<td></td>{% endif %}
+                        </tr>
+                    </tfoot>
+                    {% endif %}
+                </table>
+                </div>
+                {% include "_pager.html" %}
+            </div>
+
+        </div>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/ui_helpers.js') }}?v=4"></script>
+    <script src="{{ url_for('static', filename='js/filter-panel.js') }}?v=4"></script>
+    <script src="{{ url_for('static', filename='js/reports_filters.js') }}?v=2"></script>
+    {% include "_module_audit_modal.html" %}
+    <script src="{{ url_for('static', filename='js/module_audit.js') }}?v=1"></script>
+    <script src="{{ url_for('static', filename='js/reports_table_scroll.js') }}?v=2"></script>
+</body>
+</html>

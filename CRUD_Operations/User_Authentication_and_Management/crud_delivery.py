@@ -27,7 +27,7 @@ Legacy delivery_* function names are kept as thin aliases so existing
 callers keep working; new code should use the iar_* names.
 """
 
-from db import get_db_connection
+from core.db import get_db_connection
 from datetime import datetime
 
 
@@ -591,7 +591,11 @@ def get_all_deliveries(search_query="", status_filter="All", date_filter="All", 
                    d.status, d.approved_by,
                    pr.pr_number,
                    u.Firstname, u.Lastname, u.username,
-                   approver.Firstname AS approver_first, approver.Lastname AS approver_last
+                   approver.Firstname AS approver_first, approver.Lastname AS approver_last,
+                   (SELECT COALESCE(SUM(di.received_quantity),0) FROM iar_items di
+                     WHERE di.iar_id = d.iar_id) AS total_qty,
+                   (SELECT COALESCE(SUM(di.total_price),0) FROM iar_items di
+                     WHERE di.iar_id = d.iar_id) AS total_amount
             FROM iar d
             JOIN purchase_requests pr ON d.pr_id = pr.pr_id
             JOIN users u ON d.user_id = u.id

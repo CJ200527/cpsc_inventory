@@ -7,7 +7,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/action-icons.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/modals.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_dashboard.css') }}?v=4">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_settings.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_settings.css') }}?v=2">
     <!-- GLASS THEME (remove this line to revert to the flat theme) -->
     <link rel="preload" as="image" href="{{ url_for('static', filename='cpsc_bg.jpg') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/glass-theme.css') }}?v=3">
@@ -40,6 +40,7 @@
                 <a href="{{ url_for('admin_products') }}" class="nav-btn nav-sec-stocks"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-product"/></svg></span><span>Product</span></a>
                 <a href="{{ url_for('reports_hub') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-reports"/></svg></span><span>Reports</span></a>
                 <a href="{{ url_for('admin_users') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-users"/></svg></span><span>Users</span></a>
+                <a href="{{ url_for('admin_audit_log') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#i-clock"/></svg></span><span>Audit Log</span></a>
                 <a href="{{ url_for('admin_settings') }}" class="nav-btn nav-sec-others active"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-settings"/></svg></span><span>Settings</span></a>
             </div>
         </div>
@@ -72,7 +73,7 @@
                             <div class="user-welcome">{{ full_name }}</div>
                             <span class="user-pill">{{ role }}</span>
                         </div>
-                        <div class="user-avatar">{% if avatar_url %}<img src="{{ avatar_url }}" alt="">{% else %}{{ full_name|initial }}{% endif %}</div>
+                        <a class="user-avatar-link" href="{{ url_for('admin_settings') }}" title="Open profile settings" aria-label="Open profile settings" style="display:inline-flex;border-radius:50%;text-decoration:none;color:inherit;flex:0 0 auto;"><div class="user-avatar">{% if avatar_url %}<img src="{{ avatar_url }}" alt="">{% else %}{{ full_name|initial }}{% endif %}</div></a>
                     </div>
                 </div>
             </div>
@@ -119,7 +120,7 @@
                                     <button type="submit" name="photo_action" value="remove" class="btn-photo-remove">Remove</button>
                                     {% endif %}
                                 </form>
-                                <div class="profile-hint">JPG, PNG or WEBP &middot; up to 2 MB &middot; cropped square</div>
+                                <div class="profile-hint">JPG, PNG or WEBP &middot; up to 10 MB &middot; cropped square</div>
                             </div>
                         </div>
 
@@ -244,6 +245,7 @@
     <form id="change-password-form" method="POST" action="{{ url_for('settings_change_password') }}" style="display:none;"></form>
 
     <script src="{{ url_for('static', filename='js/ui_helpers.js') }}?v=4"></script>
+    <script src="{{ url_for('static', filename='js/filter-panel.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/settings_logic.js') }}?v=2"></script>
 </body>
 </html>

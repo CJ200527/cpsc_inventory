@@ -5,13 +5,64 @@ each item carries label + count + filtered-list URL. Only rows with
 count > 0 are returned. Admin alone sees the user-approval row; every
 other row reflects the shared workspace (identical for both roles).
 No DDL — SELECT COUNT(*) only.
+
+The result is cached per role for `NOTIF_CACHE_SECONDS` (default 10s) because
+`_inject_notif` runs on EVERY authenticated render and the low-stock row scans
+the whole products table. Any state-changing request clears the cache
+(App.py's after_request), so a saved record is reflected on the next page
+without waiting for the TTL. Set NOTIF_CACHE_SECONDS=0 to disable.
 """
 
-from db import get_db_connection
+import os
+import threading
+import time
+
+from core.db import get_db_connection
+
+_CACHE = {}
+_CACHE_LOCK = threading.Lock()
+DEFAULT_CACHE_SECONDS = 10.0
+
+
+def _cache_ttl():
+    raw = (os.environ.get("NOTIF_CACHE_SECONDS") or "").strip()
+    if not raw:
+        return DEFAULT_CACHE_SECONDS
+    try:
+        return max(0.0, float(raw))
+    except ValueError:
+        return DEFAULT_CACHE_SECONDS
+
+
+def clear_notification_cache():
+    """Drop every cached role. Called after any POST/PUT/PATCH/DELETE."""
+    with _CACHE_LOCK:
+        _CACHE.clear()
 
 
 def get_notification_counts(role="Staff"):
-    """Returns (items, total). Item: {label, count, url}."""
+    """Returns (items, total). Item: {label, count, url}. Cache-aware."""
+    key = str(role or "Staff")
+    ttl = _cache_ttl()
+    now = time.monotonic()
+    if ttl > 0:
+        with _CACHE_LOCK:
+            hit = _CACHE.get(key)
+        if hit and hit[0] > now:
+            # Copies only: the template must never be able to mutate the cache.
+            return [dict(item) for item in hit[1]], hit[2]
+    result = _compute_counts(key)
+    if result is None:
+        return [], 0
+    items, total = result
+    if ttl > 0:
+        with _CACHE_LOCK:
+            _CACHE[key] = (now + ttl, [dict(item) for item in items], total)
+    return items, total
+
+
+def _compute_counts(role="Staff"):
+    """Live counts, or None when the database call failed (never cached)."""
     items = []
     conn = None
     cursor = None
@@ -81,7 +132,7 @@ def get_notification_counts(role="Staff"):
         return items, total
     except Exception as err:
         print(f"[get_notification_counts] DB error: {err}")
-        return [], 0
+        return None
     finally:
         if cursor:
             try:

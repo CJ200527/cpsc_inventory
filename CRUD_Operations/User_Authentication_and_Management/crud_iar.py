@@ -4,7 +4,7 @@ Maintained for backwards compatibility with App.py imports.
 Do NOT use iar_deliveries/iar_items or purchase_orders tables; use deliveries/delivery_items per finalized schema.
 No DDL in this module.
 """
-from db import get_db_connection
+from core.db import get_db_connection
 from datetime import datetime
 
 # Import PR-direct implementation

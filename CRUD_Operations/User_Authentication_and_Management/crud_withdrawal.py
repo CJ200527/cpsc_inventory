@@ -6,7 +6,7 @@ and (withdraw_item_id PK, withdraw_id FK, product_id, item_name, quantity, unit,
 No DDL in this module — schema is finalized, DO NOT create/modify tables.
 """
 
-from db import get_db_connection
+from core.db import get_db_connection
 from datetime import datetime
 
 STOCK_COL = "current_stock"
@@ -152,8 +152,14 @@ def create_withdrawal(user_id, ris_number, department, purpose, received_by, dat
             try: conn.close()
             except: pass
 
-def get_all_withdrawals(search_query="", status_filter="All", user_id=None):
-    """Fetch from `withdraw` + `withdraw_items`."""
+def get_all_withdrawals(search_query="", status_filter="All", user_id=None,
+                        date_from="", date_to=""):
+    """Fetch from `withdraw` + `withdraw_items`.
+
+    date_from/date_to (YYYY-MM-DD) narrow on DATE(date_requested); both bounds
+    are required for a range and are supplied by the Reports registers. Existing
+    call sites pass no dates and are unaffected.
+    """
     conn=None; cur=None
     try:
         conn=get_db_connection()
@@ -183,6 +189,9 @@ def get_all_withdrawals(search_query="", status_filter="All", user_id=None):
                 OR u.Firstname LIKE %s OR u.Lastname LIKE %s
             )"""
             params.extend([pat]*5)
+        if date_from and date_to:
+            sql+=" AND DATE(w.date_requested) BETWEEN %s AND %s"
+            params.extend([date_from, date_to])
         sql+=" ORDER BY w.withdraw_id DESC"
         cur.execute(sql, tuple(params))
         return cur.fetchall()

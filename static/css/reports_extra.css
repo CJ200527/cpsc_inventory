@@ -1,0 +1,309 @@
+/* reports_extra.css — Reports hub, registers, dossier.
+   Loaded AFTER admin_reports.css / staff_reports.css so it only adds what the
+   comparative sheet never needed: hub cards, summary strip, period pill,
+   document badges, signed quantities, and the dossier blocks.
+   Cache-busting: ?v=1 (outside the {{ }} in each template). */
+
+/* --- Hub: grouped card grid --- */
+.report-groups { display: flex; flex-direction: column; gap: 20px; }
+.report-group-title {
+    font-size: 12px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase;
+    color: #8a9ba8; margin-bottom: 10px;
+}
+.report-card-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.report-card-grid.is-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.report-card {
+    display: flex; align-items: center; gap: 14px;
+    background: #ffffff; border: 1px solid #eef2f5; border-radius: 12px;
+    padding: 18px 20px; text-decoration: none; color: inherit;
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.04);
+    transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease;
+}
+.report-card:hover {
+    transform: translateY(-2px); border-color: #b6dcf5;
+    box-shadow: 0 10px 24px rgba(83, 197, 241, 0.18);
+}
+.report-card.is-wide { grid-column: 1 / -1; }
+.report-card-icon {
+    width: 46px; height: 46px; border-radius: 12px; flex-shrink: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: #e1f3fe; color: #0277bd; border: 1px solid #b6dcf5;
+}
+.report-card-icon .act-icon { width: 24px; height: 24px; }
+.report-card-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.report-card-body strong { font-size: 14px; font-weight: 700; color: #0d233a; }
+.report-card-body span { font-size: 12px; color: #607080; line-height: 1.4; }
+.report-card-go { margin-left: auto; color: #9fb3c2; flex-shrink: 0; }
+
+/* --- Record lookup card --- */
+.lookup-card {
+    background: #ffffff; border: 1px solid #eef2f5; border-radius: 12px; padding: 20px 22px;
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.04);
+}
+.lookup-card h2 { font-size: 15px; font-weight: 700; color: #0d233a; margin-bottom: 4px; }
+.lookup-card p { font-size: 12px; color: #607080; margin-bottom: 12px; }
+.lookup-form { display: flex; gap: 10px; max-width: 520px; }
+.lookup-form .search-input-box { flex: 1; }
+
+/* --- Register: KPI strip (identical to the dashboard metric cards) --- */
+.report-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 14px;
+}
+.metric-card {
+    background-color: #ffffff; border-radius: 12px; padding: 20px 18px;
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.04); border: 1px solid #e0e0e0;
+    display: flex; flex-direction: column; justify-content: space-between;
+    gap: 8px; min-height: 140px;
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.metric-card:hover { transform: translateY(-3px); box-shadow: 0 8px 22px rgba(0, 0, 0, 0.08); }
+.metric-main {
+    display: flex; align-items: center; justify-content: center;
+    gap: 16px; margin-top: 6px; text-align: center;
+}
+.metric-text {
+    display: flex; flex-direction: column; gap: 6px;
+    min-width: 0; align-items: center;
+}
+.metric-title {
+    font-size: 11.5px; font-weight: 700; text-transform: uppercase;
+    text-align: center; color: #333333; letter-spacing: 0.5px;
+}
+.metric-value { font-size: 28px; font-style: italic; font-weight: 700; color: #2c3e50; }
+.metric-value.is-money { font-size: 19px; }
+.metric-sub { font-size: 11.5px; color: #888888; text-align: center; margin-top: 10px; }
+.metric-icon-box { display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.metric-badge {
+    width: 44px; height: 44px; border-radius: 8px; border: 1px solid #d0dbe5;
+    display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+}
+.metric-badge .kpi-icon { width: 24px; height: 24px; }
+.metric-badge.badge-blue { background: #e1f3fe; border-color: #b6dcf5; color: #0277bd; }
+.metric-badge.badge-purple { background: #f3e5f5; border-color: #ce93d8; color: #6a1b9a; }
+.metric-badge.badge-orange { background: #ffe3d3; border-color: #ffab91; color: #bf360c; }
+.metric-badge.badge-red { background: #fdecea; border-color: #f5c6cb; color: #c62828; }
+.metric-badge.badge-amber { background: #fef6e0; border-color: #ffe082; color: #b26a00; }
+
+/* --- Register: ONE horizontal bar, under the sticky header (2026-11-02).
+       The wrapper must never be a scroll container: `overflow-x: auto` makes it
+       the nearest scrolling ancestor, so the <thead> would stick to the
+       wrapper (which never scrolls vertically) instead of the page. `clip`
+       clips without scrolling, the <thead> sticks to `.main-wrapper`, and the
+       mirror bar pans the table with a translateX — see
+       reports_table_scroll.js. No native bottom bar remains. --- */
+.table-card.rpt-table-card { overflow: visible; }
+.rpt-table-scroll { width: 100%; overflow-x: clip; overflow-y: visible; }
+@supports not (overflow: clip) {
+    .rpt-table-scroll { overflow-x: auto; overflow-y: hidden; }
+}
+.rpt-table-card thead th {
+    position: sticky;
+    top: var(--rpt-sticky-top, 100px);
+    z-index: 3;
+}
+.rpt-scroll-mirror {
+    display: none;
+    position: sticky;
+    top: var(--rpt-mirror-top, 100px);
+    z-index: 8;
+    overflow-x: auto;
+    overflow-y: hidden;
+    height: 16px;
+    margin: 0 0 8px;
+    border-radius: 4px;
+}
+.rpt-scroll-mirror.is-active { display: block; }
+.rpt-scroll-mirror::-webkit-scrollbar { height: 8px; }
+.rpt-scroll-mirror::-webkit-scrollbar-track { background: transparent; }
+.rpt-scroll-mirror::-webkit-scrollbar-thumb { background: #c5dbe8; border-radius: 4px; }
+.rpt-scroll-mirror::-webkit-scrollbar-thumb:hover { background: #b3cede; }
+.rpt-scroll-spacer { height: 1px; }
+
+/* Inline ?ids= compare card: same clip contract, so its header sticks to the
+   page and the mirror — not the card — owns sideways motion. */
+.table-card.compare-card { overflow: visible; }
+
+/* Dossier line items: the card drops its own overflow only when it carries a
+   pinned table, so the side cards keep their independent scrolling. */
+.dossier-card.is-scroll { overflow: visible; }
+.dossier-card.is-scroll thead th {
+    position: sticky;
+    top: var(--rpt-sticky-top, 100px);
+    z-index: 2;
+}
+
+/* The compare modal body is ALREADY the scroll container, so its merged table
+   header pins to it directly; the clip wrapper stays out of the way there. */
+.compare-modal-body thead th { position: sticky; top: 0; z-index: 2; }
+.compare-modal-body .rpt-table-scroll { overflow-x: visible; width: auto; }
+
+/* --- Document / state badges the reports stylesheets do not define --- */
+.badge-received, .badge-incomplete, .badge-issued, .badge-complete {
+    display: inline-block; padding: 4px 10px; border-radius: 20px;
+    font-size: 11px; font-weight: 700; white-space: nowrap;
+}
+.badge-received { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+.badge-incomplete { background: #fde2c8; color: #8a4b08; border: 1px solid #f6cf9f; }
+.badge-issued { background: #e1f3fe; color: #0277bd; border: 1px solid #b6dcf5; }
+.badge-complete { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+
+.status-badge {
+    display: inline-block; padding: 4px 10px; border-radius: 20px;
+    font-size: 11px; font-weight: 700; white-space: nowrap; border: 1px solid transparent;
+}
+.status-in-stock { background: #d4edda; color: #155724; border-color: #c3e6cb; }
+.status-low-stock { background: #fff3cd; color: #856404; border-color: #ffeeba; }
+.status-out-of-stock { background: #f8d7da; color: #721c24; border-color: #f5c6cb; }
+
+.chip-partial {
+    display: inline-block; padding: 3px 9px; border-radius: 12px; font-size: 11px;
+    font-weight: 700; background: #fde2c8; color: #8a4b08; border: 1px solid #f6cf9f;
+}
+.chip-complete {
+    display: inline-block; padding: 3px 9px; border-radius: 12px; font-size: 11px;
+    font-weight: 700; background: #d4edda; color: #155724; border: 1px solid #c3e6cb;
+}
+
+/* --- Signed quantities + links --- */
+.qty-in { color: #155724; font-weight: 700; }
+.qty-out { color: #b71c1c; font-weight: 700; }
+.ref-link { color: #0277bd; text-decoration: none; font-weight: 700; }
+.ref-link:hover { text-decoration: underline; }
+.rpt-actions { display: inline-flex; gap: 6px; }
+
+/* --- Empty state names the period and offers a way out --- */
+.empty-state { text-align: center; padding: 34px 20px; color: #6b7d8c; }
+.empty-state p { font-size: 13px; margin-bottom: 12px; }
+.empty-state .empty-action { color: #0277bd; font-weight: 700; text-decoration: none; font-size: 13px; }
+.empty-state .empty-action:hover { text-decoration: underline; }
+
+/* --- Filter panel extras (range select + disabled custom dates) --- */
+.rpt-range-row { display: flex; gap: 10px; }
+.rpt-range-row .filter-field { flex: 1; }
+.filter-field.is-disabled { opacity: .45; pointer-events: none; }
+
+/* --- Dossier --- */
+.dossier-head {
+    background: #ffffff; border: 1px solid #eef2f5; border-radius: 12px; padding: 20px 22px;
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.04);
+    display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+}
+.dossier-head .dossier-icon {
+    width: 52px; height: 52px; border-radius: 14px; flex-shrink: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: #e1f3fe; color: #0277bd; border: 1px solid #b6dcf5;
+}
+.dossier-head .dossier-icon .act-icon { width: 26px; height: 26px; }
+.dossier-head .dossier-title { min-width: 0; }
+.dossier-head .dossier-kind {
+    font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: #8a9ba8;
+}
+.dossier-head h2 { font-size: 22px; font-weight: 800; color: #0d233a; margin: 2px 0; }
+.dossier-head .dossier-date { font-size: 12px; color: #607080; }
+.dossier-head .dossier-state { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+.dossier-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 18px; }
+.dossier-card {
+    background: #ffffff; border: 1px solid #eef2f5; border-radius: 12px; padding: 20px 22px;
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.04); overflow-x: auto;
+}
+.dossier-card h3 {
+    font-size: 13px; font-weight: 700; color: #0d233a; text-transform: uppercase;
+    letter-spacing: .6px; margin-bottom: 14px;
+}
+.dossier-side { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.dossier-meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 18px; }
+.dossier-meta .meta-label {
+    display: block; font-size: 11px; font-weight: 700; letter-spacing: .5px;
+    text-transform: uppercase; color: #8a9ba8; margin-bottom: 2px;
+}
+.dossier-meta .meta-value { font-size: 13px; color: #24394b; word-break: break-word; }
+.dossier-table { width: 100%; border-collapse: collapse; min-width: 640px; }
+.dossier-table th { background: #53c5f1; color: #fff; font-size: 11px; font-weight: 700; text-transform: uppercase; padding: 9px 10px; text-align: left; white-space: nowrap; }
+.dossier-table td { padding: 9px 10px; font-size: 12.5px; color: #333; border-bottom: 1px solid #f0f4f8; vertical-align: top; }
+.dossier-table th.right, .dossier-table td.right { text-align: right; }
+.dossier-table th.center, .dossier-table td.center { text-align: center; }
+.dossier-table tfoot td { font-weight: 700; color: #0d233a; border-top: 2px solid #53c5f1; background: #f8fcff; }
+.related-row {
+    display: flex; align-items: center; gap: 10px; padding: 9px 0;
+    border-bottom: 1px solid #f0f4f8; text-decoration: none; color: inherit; font-size: 13px;
+}
+.related-row:last-child { border-bottom: none; }
+.related-row:hover .related-number { text-decoration: underline; }
+.related-row .related-relation { font-size: 11px; color: #8a9ba8; }
+.related-row .related-number { font-weight: 700; color: #0277bd; margin-left: auto; white-space: nowrap; }
+.candidate-row {
+    display: flex; align-items: center; gap: 12px; padding: 12px 0;
+    border-bottom: 1px solid #f0f4f8; text-decoration: none; color: inherit;
+}
+.candidate-row:last-child { border-bottom: none; }
+.candidate-row:hover { background: #f8fcff; }
+.candidate-row .candidate-kind { font-size: 11px; color: #8a9ba8; text-transform: uppercase; letter-spacing: .6px; }
+.candidate-row .candidate-number { font-size: 14px; font-weight: 700; color: #0d233a; }
+.candidate-row .candidate-date { font-size: 12px; color: #607080; }
+.fulfill-wrap { display: flex; align-items: center; gap: 8px; min-width: 120px; }
+.fulfill-bar { flex: 1; height: 7px; border-radius: 4px; background: #eef2f5; overflow: hidden; }
+.fulfill-fill { height: 100%; border-radius: 4px; background: linear-gradient(90deg, #53c5f1, #0277bd); }
+.fulfill-pct { font-size: 11px; font-weight: 700; color: #0d233a; white-space: nowrap; }
+.dossier-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+
+@media (max-width: 1280px) {
+    .report-card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 1000px) {
+    .dossier-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 700px) {
+    .report-card-grid, .report-card-grid.is-two { grid-template-columns: minmax(0, 1fr); }
+    .lookup-form { flex-direction: column; }
+}
+
+/* --- Pager (module lists + report registers, shared contract) -------------
+   Rendered by Templates/_pager.html after the table's scroll host. Server-side
+   links keep every filter in the query string; "All" is per_page=0. */
+.pager-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 18px;
+    flex-wrap: wrap;
+    padding: 12px 16px;
+    border-top: 1px solid #e2eef6;
+    font-size: 13px;
+    color: #33556b;
+}
+.pager-summary strong { color: #0d47a1; font-weight: 700; }
+.pager-pages { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pager-btn {
+    min-width: 32px;
+    height: 32px;
+    padding: 0 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid #d0dbe5;
+    border-radius: 8px;
+    background: #ffffff;
+    color: #33556b;
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+    line-height: 1;
+}
+a.pager-btn:hover { background: #53c5f1; border-color: #53c5f1; color: #ffffff; }
+.pager-btn.is-current { background: #e1f3fe; border-color: #53c5f1; color: #0d47a1; }
+.pager-btn.is-disabled { opacity: 0.45; cursor: not-allowed; }
+.pager-size { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+.pager-size select {
+    height: 32px;
+    padding: 0 8px;
+    border: 1px solid #d0dbe5;
+    border-radius: 8px;
+    background: #ffffff;
+    color: #33556b;
+    font-size: 13px;
+}
+@media (max-width: 640px) {
+    .pager-bar { justify-content: center; }
+}

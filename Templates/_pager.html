@@ -1,0 +1,19 @@
+{% if pager and pager.total %}
+<div class="pager-bar" data-pager>
+    <span class="pager-summary">Showing <strong>{{ pager.start }}–{{ pager.end }}</strong> of <strong>{{ pager.total }}</strong></span>
+    <div class="pager-pages">
+        {% if pager.has_prev %}<a class="pager-btn" href="{{ pager.prev_url }}" rel="prev" title="Previous page">Prev</a>{% else %}<span class="pager-btn is-disabled">Prev</span>{% endif %}
+        {% for link in pager.links %}
+        {% if link.current %}<span class="pager-btn is-current" aria-current="page">{{ link.n }}</span>{% else %}<a class="pager-btn" href="{{ link.url }}">{{ link.n }}</a>{% endif %}
+        {% endfor %}
+        {% if pager.has_next %}<a class="pager-btn" href="{{ pager.next_url }}" rel="next" title="Next page">Next</a>{% else %}<span class="pager-btn is-disabled">Next</span>{% endif %}
+    </div>
+    <label class="pager-size">Rows per page
+        <select data-pager-size onchange="if(this.value){window.location.href=this.value;}">
+            {% for option in pager.size_options %}
+            <option value="{{ option.url }}"{% if option.current %} selected{% endif %}>{{ option.label }}</option>
+            {% endfor %}
+        </select>
+    </label>
+</div>
+{% endif %}

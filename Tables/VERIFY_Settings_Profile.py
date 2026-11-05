@@ -5,6 +5,7 @@ Restores every value it touches, so the database is left exactly as found.
 import http.cookiejar
 import io
 import json
+import os
 import re
 import sys
 import urllib.request
@@ -86,6 +87,17 @@ original = admin_row()
 print("original:", {k: original[k] for k in ("id", "username", "Firstname", "MI", "Lastname",
                                              "Contact_Number", "Role", "fullname")})
 
+# The upload steps replace and then remove the photo, so the ORIGINAL file is
+# deleted from disk by the run itself. Snapshot its bytes up front: restoring
+# only the users.profile_picture column leaves a filename pointing at nothing.
+AVATAR_DIR = os.path.join("static", "uploads", "avatars")
+orig_photo = original["profile_picture"] or ""
+orig_photo_path = os.path.join(AVATAR_DIR, orig_photo) if orig_photo else ""
+orig_photo_bytes = None
+if orig_photo_path and os.path.isfile(orig_photo_path):
+    with open(orig_photo_path, "rb") as fh:
+        orig_photo_bytes = fh.read()
+
 # ---------------------------------------------------------------- 1. render
 op = login()
 status, page = get(op, "/admin/settings")
@@ -101,7 +113,10 @@ check("profile form posts to its own endpoint", 'action="/admin/settings/profile
 check("photo form posts to its own endpoint", 'action="/admin/settings/profile/photo"' in page)
 check("system form still posts to /admin/settings", 'action="/admin/settings"' in page)
 check("profile fields prefilled", 'value="Admin"' in page and 'value="09123456789"' in page)
-check("initials avatar (no photo yet)", '<div class="user-avatar">' in page and "avatar_url" not in page)
+if orig_photo:
+    check("header shows the stored photo", "/static/uploads/avatars/" + orig_photo in page)
+else:
+    check("initials avatar (no photo yet)", '<div class="user-avatar">' in page and "avatar_url" not in page)
 
 # ------------------------------------------------- 2. save name + username
 new_user = "admin"
@@ -159,8 +174,7 @@ check("photo appears on the dashboard header", "/static/uploads/avatars/" + stor
 status, page3 = get(op, "/pr")
 check("photo appears on the PR header", "/static/uploads/avatars/" + stored in page3)
 
-import os
-path = os.path.join("static", "uploads", "avatars", stored)
+path = os.path.join(AVATAR_DIR, stored)
 check("stored file exists", os.path.isfile(path), path)
 if os.path.isfile(path):
     with Image.open(path) as im:
@@ -172,19 +186,31 @@ row2 = admin_row()
 check("non-image rejected", row2["profile_picture"] == stored, row2["profile_picture"])
 check("non-image flashes an error", "Unsupported file type" in page)
 
-# ------------------------------------------------- 8. reject oversized
-big = b"\x89PNG\r\n\x1a\n" + b"0" * (3 * 1024 * 1024)
+# ------------------------------------ 8. accept a large image (limit is 10 MB)
+# A valid PNG padded past the old 2 MB cap: the byte gate must now let it in.
+large = png_bytes((300, 300), (10, 120, 10)) + b"\0" * (9 * 1024 * 1024)
+status, url, page = post_multipart(op, "/admin/settings/profile/photo", {}, {"photo": ("large.png", large, "image/png")})
+row_big = admin_row()
+check("9 MB upload accepted", bool(row_big["profile_picture"]) and row_big["profile_picture"] != stored, row_big["profile_picture"])
+check("9 MB upload flashes success", "Profile photo updated" in page)
+prev_path, stored = path, row_big["profile_picture"]
+path = os.path.join("static", "uploads", "avatars", stored)
+check("previous photo deleted on the large replace", not os.path.isfile(prev_path), prev_path)
+
+# ------------------------------------------------- 9. reject oversized (>10 MB)
+big = b"\x89PNG\r\n\x1a\n" + b"0" * (11 * 1024 * 1024)
 status, url, page = post_multipart(op, "/admin/settings/profile/photo", {}, {"photo": ("big.png", big, "image/png")})
 row3 = admin_row()
 check("oversized upload rejected", row3["profile_picture"] == stored, row3["profile_picture"])
+check("oversized upload names the 10 MB cap", "10 MB" in page)
 
-# ------------------------------------------------------ 9. replace cleans up
+# ----------------------------------------------------- 10. replace cleans up
 status, url, page = post_multipart(op, "/admin/settings/profile/photo", {}, {"photo": ("me2.png", png_bytes((300, 900), (200, 40, 40)), "image/png")})
 row4 = admin_row()
 check("replacement stored", bool(row4["profile_picture"]) and row4["profile_picture"] != stored)
 check("old file deleted", not os.path.isfile(path), path)
 
-# ------------------------------------------------------------ 10. remove
+# ------------------------------------------------------------ 11. remove
 status, url, page = post_form(op, "/admin/settings/profile/photo", {"photo_action": "remove"})
 row5 = admin_row()
 check("photo cleared in DB", row5["profile_picture"] == "", row5["profile_picture"])
@@ -192,7 +218,7 @@ check("remove flash shown", "Profile photo removed" in page)
 check("header back to initials", '<div class="user-avatar">' in page and "avatar_url" not in page)
 check("removed file deleted", not os.path.isfile(os.path.join("static", "uploads", "avatars", row4["profile_picture"])))
 
-# -------------------------------------------- 11. system settings allowlist
+# -------------------------------------------- 12. system settings allowlist
 # Snapshot the real values first and put them back at the end — this check must
 # never leave a demo setting altered.
 c = db(); cur = c.cursor(dictionary=True)
@@ -221,7 +247,7 @@ c.close()
 check("only the four threshold keys were written",
       settings_after == settings_before, (settings_before, settings_after))
 
-# ------------------------------------------------ 12. change password flow
+# ------------------------------------------------ 13. change password flow
 op2 = login()
 status, url, page = post_form(op2, "/settings/change-password", {})
 check("change-password lands on Forgot Password", url.endswith("/forgot_password"), url)
@@ -236,9 +262,18 @@ cur.execute("UPDATE users SET Firstname=%s, MI=%s, Lastname=%s, fullname=%s, use
              original["username"], original["Contact_Number"], original["Role"],
              original["profile_picture"] or "", original["id"]))
 c.commit(); c.close()
+if orig_photo_bytes is not None:
+    with open(orig_photo_path, "wb") as fh:
+        fh.write(orig_photo_bytes)
 row = admin_row()
-check("database restored", row["Firstname"] == "Admin" and row["username"] == "admin"
-      and row["Role"] == "Admin" and row["profile_picture"] == "")
+# Compare against the snapshot, not literal names — this account's real name is
+# not "Admin", and a hardcoded expectation silently rots as soon as it is edited.
+check("database restored",
+      all(row[k] == original[k] for k in
+          ("Firstname", "MI", "Lastname", "fullname", "username", "Contact_Number", "Role"))
+      and (row["profile_picture"] or "") == orig_photo, row["Firstname"])
+check("original avatar file restored",
+      not orig_photo_bytes or os.path.isfile(orig_photo_path), orig_photo_path)
 
 failed = [r for r in results if not r[1]]
 print("\n%d checks, %d failed" % (len(results), len(failed)))

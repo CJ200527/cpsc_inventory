@@ -8,10 +8,11 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/action-icons.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/modals.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_reports.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/reports_extra.css') }}?v=4">
     <!-- GLASS THEME (remove this line to revert to the flat theme) -->
     <link rel="preload" as="image" href="{{ url_for('static', filename='cpsc_bg.jpg') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/glass-theme.css') }}?v=3">
-    <script src="{{ url_for('static', filename='js/action-icons.js') }}?v=4"></script>
+    <script src="{{ url_for('static', filename='js/action-icons.js') }}?v=5"></script>
     <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
 </head>
 <body>
@@ -59,6 +60,7 @@
                 <a href="{{ url_for('admin_products') }}" class="nav-btn nav-sec-stocks"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-product"/></svg></span><span>Product</span></a>
                 <a href="{{ url_for('reports_hub') }}" class="nav-btn nav-sec-others active"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-reports"/></svg></span><span>Reports</span></a>
                 <a href="{{ url_for('admin_users') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-users"/></svg></span><span>Users</span></a>
+                <a href="{{ url_for('admin_audit_log') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#i-clock"/></svg></span><span>Audit Log</span></a>
                 <a href="{{ url_for('admin_settings') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-settings"/></svg></span><span>Settings</span></a>
             </div>
         </div>
@@ -98,7 +100,7 @@
                             <div class="user-welcome">{{ user.full_name }}</div>
                             <span class="user-pill">{{ user.role }}</span>
                         </div>
-                        <div class="user-avatar">{% if avatar_url %}<img src="{{ avatar_url }}" alt="">{% else %}{{ user.full_name|initial }}{% endif %}</div>
+                        <a class="user-avatar-link" href="{{ url_for('admin_settings') }}" title="Open profile settings" aria-label="Open profile settings" style="display:inline-flex;border-radius:50%;text-decoration:none;color:inherit;flex:0 0 auto;"><div class="user-avatar">{% if avatar_url %}<img src="{{ avatar_url }}" alt="">{% else %}{{ user.full_name|initial }}{% endif %}</div></a>
                     </div>
                 </div>
         </div>
@@ -117,6 +119,7 @@
                     </div>
                     <button type="submit" class="icon-btn">Search</button>
                     <a href="{{ url_for('admin_comparative_report') }}" class="btn-action btn-view" title="Refresh"><svg class="act-icon" aria-hidden="true"><use href="#i-refresh"/></svg></a>
+                    <a href="{{ url_for('reports_hub', menu=1) }}" class="btn-action btn-view" title="Back to Reports Menu" aria-label="Back to Reports Menu"><svg class="act-icon" aria-hidden="true"><use href="#i-back"/></svg></a>
                 </form>
 
                 <div class="filter-controls">
@@ -148,7 +151,9 @@
 
             <!-- FULFILLMENT LEDGER (read-only: requested vs delivered per PR) -->
             <!-- ===== DATA TABLE (Badges, hover, responsive) ===== -->
-            <div class="table-card">
+            <div class="table-card rpt-table-card">
+                <div class="rpt-scroll-mirror" data-rpt-scroll-mirror aria-hidden="true"><div class="rpt-scroll-spacer"></div></div>
+                <div class="rpt-table-scroll" data-rpt-scroll>
                 <table>
                     <thead>
                         <tr>
@@ -192,55 +197,14 @@
                         {% endif %}
                     </tbody>
                 </table>
+                </div>
+                {% include "_pager.html" %}
             </div>
 
             {% if compared_items is defined and compared_items %}
-            <!-- MERGED COMPARE (virtual: item-grouped requested vs received) -->
+            <!-- MERGED COMPARE (a bookmarked ?ids= URL still renders inline) -->
             <div class="table-card compare-card">
-                <div class="table-card-header">
-                    <h3>Merged Compare — Requested vs Received</h3>
-                    <span class="count-pill">Merged from: ({{ compared_numbers | join('), (') }})</span>
-                </div>
-                <table>
-                    <thead>
-                        <tr>
-                            <th>Item</th>
-                            <th>Unit</th>
-                            <th>Requested per Fund</th>
-                            <th>Total Requested</th>
-                            <th>Total Received</th>
-                            <th>Outstanding</th>
-                            <th>Fulfillment</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for it in compared_items %}
-                        <tr>
-                            <td><strong>{{ it.item_name }}</strong>{% if it.details %} {{ it.details }}{% endif %}{% if it.size and it.size != 'N/A' %} ({{ it.size }}){% endif %}</td>
-                            <td style="text-align:center;">{{ it.unit or '' }}</td>
-                            <td>{% for fund, qty in it.fund_list %}<span class="fund-tag">{{ fund }}: {{ qty }}</span>{% endfor %}</td>
-                            <td style="text-align:center;">{{ it.requested_qty }}</td>
-                            <td style="text-align:center;">{{ it.delivered_qty }}</td>
-                            <td style="text-align:center; font-weight:700;">{{ it.outstanding_qty }}</td>
-                            <td>
-                                <div class="fulfill-wrap" title="{{ it.fulfillment_pct }}% fulfilled">
-                                    <div class="fulfill-bar"><div class="fulfill-fill" style="width: {{ it.fulfillment_pct }}%;"></div></div>
-                                    <span class="fulfill-pct">{{ it.fulfillment_pct }}%</span>
-                                </div>
-                            </td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                    <tfoot>
-                        <tr>
-                            <td colspan="3" style="text-align:right; font-weight:700;">GRAND TOTAL</td>
-                            <td style="text-align:center; font-weight:700;">{{ compared_totals.requested_qty }}</td>
-                            <td style="text-align:center; font-weight:700;">{{ compared_totals.delivered_qty }}</td>
-                            <td style="text-align:center; font-weight:700;">{{ compared_totals.outstanding_qty }}</td>
-                            <td><span class="fulfill-pct">{{ compared_totals.fulfillment_pct }}%</span></td>
-                        </tr>
-                    </tfoot>
-                </table>
+                {% include "_reports_compare_body.html" %}
             </div>
             {% endif %}
         </div>
@@ -248,9 +212,31 @@
 
 
 
+    <!-- COMPARE MODAL (body level: an overlay must never live inside a card subtree) -->
+    <div class="compare-modal" id="compare-modal" aria-hidden="true"
+         data-fragment-url="{{ url_for('comparative_compare_fragment') }}"
+         data-print-base="{{ url_for('comparative_print_view') }}">
+        <div class="compare-modal-box" role="dialog" aria-modal="true" aria-labelledby="compare-modal-title">
+            <div class="compare-modal-head">
+                <div>
+                    <h3 id="compare-modal-title">Merged Compare — Requested vs Received</h3>
+                    <p class="compare-modal-sub" id="compare-modal-sub">Select two or more purchase requests.</p>
+                </div>
+            </div>
+            <div class="compare-modal-body" id="compare-modal-body">
+                <div class="compare-modal-note">Loading comparison…</div>
+            </div>
+            <div class="compare-modal-foot">
+                <button type="button" class="btn-modal-cancel" data-compare-close>Close</button>
+                <a id="compare-modal-print" class="btn-add-primary is-disabled" href="#" title="Print the merged comparison sheet"><svg class="act-icon" aria-hidden="true"><use href="#i-print"/></svg> Print Comparison</a>
+            </div>
+        </div>
+    </div>
+
     <script src="{{ url_for('static', filename='js/ui_helpers.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/filter-panel.js') }}?v=4"></script>
-    <script src="{{ url_for('static', filename='js/reports_compare.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/reports_compare.js') }}?v=2"></script>
+    <script src="{{ url_for('static', filename='js/reports_table_scroll.js') }}?v=2"></script>
 
 </body>
 </html>

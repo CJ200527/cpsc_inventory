@@ -10,7 +10,8 @@
          i-x (delete/remove) · i-view (inspect) · i-edit · i-plus ·
          i-refresh · i-print (printer, A4 reports) · i-filter (funnel) · i-bell ·
          i-trash (delete record, lidded tray) · i-eye / i-eye-off (password
-         reveal toggle).
+         reveal toggle) · i-ledger (stock movement history) ·
+         i-download (CSV export).
     Empty states use i-clock / i-empty / i-alert — never an emoji typed into a
     template, which renders differently per machine.
    Loaded right after ui_helpers.js on every page that shows action buttons.
@@ -71,6 +72,28 @@
         ['i-lock', [
             ['rect', { x: '4.5', y: '10.5', width: '15', height: '9.5', rx: '2' }],
             ['path', { d: 'M8 10.5V7.5a4 4 0 0 1 8 0v3' }]
+        ]],
+        // i-back (2026-11-02): return to the Reports menu. The refresh glyph
+        // was standing in for it on the dossier, which read as "reload".
+        ['i-back', [
+            ['path', { d: 'M19 12H5' }],
+            ['path', { d: 'M11 18l-6-6 6-6' }]
+        ]],
+        /* i-ledger (2026-11-02): opens the Inventory Ledger's movement
+           history. A ruled book — the records themselves — so it cannot be
+           mistaken for i-clock (empty state) or i-empty (no records). */
+        ['i-ledger', [
+            ['rect', { x: '4.5', y: '3.5', width: '15', height: '17', rx: '1.5' }],
+            ['path', { d: 'M9 3.5v17' }],
+            ['path', { d: 'M12.5 9h4M12.5 12.5h4M12.5 16h4' }]
+        ]],
+        /* i-download (2026-11-03): Export CSV on the report registers. An
+           arrow into a tray — distinct from i-print (paper) and i-ledger
+           (opening a record history), because this one saves a file. */
+        ['i-download', [
+            ['path', { d: 'M12 3v12' }],
+            ['path', { d: 'M7 10l5 5 5-5' }],
+            ['path', { d: 'M4 20h16' }]
         ]]
     ];
     defs.forEach(function (d) {

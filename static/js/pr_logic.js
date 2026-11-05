@@ -476,7 +476,7 @@
             try {
                 const res = await fetch('/pr/details/' + prId);
                 const data = await res.json();
-                if (data.error) { tbody.innerHTML = `<tr><td colspan="10" style="text-align:center;color:#c62828;">${data.error}</td></tr>`; return; }
+                if (data.error) { tbody.innerHTML = `<tr><td colspan="10" style="text-align:center;color:#c62828;">${escHtml(data.error)}</td></tr>`; return; }
                 if (data.header.status !== 'Pending') {
                     alert(`PR ${data.header.pr_number} is '${data.header.status}' and locked as an immutable record. Only Pending PRs can be edited.`);
                     closeEditPrModal();
@@ -565,7 +565,7 @@
             fetch('/pr/details/' + prId)
                 .then(res => res.json())
                 .then(data => {
-                    if (data.error) { content.innerHTML = data.error; return; }
+                    if (data.error) { content.textContent = data.error; return; }
                     document.getElementById('view-pr-number').innerText = shortRefNum(data.header.pr_number) + " Details";
                     /* Master header (read-only): col 1 = identity, col 2 =
                        Procurement / Status / Total Price (fund lives per row). */
@@ -585,21 +585,37 @@
                     html += `</tbody></table>`;
                     /* Fulfillment scoreboard: per-line Asked / Arrived /
                        Missing + bar (same product on different funds stays
-                       on separate lines). PRs with nothing delivered yet
-                       get the quiet note instead of zero rows. */
+                       on separate lines). Fully approved PRs always show
+                       the table (a zero row is a real answer: no IAR yet);
+                       rejected PRs are closed history, pending PRs keep the
+                       quiet pre-approval note. */
                     const ful = data.fulfillment || {};
                     const fulLines = ful.lines || [];
                     const fulTotals = ful.totals || {requested_qty: 0, delivered_qty: 0, outstanding_qty: 0, fulfillment_pct: 0};
-                    if (!fulLines.length || !(fulTotals.delivered_qty > 0)) {
-                        html += `<div style="margin-top:12px;padding:8px 10px;background:#f8fcff;border:1px solid #e2f0fb;border-radius:8px;font-size:12px;color:#54677a;">No deliveries yet — fulfillment will appear here once an IAR receives items.</div>`;
+                    const dirStatus = ((data.header.status || '') + '').trim();
+                    const procStatus = (((data.header.po_status || 'Pending')) + '').trim();
+                    const isRejected = dirStatus === 'Rejected' || procStatus === 'Rejected';
+                    const isFullyApproved = dirStatus === 'Approved' && procStatus === 'Approved';
+                    if (isRejected) {
+                        html += `<div style="margin-top:12px;padding:8px 10px;background:#fdf6f6;border:1px solid #f3d7d7;border-radius:8px;font-size:12px;color:#8a4a4a;">This PR was rejected. It is kept as closed history, so no fulfilment progress is tracked.</div>`;
+                    } else if (!isFullyApproved) {
+                        html += `<div style="margin-top:12px;padding:8px 10px;background:#f8fcff;border:1px solid #e2f0fb;border-radius:8px;font-size:12px;color:#54677a;">No deliveries yet — fulfillment will appear here once this PR is fully approved and an IAR receives items.</div>`;
                     } else {
+                        if (!(fulTotals.delivered_qty > 0)) {
+                            html += `<div style="margin-top:12px;padding:8px 10px;background:#fffaf0;border:1px solid #f6e3bd;border-radius:8px;font-size:12px;color:#8a6420;">No IAR received yet — every line below is still outstanding.</div>`;
+                        }
                         html += `<h4 style="margin:16px 0 8px;font-size:13px;color:#0d233a;">Fulfillment — Requested vs Delivered</h4>`;
                         html += `<table class="item-table fulfill-table"><thead><tr><th>Item Name</th><th>Fund Source</th><th>Requested</th><th>Delivered</th><th>Outstanding</th><th>Fulfillment</th></tr></thead><tbody>`;
+                        if (!fulLines.length) {
+                            html += `<tr><td colspan="6" style="text-align:center;color:#6b7d8f;">This PR has no line items to track.</td></tr>`;
+                        }
                         fulLines.forEach(f => {
                             const rc = f.outstanding_qty > 0 ? '#c62828' : '#2e7d32';
                             html += `<tr><td><strong>${f.item_name}</strong></td><td>${f.fund_source}</td><td style="text-align:center;">${f.requested_qty}</td><td style="text-align:center;">${f.delivered_qty}</td><td style="text-align:center;font-weight:700;color:${rc};">${f.outstanding_qty}</td><td><div class="fulfill-wrap" title="${f.fulfillment_pct}% fulfilled"><div class="fulfill-bar"><div class="fulfill-fill" style="width:${Math.min(100, f.fulfillment_pct)}%;"></div></div><span class="fulfill-pct">${f.fulfillment_pct}%</span></div></td></tr>`;
                         });
-                        html += `<tr><td colspan="2" style="text-align:right;font-weight:700;">TOTAL =</td><td style="text-align:center;font-weight:700;">${fulTotals.requested_qty}</td><td style="text-align:center;font-weight:700;">${fulTotals.delivered_qty}</td><td style="text-align:center;font-weight:700;">${fulTotals.outstanding_qty}</td><td><div class="fulfill-wrap" title="${fulTotals.fulfillment_pct}% fulfilled"><div class="fulfill-bar"><div class="fulfill-fill" style="width:${Math.min(100, fulTotals.fulfillment_pct)}%;"></div></div><span class="fulfill-pct">${fulTotals.fulfillment_pct}%</span></div></td></tr>`;
+                        if (fulLines.length) {
+                            html += `<tr><td colspan="2" style="text-align:right;font-weight:700;">TOTAL =</td><td style="text-align:center;font-weight:700;">${fulTotals.requested_qty}</td><td style="text-align:center;font-weight:700;">${fulTotals.delivered_qty}</td><td style="text-align:center;font-weight:700;">${fulTotals.outstanding_qty}</td><td><div class="fulfill-wrap" title="${fulTotals.fulfillment_pct}% fulfilled"><div class="fulfill-bar"><div class="fulfill-fill" style="width:${Math.min(100, fulTotals.fulfillment_pct)}%;"></div></div><span class="fulfill-pct">${fulTotals.fulfillment_pct}%</span></div></td></tr>`;
+                        }
                         html += `</tbody></table>`;
                     }
                     content.innerHTML = html;

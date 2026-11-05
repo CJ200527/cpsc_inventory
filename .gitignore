@@ -4,6 +4,9 @@ __pycache__/
 .env
 *.db
 
+# Per-install runtime secrets (session signing key, local DB credentials).
+instance/
+
 # Database dumps produced by the demo-seed / wipe tooling - never commit data.
 Tables/backups/
 *.sql
@@ -17,3 +20,6 @@ static/uploads/avatars/*
 
 # Local agent/editor tooling (node_modules, lockfiles). Never committed.
 .opencode/
+
+# Rotating runtime logs (logs/app.log*) - operational output, never committed.
+logs/

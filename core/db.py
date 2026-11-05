@@ -1,0 +1,223 @@
+"""core/db.py — Central MySQL connector (Study Guide)
+Provides get_db_connection(): connects to Production_Inventory_db via mysql-connector-python.
+Auto-creates DB if missing (1049). Used by all crud_* modules.
+
+Credentials resolve in this order (first hit wins):
+  1. environment variables  DB_HOST / DB_USER / DB_PASSWORD / DB_NAME
+  2. instance/db_config.json (written by Tables/SETUP_APP_DB_USER.py, gitignored)
+  3. XAMPP defaults         localhost / root / no password
+The fallback keeps a fresh clone and the offline demo machine working with no
+setup; a deployed install should use the dedicated app user instead of root.
+
+Connections come from a lazily-built pool (M4) so every page render no longer
+pays a TCP + auth handshake per query. `conn.close()` still works exactly as
+before: a pooled connection returns to the pool instead of disconnecting.
+`DB_POOL_SIZE` (default 10) and `DB_POOL_DISABLED=1` are the escape hatches;
+an exhausted pool falls back to a direct connection rather than erroring.
+"""
+
+import json
+import os
+import threading
+
+import mysql.connector
+from mysql.connector import pooling
+
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CONFIG_PATH = os.path.join(PROJECT_ROOT, "instance", "db_config.json")
+
+DEFAULT_DB = {
+    "host": "localhost",
+    "user": "root",
+    "password": "",
+    "database": "production_inventory_db",
+}
+DEFAULT_POOL_SIZE = 10
+
+
+def _load_file_config():
+    """instance/db_config.json if present. Never fatal: a broken file falls back."""
+    try:
+        with open(CONFIG_PATH, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as err:
+        print(f"[db] ignoring unreadable {CONFIG_PATH}: {err}")
+        return {}
+
+
+_FILE_CONFIG = _load_file_config()
+
+
+def _text_setting(env_name, key, default):
+    value = (os.environ.get(env_name) or "").strip()
+    if value:
+        return value
+    value = str(_FILE_CONFIG.get(key) or "").strip()
+    return value or default
+
+
+def _password_setting():
+    # Presence of DB_PASSWORD is authoritative so `DB_PASSWORD=` can clear a
+    # password stored in the config file.
+    if "DB_PASSWORD" in os.environ:
+        return os.environ["DB_PASSWORD"]
+    if _FILE_CONFIG.get("password") is not None:
+        return str(_FILE_CONFIG["password"])
+    return DEFAULT_DB["password"]
+
+
+def get_db_settings():
+    """The exact connection kwargs in effect — handy for a startup banner or tests."""
+    return {
+        "host": _text_setting("DB_HOST", "host", DEFAULT_DB["host"]),
+        "user": _text_setting("DB_USER", "user", DEFAULT_DB["user"]),
+        "password": _password_setting(),
+        "database": _text_setting("DB_NAME", "database", DEFAULT_DB["database"]),
+    }
+
+
+def get_db_connection():
+    """
+    Returns a connection to the MySQL database, from the shared pool.
+    Auto-creates the database if it doesn't exist (helps on fresh XAMPP installs).
+    Re-used by all CRUD functions across the system.
+
+    A pooled connection is closed the same way as a direct one (it returns to
+    the pool). If the pool is exhausted the caller still gets a working direct
+    connection, so a burst of requests degrades in latency, never in errors.
+    """
+    if _pool_disabled():
+        return _direct_connection()
+    global _POOL
+    try:
+        if _POOL is None:
+            with _POOL_LOCK:
+                if _POOL is None:
+                    _POOL = _build_pool()
+        return _POOL.get_connection()
+    except pooling.PoolError as err:
+        print(f"[db] pool unavailable ({err}); using a direct connection")
+        return _direct_connection()
+    except mysql.connector.Error as err:
+        if err.errno == 1049:
+            _create_database_if_missing(get_db_settings())
+            return _direct_connection()
+        raise
+
+
+_POOL = None
+_POOL_LOCK = threading.Lock()
+
+
+def _pool_disabled():
+    return (os.environ.get("DB_POOL_DISABLED") or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _pool_size():
+    raw = (os.environ.get("DB_POOL_SIZE") or "").strip()
+    if not raw:
+        return DEFAULT_POOL_SIZE
+    try:
+        return max(1, int(raw))
+    except ValueError:
+        return DEFAULT_POOL_SIZE
+
+
+def _build_pool():
+    settings = get_db_settings()
+    try:
+        return pooling.MySQLConnectionPool(
+            pool_name="cpsc_pool",
+            pool_size=_pool_size(),
+            pool_reset_session=True,
+            **settings,
+        )
+    except mysql.connector.Error as err:
+        if err.errno == 1049:
+            _create_database_if_missing(settings)
+            return pooling.MySQLConnectionPool(
+                pool_name="cpsc_pool",
+                pool_size=_pool_size(),
+                pool_reset_session=True,
+                **settings,
+            )
+        raise
+
+
+def _create_database_if_missing(settings):
+    """One-time CREATE DATABASE for a fresh XAMPP install.
+
+    Raises a clear error when the app user is not allowed to create it, which
+    is the correct outcome: a deployment provisions the schema as an admin.
+    """
+    try:
+        tmp = mysql.connector.connect(
+            host=settings["host"], user=settings["user"], password=settings["password"]
+        )
+        cur = tmp.cursor()
+        cur.execute(f"CREATE DATABASE IF NOT EXISTS `{settings['database']}`")
+        tmp.commit()
+        cur.close()
+        tmp.close()
+    except mysql.connector.Error as create_err:
+        raise mysql.connector.Error(
+            errno=create_err.errno,
+            msg=(f"Database '{settings['database']}' does not exist and user "
+                 f"'{settings['user']}' cannot create it ({create_err.msg}). Create "
+                 f"it once as an administrator, or run Tables/SETUP_APP_DB_USER.py."),
+        ) from create_err
+
+
+def _direct_connection():
+    settings = get_db_settings()
+    try:
+        return mysql.connector.connect(**settings)
+    except mysql.connector.Error as err:
+        if err.errno == 1049:
+            _create_database_if_missing(settings)
+            return mysql.connector.connect(**settings)
+        raise
+
+
+def describe_connection_error(err):
+    """Turn a connector error into one actionable sentence (no credentials)."""
+    settings = get_db_settings()
+    errno = getattr(err, "errno", None)
+    if errno == 1045:
+        return (f"MySQL rejected the app account '{settings['user']}' "
+                "(1045 Access denied). Run `python Tables\\SETUP_APP_DB_USER.py` "
+                "to recreate it, then restart the app.")
+    if errno in (2002, 2003):
+        return ("Cannot reach MySQL. Start MySQL in the XAMPP Control Panel, "
+                "then try again.")
+    if errno == 1049:
+        return (f"Database '{settings['database']}' does not exist. Run "
+                "`python Tables\\SETUP_APP_DB_USER.py` to create it.")
+    return f"Database error {errno}: {err}"
+
+
+def check_connection(timeout=5):
+    """Best-effort startup probe. Never raises; returns (ok, message).
+
+    A failure here is routine when XAMPP has not started yet, so the caller
+    prints it and keeps going. The message names the actual cause instead of
+    blaming "MySQL not running" for a rejected login.
+    """
+    settings = get_db_settings()
+    try:
+        conn = mysql.connector.connect(connect_timeout=timeout, **settings)
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT 1")
+            cur.fetchone()
+            cur.close()
+        finally:
+            conn.close()
+    except mysql.connector.Error as err:
+        return False, describe_connection_error(err)
+    except Exception as err:
+        return False, f"database probe failed: {err}"
+    return True, f"connected as '{settings['user']}' to '{settings['database']}'"

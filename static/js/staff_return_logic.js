@@ -213,7 +213,7 @@
             var printBtn = document.getElementById('view-print-btn');
             if (printBtn) printBtn.href = '/returns/print/' + id;
             fetch('/returns/details/'+id).then(r=>r.json()).then(data=>{
-                if(data.error){ c.innerHTML=data.error; return; }
+                if(data.error){ c.textContent=data.error; return; }
                 document.getElementById('view-return-number').innerText=shortRetNum(data.header.return_number) + ' Details';
                 let html=`<div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; background:#f8fcff; border:1px solid #e2f0fb; border-radius:8px; padding:12px; margin-bottom:12px;">`;
                 html+=`<div><strong>Return Number:</strong> <span title="${data.header.return_number||''}">${shortRetNum(data.header.return_number)}</span></div><div><strong>Ref Withdrawal:</strong> <span title="${data.header.ris_number||''}">${shortRetNum(data.header.ris_number) || '— Direct'}</span></div>`;
@@ -239,7 +239,7 @@
             document.getElementById('edit-return-modal').classList.remove('hidden');
             document.getElementById('return-edit-form').action='/returns/update/'+id;
             fetch('/returns/details/'+id).then(r=>r.json()).then(data=>{
-                if(data.error){ tbody.innerHTML='<tr><td colspan="5" style="text-align:center;color:#c62828;">'+data.error+'</td></tr>'; return; }
+                if(data.error){ tbody.innerHTML='<tr><td colspan="5" style="text-align:center;color:#c62828;">'+escHtml(data.error)+'</td></tr>'; return; }
                 if(data.header.status!=='Pending'){
                     alert('Return is '+data.header.status+' and locked as an immutable record. Only Pending returns can be edited.');
                     closeEditReturnModal();

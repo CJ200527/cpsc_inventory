@@ -162,6 +162,7 @@
                 <div class="nav-group-label">Others</div>
                 <a href="{{ url_for('staff_products') }}" class="nav-btn nav-sec-stocks"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-product"/></svg></span><span>Product</span></a>
                 <a href="{{ url_for('reports_hub') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-reports"/></svg></span><span>Reports</span></a>
+                <a href="{{ url_for('staff_settings') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-settings"/></svg></span><span>Settings</span></a>
             </div>
         </div>
 
@@ -202,7 +203,7 @@
                             <div class="user-welcome">{{ full_name }}</div>
                             <span class="user-pill">{{ role }}</span>
                         </div>
-                        <div class="user-avatar">{% if avatar_url %}<img src="{{ avatar_url }}" alt="">{% else %}{{ full_name|initial }}{% endif %}</div>
+                        <a class="user-avatar-link" href="{{ url_for('staff_settings') }}" title="Open profile settings" aria-label="Open profile settings" style="display:inline-flex;border-radius:50%;text-decoration:none;color:inherit;flex:0 0 auto;"><div class="user-avatar">{% if avatar_url %}<img src="{{ avatar_url }}" alt="">{% else %}{{ full_name|initial }}{% endif %}</div></a>
                     </div>
                 </div>
         </div>

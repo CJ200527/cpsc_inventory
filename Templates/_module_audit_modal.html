@@ -1,0 +1,28 @@
+<!-- MODULE AUDIT MODAL (body level, read-only, fed by /audit/events) -->
+<div class="audit-modal" id="module-audit-modal" aria-hidden="true"
+     data-fragment-url="{{ url_for('audit_events_fragment') }}">
+    <div class="audit-modal-box" role="dialog" aria-modal="true" aria-labelledby="module-audit-title">
+        <div class="audit-modal-head">
+            <div>
+                <h3 id="module-audit-title">Audit Trail <span id="module-audit-area"></span></h3>
+                <div class="audit-modal-sub" id="module-audit-sub">Events recorded for this module</div>
+            </div>
+            <span class="audit-modal-count" id="module-audit-count">—</span>
+        </div>
+        <div class="audit-modal-tools">
+            <label for="module-audit-period">Period</label>
+            <select id="module-audit-period" class="audit-period-select">
+                <option value="all">All time</option>
+                <option value="today">Today</option>
+                <option value="7d">Last 7 days</option>
+                <option value="30d">Last 30 days</option>
+            </select>
+            <span class="audit-modal-note" id="module-audit-note"></span>
+        </div>
+        <div class="audit-modal-body" id="module-audit-body"></div>
+        <div class="audit-modal-foot">
+            {% if user.role == 'Admin' %}<a class="audit-full-link" href="{{ url_for('admin_audit_log') }}">Open full audit log</a>{% endif %}
+            <button type="button" class="btn-modal-cancel" data-audit-close>Close</button>
+        </div>
+    </div>
+</div>

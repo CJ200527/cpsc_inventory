@@ -308,7 +308,7 @@
             var printBtn = document.getElementById('view-print-btn');
             if (printBtn) printBtn.href = '/delivery/print/' + deliveryId;
             fetch('/delivery/details/'+deliveryId).then(r=>r.json()).then(data=>{
-                if(data.error){ content.innerHTML='<span style="color:#c62828;">'+data.error+'</span>'; return; }
+                if(data.error){ content.innerHTML='<span style="color:#c62828;">'+escHtml(data.error)+'</span>'; return; }
                 document.getElementById('view-delivery-title').innerText=`${shortDelNum(data.header.iar_number||data.header.delivery_number)} Details`;
                 /* Header: col 1 = Supplier / PO Ref / PO Date,
                    col 2 = IAR Number / IAR Date / Partial,

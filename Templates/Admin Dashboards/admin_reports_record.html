@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CPSC Inventory - Record Dossier</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/input_box_enlargement.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/action-icons.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/modals.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_reports.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/reports_extra.css') }}?v=4">
+    <!-- GLASS THEME (remove this line to revert to the flat theme) -->
+    <link rel="preload" as="image" href="{{ url_for('static', filename='cpsc_bg.jpg') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/glass-theme.css') }}?v=3">
+    <script src="{{ url_for('static', filename='js/action-icons.js') }}?v=5"></script>
+    <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/kpi-icons.js') }}"></script>
+</head>
+<body>
+    <div id="toast-container" class="toast-container">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+            {% for category, message in messages %}
+                <div class="toast-card toast-{{ category }}">
+                    <span class="toast-icon">
+                        {% if category == 'success' %}<svg class="act-icon toast-ico toast-ico-success" aria-hidden="true"><use href="#i-check"/></svg>{% elif category == 'error' or category == 'danger' %}<svg class="act-icon toast-ico toast-ico-error" aria-hidden="true"><use href="#i-x"/></svg>{% else %}<svg class="act-icon toast-ico toast-ico-info" aria-hidden="true"><use href="#i-bell"/></svg>{% endif %}
+                    </span>
+                    <span class="toast-message">{{ message }}</span>
+                    <button type="button" class="toast-close" onclick="this.parentElement.remove()">✕</button>
+                </div>
+            {% endfor %}
+        {% endif %}
+    {% endwith %}
+</div>
+
+    <!-- LEFT SIDEBAR (ADMIN PORTAL) -->
+    <!-- ===== SIDEBAR NAVIGATION (RBAC: Admin vs Staff, 9-button, 42px no-shift) ===== -->
+    <div class="sidebar">
+        <div>
+            <div class="sidebar-header">
+                <img class="sidebar-logo"
+                     src="{{ url_for('static', filename='cpsc_logo.png') }}"
+                     alt="CPSC Seal"
+                     onerror="this.src='https://upload.wikimedia.org/wikipedia/commons/e/ea/Camiguin_Polytechnic_State_College_logo.png'">
+                <div>
+                    <div class="school-title">Camiguin Polytechnic State College</div>
+                    <div class="school-subtitle">Balbagon, Mambajao, Camiguin</div>
+                </div>
+            </div>
+
+                        <div class="nav-menu">
+                <a href="{{ url_for('admin_dashboard') }}" class="nav-btn nav-sec-admin"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-dashboard"/></svg></span><span>Dashboard</span></a>
+                <div class="nav-group-label">Operations</div>
+                <a href="{{ url_for('pr_management') }}" class="nav-btn nav-sec-procurement"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-pr"/></svg></span><span>Submit PR</span></a>
+                <a href="{{ url_for('delivery_dashboard') }}" class="nav-btn nav-sec-procurement"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-iar"/></svg></span><span>Receive IAR</span></a>
+                <a href="{{ url_for('admin_withdraw_dashboard') }}" class="nav-btn nav-sec-operations"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-withdraw"/></svg></span><span>Withdraw</span></a>
+                <a href="{{ url_for('admin_return_dashboard') }}" class="nav-btn nav-sec-operations"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-return"/></svg></span><span>Return</span></a>
+                <div class="nav-group-label">Inventory</div>
+                <a href="{{ url_for('admin_inventory_dashboard') }}" class="nav-btn nav-sec-stocks"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-inventory"/></svg></span><span>Stock Inventory</span></a>
+                <div class="nav-group-label">Others</div>
+                <a href="{{ url_for('admin_products') }}" class="nav-btn nav-sec-stocks"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-product"/></svg></span><span>Product</span></a>
+                <a href="{{ url_for('reports_hub') }}" class="nav-btn nav-sec-others active"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-reports"/></svg></span><span>Reports</span></a>
+                <a href="{{ url_for('admin_users') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-users"/></svg></span><span>Users</span></a>
+                <a href="{{ url_for('admin_audit_log') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#i-clock"/></svg></span><span>Audit Log</span></a>
+                <a href="{{ url_for('admin_settings') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-settings"/></svg></span><span>Settings</span></a>
+            </div>
+        </div>
+
+        <div>
+            <a href="/logout" class="nav-btn logout-btn">
+                <span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-logout"/></svg></span>
+                <span>Log Out</span>
+            </a>
+            <div class="sidebar-footer">@ CPSC Production Office 2026</div>
+        </div>
+    </div>
+
+    <!-- MAIN WORKSPACE -->
+    <div class="main-wrapper">
+        <!-- ===== TOP HEADER (Live clock #live-clock + session user profile) ===== -->
+        <div class="top-header">
+            <div class="header-title-box">
+                <h1>Record Dossier</h1>
+                <div class="date-time-box" id="live-clock">Loading Date & Time...</div>
+            </div>
+            <div class="user-profile-box">
+                    <div class="notif-wrap">
+                        <button type="button" class="notif-bell" title="Notifications" aria-expanded="false" aria-label="Notifications"><svg class="act-icon" aria-hidden="true"><use href="#i-bell"/></svg>{% if notif_total|default(0) %}<span class="notif-badge">{{ notif_total if notif_total <= 99 else '99+' }}</span>{% endif %}</button>
+                        <div class="notif-panel">
+                            {% if notif_items|default([]) %}
+                            {% for n in notif_items %}
+                            <a class="notif-row" href="{{ n.url }}"><span class="notif-dot"></span><span class="notif-label">{{ n.label }}</span><strong>{{ n.count }}</strong></a>
+                            {% endfor %}
+                            {% else %}
+                            <div class="notif-empty">All caught up. Nothing needs attention.</div>
+                            {% endif %}
+                        </div>
+                    </div>
+                    <div class="user-block">
+                        <div>
+                            <div class="user-welcome">{{ user.full_name }}</div>
+                            <span class="user-pill">{{ user.role }}</span>
+                        </div>
+                        <a class="user-avatar-link" href="{{ url_for('admin_settings') }}" title="Open profile settings" aria-label="Open profile settings" style="display:inline-flex;border-radius:50%;text-decoration:none;color:inherit;flex:0 0 auto;"><div class="user-avatar">{% if avatar_url %}<img src="{{ avatar_url }}" alt="">{% else %}{{ user.full_name|initial }}{% endif %}</div></a>
+                    </div>
+                </div>
+        </div>
+
+        <div class="dashboard-container">
+
+            <!-- ===== LOOKUP ===== -->
+            <div class="control-card">
+                <form method="GET" action="{{ url_for('reports_record') }}" class="search-form">
+                    <div class="search-input-box fx21-field">
+                        <span class="search-ico"><svg class="act-icon" aria-hidden="true"><use href="#i-view"/></svg></span>
+                        <input type="text" name="q" class="effect-21" value="{{ query }}" placeholder="Search PR / IAR / RIS / Return number..." autocomplete="off">
+                        <span class="focus-border"><i></i></span>
+                    </div>
+                    <button type="submit" class="icon-btn">Open</button>
+                    <a href="{{ url_for('reports_hub', menu=1) }}" class="btn-action btn-view" title="Back to Reports Menu" aria-label="Back to Reports Menu"><svg class="act-icon" aria-hidden="true"><use href="#i-back"/></svg></a>
+                </form>
+            </div>
+
+            {% if dossier %}
+            <!-- ===== DOSSIER HEAD ===== -->
+            <div class="dossier-head">
+                <span class="dossier-icon"><svg class="act-icon" aria-hidden="true"><use href="#{{ dossier.icon }}"/></svg></span>
+                <div class="dossier-title">
+                    <div class="dossier-kind">{{ dossier.kind_label }}</div>
+                    <h2>{{ dossier.number }}</h2>
+                    <div class="dossier-date">{{ dossier.date_display }}</div>
+                </div>
+                <div class="dossier-state">
+                    {% for s in dossier.status_chain %}
+                        {% if loop.first %}
+                        <span class="badge badge-{{ (s.value or 'Pending')|lower }}">{{ s.value }}</span>
+                        {% else %}
+                        <span class="period-pill">{{ s.label }}: {{ s.value }}</span>
+                        {% endif %}
+                    {% endfor %}
+                </div>
+            </div>
+
+            <div class="dossier-actions">
+                <a class="btn-add-primary" href="{{ dossier.print_url }}" style="text-decoration:none;"><svg class="act-icon" aria-hidden="true"><use href="#i-print"/></svg> Print Official Sheet</a>
+                <a class="icon-btn" href="{{ dossier.open_url }}">Open in module list</a>
+            </div>
+
+            <!-- ===== DOSSIER BODY ===== -->
+            <div class="dossier-grid">
+                <div class="dossier-card is-scroll">
+                    <h3>Line Items ({{ dossier.lines|length }})</h3>
+                    {% if dossier.lines %}
+                    <div class="rpt-scroll-mirror" data-rpt-scroll-mirror aria-hidden="true"><div class="rpt-scroll-spacer"></div></div>
+                    <div class="rpt-table-scroll" data-rpt-scroll>
+                    <table class="dossier-table">
+                        <thead>
+                            <tr>
+                                {% for head in dossier.line_headers %}<th class="{{ head[1] }}">{{ head[0] }}</th>{% endfor %}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for line in dossier.lines %}
+                            <tr>
+                                {% for cell in line %}<td class="{{ dossier.line_headers[loop.index0][1] }}">{{ cell }}</td>{% endfor %}
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                        <tfoot>
+                            <tr>
+                                <td colspan="{{ dossier.line_headers|length - 1 }}" class="right">{{ dossier.line_total[0] }}</td>
+                                <td class="right">{{ dossier.line_total[1] }}</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                    </div>
+                    {% include "_pager.html" %}
+                    {% else %}
+                    <div class="empty-state"><p>This record has no line items.</p></div>
+                    {% endif %}
+                </div>
+
+                <div class="dossier-side">
+                    <div class="dossier-card">
+                        <h3>Details</h3>
+                        <div class="dossier-meta">
+                            {% for m in dossier.meta %}
+                            <div>
+                                <span class="meta-label">{{ m.label }}</span>
+                                <span class="meta-value">{{ m.value }}</span>
+                            </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+
+                    {% if dossier.fulfillment and dossier.fulfillment.lines %}
+                    <div class="dossier-card">
+                        <h3>Fulfillment</h3>
+                        <table class="dossier-table" style="min-width:0;">
+                            <thead>
+                                <tr><th>Item</th><th class="right">Requested</th><th class="right">Delivered</th><th>Progress</th></tr>
+                            </thead>
+                            <tbody>
+                                {% for f in dossier.fulfillment.lines %}
+                                <tr>
+                                    <td>{{ f.item_name }}{% if f.fund_source and f.fund_source != '—' %} <span class="fund-tag">{{ f.fund_source }}</span>{% endif %}</td>
+                                    <td class="right">{{ f.requested_qty }}</td>
+                                    <td class="right">{{ f.delivered_qty }}</td>
+                                    <td>
+                                        <div class="fulfill-wrap" title="{{ f.fulfillment_pct }}% fulfilled">
+                                            <div class="fulfill-bar"><div class="fulfill-fill" style="width: {{ f.fulfillment_pct }}%;"></div></div>
+                                            <span class="fulfill-pct">{{ f.fulfillment_pct }}%</span>
+                                        </div>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                            <tfoot>
+                                <tr>
+                                    <td>Total</td>
+                                    <td class="right">{{ dossier.fulfillment.totals.requested_qty }}</td>
+                                    <td class="right">{{ dossier.fulfillment.totals.delivered_qty }}</td>
+                                    <td><span class="fulfill-pct">{{ dossier.fulfillment.totals.fulfillment_pct }}%</span></td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                    {% endif %}
+
+                    <div class="dossier-card">
+                        <h3>Related Records</h3>
+                        {% if dossier.related %}
+                            {% for rel in dossier.related %}
+                            <a class="related-row" href="{{ rel.url }}">
+                                <span>
+                                    <span class="candidate-kind">{{ rel.kind_label }}</span><br>
+                                    <span class="related-relation">{{ rel.relation }}</span>
+                                </span>
+                                <span class="related-number">{{ rel.number }}</span>
+                            </a>
+                            {% endfor %}
+                        {% else %}
+                            <div class="empty-state"><p>Nothing is linked to this record.</p></div>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+
+            {% elif candidates %}
+            <!-- ===== MULTIPLE MATCHES ===== -->
+            <div class="dossier-card">
+                <h3>{{ candidates|length }} records match “{{ query }}”</h3>
+                {% for c in candidates %}
+                <a class="candidate-row" href="{{ c.url }}">
+                    <span>
+                        <span class="candidate-kind">{{ c.kind_label }}</span><br>
+                        <span class="candidate-number">{{ c.number }}</span>
+                    </span>
+                    <span class="candidate-date">{{ c.date }}</span>
+                    <span class="badge badge-{{ c.status|lower }}" style="margin-left:auto;">{{ c.status }}</span>
+                </a>
+                {% endfor %}
+            </div>
+
+            {% elif no_match %}
+            <!-- ===== NO MATCH ===== -->
+            <div class="dossier-card">
+                <div class="empty-state">
+                    <p>No record matches <strong>{{ query }}</strong>.<br>Try a full number such as PR-2026-10-17-049, IAR-2026-015, RIS-2026-10-17-026 or RET-2026-10-17-013.</p>
+                    <a class="empty-action" href="{{ url_for('reports_hub', menu=1) }}">Back to Reports →</a>
+                </div>
+            </div>
+
+            {% else %}
+            <!-- ===== FIRST VISIT ===== -->
+            <div class="dossier-card">
+                <div class="empty-state">
+                    <p>Type a document number above to open its dossier. The lookup accepts the full number or its short form (for example PR-049).</p>
+                    <a class="empty-action" href="{{ url_for('reports_hub', menu=1) }}">Browse the registers →</a>
+                </div>
+            </div>
+            {% endif %}
+
+        </div>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/ui_helpers.js') }}?v=4"></script>
+    <script src="{{ url_for('static', filename='js/filter-panel.js') }}?v=4"></script>
+    <script src="{{ url_for('static', filename='js/reports_table_scroll.js') }}?v=2"></script>
+</body>
+</html>

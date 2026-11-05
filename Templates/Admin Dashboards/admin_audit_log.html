@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CPSC Inventory - Audit Log</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/action-icons.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/modals.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/user_management.css') }}">
+    <!-- GLASS THEME (remove this line to revert to the flat theme) -->
+    <link rel="preload" as="image" href="{{ url_for('static', filename='cpsc_bg.jpg') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/table_sticky.css') }}?v=2">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/glass-theme.css') }}?v=3">
+    <script src="{{ url_for('static', filename='js/action-icons.js') }}?v=4"></script>
+    <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/kpi-icons.js') }}"></script>
+</head>
+<body>
+    <div id="toast-container" class="toast-container">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+            {% for category, message in messages %}
+                <div class="toast-card toast-{{ category }}">
+                    <span class="toast-icon">
+                        {% if category == 'success' %}<svg class="act-icon toast-ico toast-ico-success" aria-hidden="true"><use href="#i-check"/></svg>{% elif category == 'error' or category == 'danger' %}<svg class="act-icon toast-ico toast-ico-error" aria-hidden="true"><use href="#i-x"/></svg>{% else %}<svg class="act-icon toast-ico toast-ico-info" aria-hidden="true"><use href="#i-bell"/></svg>{% endif %}
+                    </span>
+                    <span class="toast-message">{{ message }}</span>
+                    <button type="button" class="toast-close" onclick="this.parentElement.remove()">✕</button>
+                </div>
+            {% endfor %}
+        {% endif %}
+    {% endwith %}
+</div>
+
+    <!-- SIDEBAR -->
+    <!-- ===== SIDEBAR NAVIGATION (RBAC: Admin vs Staff, 9-button) ===== -->
+    <div class="sidebar">
+        <div>
+            <div class="sidebar-header">
+                <img class="sidebar-logo" src="{{ url_for('static', filename='cpsc_logo.png') }}" alt="CPSC Seal" onerror="this.src='https://upload.wikimedia.org/wikipedia/commons/e/ea/Camiguin_Polytechnic_State_College_logo.png'">
+                <div>
+                    <div class="school-title">Camiguin Polytechnic State College</div>
+                    <div class="school-subtitle">Balbagon, Mambajao, Camiguin</div>
+                </div>
+            </div>
+
+                        <div class="nav-menu">
+                <a href="{{ url_for('admin_dashboard') }}" class="nav-btn nav-sec-admin"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-dashboard"/></svg></span><span>Dashboard</span></a>
+                <div class="nav-group-label">Operations</div>
+                <a href="{{ url_for('pr_management') }}" class="nav-btn nav-sec-procurement"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-pr"/></svg></span><span>Submit PR</span></a>
+                <a href="{{ url_for('delivery_dashboard') }}" class="nav-btn nav-sec-procurement"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-iar"/></svg></span><span>Receive IAR</span></a>
+                <a href="{{ url_for('admin_withdraw_dashboard') }}" class="nav-btn nav-sec-operations"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-withdraw"/></svg></span><span>Withdraw</span></a>
+                <a href="{{ url_for('admin_return_dashboard') }}" class="nav-btn nav-sec-operations"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-return"/></svg></span><span>Return</span></a>
+                <div class="nav-group-label">Inventory</div>
+                <a href="{{ url_for('admin_inventory_dashboard') }}" class="nav-btn nav-sec-stocks"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-inventory"/></svg></span><span>Stock Inventory</span></a>
+                <div class="nav-group-label">Others</div>
+                <a href="{{ url_for('admin_products') }}" class="nav-btn nav-sec-stocks"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-product"/></svg></span><span>Product</span></a>
+                <a href="{{ url_for('reports_hub') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-reports"/></svg></span><span>Reports</span></a>
+                <a href="{{ url_for('admin_users') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-users"/></svg></span><span>Users</span></a>
+                <a href="{{ url_for('admin_audit_log') }}" class="nav-btn nav-sec-others active"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#i-clock"/></svg></span><span>Audit Log</span></a>
+                <a href="{{ url_for('admin_settings') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-settings"/></svg></span><span>Settings</span></a>
+            </div>
+        </div>
+
+        <div>
+            <a href="/logout" class="nav-btn logout-btn"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-logout"/></svg></span><span>Log Out</span></a>
+            <div class="sidebar-footer">@ CPSC Production Office 2026</div>
+        </div>
+    </div>
+
+    <!-- MAIN WORKSPACE -->
+    <div class="main-wrapper">
+
+        <!-- ===== TOP HEADER (Live clock #live-clock + session user profile) ===== -->
+        <div class="top-header">
+            <div class="header-title-box">
+                <h1>Audit Log</h1>
+                <div class="date-time-box" id="live-clock">Loading Date & Time...</div>
+            </div>
+            <div class="user-profile-box">
+                    <div class="notif-wrap">
+                        <button type="button" class="notif-bell" title="Notifications" aria-expanded="false" aria-label="Notifications"><svg class="act-icon" aria-hidden="true"><use href="#i-bell"/></svg>{% if notif_total|default(0) %}<span class="notif-badge">{{ notif_total if notif_total <= 99 else '99+' }}</span>{% endif %}</button>
+                        <div class="notif-panel">
+                            {% if notif_items|default([]) %}
+                            {% for n in notif_items %}
+                            <a class="notif-row" href="{{ n.url }}"><span class="notif-dot"></span><span class="notif-label">{{ n.label }}</span><strong>{{ n.count }}</strong></a>
+                            {% endfor %}
+                            {% else %}
+                            <div class="notif-empty">All caught up. Nothing needs attention.</div>
+                            {% endif %}
+                        </div>
+                    </div>
+                    <div class="user-block">
+                        <div>
+                            <div class="user-welcome">{{ user.full_name }}</div>
+                            <span class="user-pill">{{ user.role }}</span>
+                        </div>
+                        <a class="user-avatar-link" href="{{ url_for('admin_settings') }}" title="Open profile settings" aria-label="Open profile settings" style="display:inline-flex;border-radius:50%;text-decoration:none;color:inherit;flex:0 0 auto;"><div class="user-avatar">{% if avatar_url %}<img src="{{ avatar_url }}" alt="">{% else %}{{ user.full_name|initial }}{% endif %}</div></a>
+                    </div>
+                </div>
+        </div>
+
+        <div class="dashboard-container">
+
+            <!-- ROW 0: Audit KPI cards (whole table, never filtered) -->
+            <section class="dashboard-card-container transparent-section">
+                <div class="cards-grid">
+                    <div class="metric-card">
+                        <div class="metric-main">
+                            <div class="metric-icon-box"><span class="metric-badge badge-blue"><svg class="kpi-icon" aria-hidden="true"><use href="#k-checks"/></svg></span></div>
+                            <div class="metric-text">
+                                <div class="metric-title">Total Events</div>
+                                <div class="metric-value">{{ audit_kpi.total | default(0) }}</div>
+                            </div>
+                        </div>
+                        <div class="metric-sub">Every recorded event</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-main">
+                            <div class="metric-icon-box"><span class="metric-badge badge-green"><svg class="kpi-icon" aria-hidden="true"><use href="#k-check"/></svg></span></div>
+                            <div class="metric-text">
+                                <div class="metric-title">Today</div>
+                                <div class="metric-value">{{ audit_kpi.today | default(0) }}</div>
+                            </div>
+                        </div>
+                        <div class="metric-sub">Events since midnight</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-main">
+                            <div class="metric-icon-box"><span class="metric-badge badge-amber"><svg class="kpi-icon" aria-hidden="true"><use href="#k-pending"/></svg></span></div>
+                            <div class="metric-text">
+                                <div class="metric-title">Last 7 Days</div>
+                                <div class="metric-value">{{ audit_kpi.week | default(0) }}</div>
+                            </div>
+                        </div>
+                        <div class="metric-sub">Rolling week</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-main">
+                            <div class="metric-icon-box"><span class="metric-badge badge-red"><svg class="kpi-icon" aria-hidden="true"><use href="#k-reject"/></svg></span></div>
+                            <div class="metric-text">
+                                <div class="metric-title">Failed Sign-ins</div>
+                                <div class="metric-value">{{ audit_kpi.failed | default(0) }}</div>
+                            </div>
+                        </div>
+                        <div class="metric-sub">Rejected logins on record</div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- SEARCH AND FILTER CONTROLS BAR -->
+            <div class="control-card">
+                <form method="GET" action="/admin/audit" class="search-form" id="filter-form">
+                    <div class="search-input-box fx21-field">
+                        <span class="search-ico"><svg class="act-icon" aria-hidden="true"><use href="#i-view"/></svg></span>
+                        <input type="text" name="search" class="effect-21" value="{{ search }}" placeholder="Search user, action, path, detail, or IP" autocomplete="off">
+                        <span class="focus-border"><i></i></span>
+                    </div>
+                    <button type="submit" class="icon-btn">Search</button>
+                    <a href="/admin/audit" class="btn-action btn-view" title="Refresh List"><svg class="act-icon" aria-hidden="true"><use href="#i-refresh"/></svg></a>
+                </form>
+
+                <div class="filter-controls">
+                    <div class="filter-wrap">
+                        <button type="button" class="btn-action btn-view filter-btn" title="Filters" aria-expanded="false" aria-label="Filters"><svg class="act-icon" aria-hidden="true"><use href="#i-filter"/></svg>{% if active_filter_count %}{% if pager and pager.total %}<span class="filter-count">{{ pager.total }}</span>{% else %}<span class="filter-dot"></span>{% endif %}{% endif %}</button>
+                        <div class="filter-panel">
+                            <form method="GET" action="/admin/audit">
+                                <input type="hidden" name="search" value="{{ search }}">
+                                <div class="filter-panel-head"><span class="filter-panel-title">Filters</span><a class="filter-clear-link" href="{{ '/admin/audit?search=' + search if search else '/admin/audit' }}">Clear</a></div>
+                                <div class="filter-field">
+                                    <label for="fPeriod-audit">Period</label>
+                                    <div class="fx21-field"><select id="fPeriod-audit" name="period" class="effect-21">
+                                        <option value="all" {% if period == 'all' %}selected{% endif %}>All time</option>
+                                        <option value="today" {% if period == 'today' %}selected{% endif %}>Today</option>
+                                        <option value="7d" {% if period == '7d' %}selected{% endif %}>Last 7 days</option>
+                                        <option value="30d" {% if period == '30d' %}selected{% endif %}>Last 30 days</option>
+                                    </select><span class="focus-border"><i></i></span></div>
+                                </div>
+                                <div class="filter-field">
+                                    <label for="fCategory-audit">Event Type</label>
+                                    <div class="fx21-field"><select id="fCategory-audit" name="category" class="effect-21">
+                                        <option value="all" {% if category == 'all' %}selected{% endif %}>All events</option>
+                                        <option value="auth" {% if category == 'auth' %}selected{% endif %}>Sign-in &amp; sign-out</option>
+                                        <option value="data" {% if category == 'data' %}selected{% endif %}>Data changes</option>
+                                    </select><span class="focus-border"><i></i></span></div>
+                                </div>
+                                <div class="filter-actions">
+                                    <button type="button" class="btn-modal-cancel" data-filter-cancel>Cancel</button>
+                                    <button type="submit" class="btn-modal-save btn-confirm-go">Apply Filters</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- AUDIT TRAIL TABLE (read-only: no edit or delete actions) -->
+            <div class="table-card table-scroll-card">
+                <div class="table-scroll-mirror" data-table-scroll-mirror aria-hidden="true"><div class="table-scroll-spacer"></div></div>
+                <div class="table-scroll-host" data-table-scroll>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>When</th>
+                            <th>User</th>
+                            <th>Role</th>
+                            <th>Action</th>
+                            <th>Record</th>
+                            <th>Detail</th>
+                            <th>IP</th>
+                            <th>Status</th>
+                            <th>View</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% if rows %}
+                            {% for a in rows %}
+                            <tr>
+                                <td>{{ a.created_at|ph_datetime }}</td>
+                                <td><strong>{{ a.username or '—' }}</strong></td>
+                                <td>{{ a.role or '—' }}</td>
+                                <td title="{{ a.action }}">{{ a.action_label }}</td>
+                                <td>{{ a.entity_label }}{% if a.entity_id %} #{{ a.entity_id }}{% endif %}</td>
+                                <td>{% if a.detail %}<span title="{{ a.detail }}">{{ a.detail[:90] }}{% if a.detail|length > 90 %}…{% endif %}</span>{% else %}—{% endif %}</td>
+                                <td>{{ a.ip or '—' }}</td>
+                                <td>
+                                    {% if a.status is none %}
+                                        —
+                                    {% elif a.status >= 400 %}
+                                        <span class="badge badge-rejected">{{ a.status }}</span>
+                                    {% elif a.status >= 300 %}
+                                        <span class="badge badge-pending">{{ a.status }}</span>
+                                    {% else %}
+                                        <span class="badge badge-approved">{{ a.status }}</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <div class="action-cell">
+                                        <button type="button" class="btn-action btn-view" title="View event"
+                                                data-log-id="{{ a.log_id }}"
+                                                data-time="{{ a.created_at|ph_datetime }}"
+                                                data-user="{{ a.username or '—' }}"
+                                                data-role="{{ a.role or '—' }}"
+                                                data-action="{{ a.action_label }}"
+                                                data-action-raw="{{ a.action }}"
+                                                data-entity="{{ a.entity_label }}{% if a.entity_id %} #{{ a.entity_id }}{% endif %}"
+                                                data-detail="{{ a.detail or '—' }}"
+                                                data-ip="{{ a.ip or '—' }}"
+                                                data-method="{{ a.method or '—' }}"
+                                                data-path="{{ a.path or '—' }}"
+                                                data-status="{{ a.status if a.status is not none else '—' }}"
+                                                onclick="openAuditModal(this)"><svg class="act-icon" aria-hidden="true"><use href="#i-view"/></svg></button>
+                                    </div>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        {% else %}
+                            <tr>
+                                <td colspan="9" style="text-align: center; color: #888; padding: 25px;">
+                                    No audit events match these filters.
+                                </td>
+                            </tr>
+                        {% endif %}
+                    </tbody>
+                </table>
+                </div>
+                {% include "_pager.html" %}
+            </div>
+
+        </div>
+
+    </div>
+
+    <!-- AUDIT EVENT DETAIL MODAL (body level, read-only) -->
+    <div id="audit-detail-modal" class="modal-overlay hidden" data-bs-backdrop="static" data-bs-keyboard="false">
+        <div class="modal-box" style="width:720px; max-width:95%;">
+            <div class="modal-header">
+                <h3>Audit Event <span id="ad-id" style="font-size:13px;color:#6b7d8f;"></span></h3>
+            </div>
+            <div style="max-height:60vh;overflow:auto;font-size:12.5px;">
+                <div style="display:grid;grid-template-columns:130px minmax(0,1fr);gap:8px 12px;background:#f8fcff;border:1px solid #e2f0fb;border-radius:8px;padding:14px;word-break:break-word;">
+                    <strong>When</strong><span id="ad-time">—</span>
+                    <strong>User</strong><span id="ad-user">—</span>
+                    <strong>Role</strong><span id="ad-role">—</span>
+                    <strong>Action</strong><span id="ad-action">—</span>
+                    <strong>Endpoint</strong><span id="ad-action-raw" style="font-family:monospace;font-size:11.5px;">—</span>
+                    <strong>Record</strong><span id="ad-entity">—</span>
+                    <strong>Detail</strong><span id="ad-detail" style="white-space:pre-wrap;">—</span>
+                    <strong>IP address</strong><span id="ad-ip">—</span>
+                    <strong>Method</strong><span id="ad-method">—</span>
+                    <strong>Path</strong><span id="ad-path" style="font-family:monospace;font-size:11.5px;">—</span>
+                    <strong>Status</strong><span id="ad-status">—</span>
+                </div>
+            </div>
+            <div class="modal-buttons" style="justify-content:flex-end;">
+                <button type="button" class="btn-modal-cancel" onclick="closeAuditModal()">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/ui_helpers.js') }}?v=4"></script>
+    <script src="{{ url_for('static', filename='js/filter-panel.js') }}?v=4"></script>
+    <script src="{{ url_for('static', filename='js/audit_logic.js') }}?v=1"></script>
+
+    <script src="{{ url_for('static', filename='js/table_sticky_scroll.js') }}?v=1"></script>
+</body>
+</html>

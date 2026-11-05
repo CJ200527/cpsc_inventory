@@ -1,0 +1,120 @@
+/* table_sticky.css — pinned record headers + ONE horizontal bar, everywhere.
+
+   Same contract as the Reports registers (reports_extra.css), exposed under
+   neutral class names so the module dashboards can opt in without borrowing
+   the report scope:
+
+   - `.table-scroll-host` clips horizontally but is NOT a scrollport, so a
+     `thead th` with `position: sticky` resolves against `.main-wrapper` —
+     the same scroller the page header uses. `overflow-x: auto` here would
+     make the wrapper the sticky ancestor and bury the header.
+   - The mirror bar above the table is the only horizontal control; the table
+     is panned with `translateX` by `table_sticky_scroll.js`.
+   - `@supports not (overflow: clip)` keeps the old scrollLeft two-bar path
+     for browsers without clip (the header cannot stick there, but sideways
+     access still works).
+
+   Modal item tables need no wrapper: their modal body is already the scroll
+   container, so `thead th { top: 0 }` pins the header inside it. */
+
+.table-card.table-scroll-card { overflow: visible; }
+
+.table-scroll-host {
+    width: 100%;
+    overflow-x: clip;
+    overflow-y: visible;
+}
+@supports not (overflow: clip) {
+    .table-scroll-host {
+        overflow-x: auto;
+        overflow-y: hidden;
+    }
+}
+
+.table-scroll-mirror {
+    display: none;
+    position: sticky;
+    top: var(--table-mirror-top, 100px);
+    z-index: 8;
+    overflow-x: auto;
+    overflow-y: hidden;
+    height: 16px;
+    margin: 0 0 8px;
+    border-radius: 4px;
+}
+.table-scroll-mirror.is-active { display: block; }
+.table-scroll-mirror::-webkit-scrollbar { height: 8px; }
+.table-scroll-mirror::-webkit-scrollbar-track { background: transparent; }
+.table-scroll-mirror::-webkit-scrollbar-thumb { background: #c5dbe8; border-radius: 4px; }
+.table-scroll-mirror::-webkit-scrollbar-thumb:hover { background: #b3cede; }
+.table-scroll-spacer { height: 1px; }
+
+.table-scroll-card thead th {
+    position: sticky;
+    top: var(--table-sticky-top, 100px);
+    z-index: 3;
+}
+
+/* --- Modal line-item tables -------------------------------------------------
+   .pr-modal-body / .delivery-modal-body / the large-modal .modal-body already
+   own vertical scrolling, so the table header only has to pin to their top.
+   This covers the create/edit item tables for PR, IAR, Withdraw and Return. */
+.pr-modal-body .item-table thead th,
+.delivery-modal-body .item-table thead th,
+.pr-modal-large .modal-body .item-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+}
+
+/* Product-catalog modals can carry a wide item list too. */
+.modal-box .item-table thead th { position: sticky; top: 0; z-index: 3; }
+
+/* --- Pager (module lists + report registers, shared contract) -------------
+   Rendered by Templates/_pager.html after the table's scroll host. Server-side
+   links keep every filter in the query string; "All" is per_page=0. */
+.pager-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 18px;
+    flex-wrap: wrap;
+    padding: 12px 16px;
+    border-top: 1px solid #e2eef6;
+    font-size: 13px;
+    color: #33556b;
+}
+.pager-summary strong { color: #0d47a1; font-weight: 700; }
+.pager-pages { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pager-btn {
+    min-width: 32px;
+    height: 32px;
+    padding: 0 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid #d0dbe5;
+    border-radius: 8px;
+    background: #ffffff;
+    color: #33556b;
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+    line-height: 1;
+}
+a.pager-btn:hover { background: #53c5f1; border-color: #53c5f1; color: #ffffff; }
+.pager-btn.is-current { background: #e1f3fe; border-color: #53c5f1; color: #0d47a1; }
+.pager-btn.is-disabled { opacity: 0.45; cursor: not-allowed; }
+.pager-size { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+.pager-size select {
+    height: 32px;
+    padding: 0 8px;
+    border: 1px solid #d0dbe5;
+    border-radius: 8px;
+    background: #ffffff;
+    color: #33556b;
+    font-size: 13px;
+}
+@media (max-width: 640px) {
+    .pager-bar { justify-content: center; }
+}

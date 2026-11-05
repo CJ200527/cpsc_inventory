@@ -10,6 +10,11 @@
 Flask>=3.1,<4
 mysql-connector-python>=9,<27
 openpyxl>=3.1,<4
+Pillow>=10          # avatar upload: decode, centre-crop, re-encode
+
+# Production server. `python App.py` (Werkzeug dev server) still works without
+# it for the local demo; `python scripts\run_production.py` needs this installed.
+waitress>=3,<4
 
 # Tests use the standard library only (`python -m unittest`), so there is no
 # test-only requirement here on purpose: the demo machine has no internet.

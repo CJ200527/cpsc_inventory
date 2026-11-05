@@ -194,5 +194,106 @@ class BucketLabelTests(unittest.TestCase):
         self.assertFalse(any("'" in label for label in labels))
 
 
+class ActivityFilterTests(unittest.TestCase):
+    """The Recent Activity card's own filter (period + activity type)."""
+
+    def parse(self, args):
+        return App._admin_activity_filter(args)
+
+    def test_defaults_are_today_and_all_activity(self):
+        sc = self.parse({})
+        self.assertEqual((sc["period"], sc["type"]), ("today", "all"))
+        self.assertEqual(sc["label"], "Today")
+        self.assertEqual(sc["count"], 0)
+        self.assertEqual(sc["params"], {})
+
+    def test_known_values_pass_through(self):
+        sc = self.parse({"act_period": "30d", "act_type": "iar"})
+        self.assertEqual((sc["period"], sc["type"]), ("30d", "iar"))
+        self.assertEqual(sc["label"], "Last 30 Days")
+        self.assertEqual(sc["type_label"], "IARs")
+        self.assertEqual(sc["count"], 2)
+        self.assertEqual(sc["params"],
+                         {"act_period": "30d", "act_type": "iar"})
+
+    def test_unknown_values_degrade_to_the_defaults(self):
+        sc = self.parse({"act_period": "yesterday", "act_type": "users"})
+        self.assertEqual((sc["period"], sc["type"]), ("today", "all"))
+        self.assertEqual(sc["count"], 0)
+
+    def test_count_reflects_only_non_default_settings(self):
+        self.assertEqual(self.parse({"act_period": "7d"})["count"], 1)
+        self.assertEqual(self.parse({"act_type": "return"})["count"], 1)
+
+    def test_every_period_and_type_has_a_label(self):
+        self.assertEqual(set(App._ADMIN_ACT_PERIODS),
+                         {"today", "7d", "30d", "all"})
+        self.assertEqual(set(App._ADMIN_ACT_TYPE_LABELS),
+                         {"all", "pr", "iar", "withdraw", "return"})
+        for key, (_, predicate) in App._ADMIN_ACT_PERIODS.items():
+            if key != "all":
+                self.assertIn("{col}", predicate)
+
+    def test_every_branch_module_is_filterable(self):
+        keys = {branch[0] for branch in App._ADMIN_ACT_BRANCHES}
+        self.assertEqual(keys, {"pr", "iar", "withdraw", "return"})
+
+
+class ActivityCardTemplateTests(unittest.TestCase):
+    """The card renders one funnel, one body-level panel and no hardcoded
+    'Today' label - the whole point of the 2026-11-03 change."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.doc = (Path(__file__).resolve().parents[1]
+                   / "Templates" / "Admin Dashboards" / "admin_dashboard.html"
+                   ).read_text(encoding="utf-8")
+        cls.app_src = (Path(__file__).resolve().parents[1] / "App.py"
+                       ).read_text(encoding="utf-8")
+
+    def test_card_has_a_funnel_pointing_at_the_activity_panel(self):
+        self.assertIn('aria-controls="activity_filter_panel"', self.doc)
+        self.assertIn('id="activity_filter_panel"', self.doc)
+
+    def test_panel_is_rendered_once_and_carries_both_chart_scopes(self):
+        self.assertEqual(
+            self.doc.count("{{ activity_filter_panel("), 1)
+        self.assertIn("{% for k, v in pr_scope.params.items() %}", self.doc)
+        self.assertIn("{% for k, v in wd_scope.params.items() %}", self.doc)
+
+    def test_chart_panels_carry_the_activity_filter_through(self):
+        self.assertIn(
+            "filter_panel('pr', pr_scope, wd_scope, year_options, act_scope, pr_clear_params)",
+            self.doc)
+        self.assertIn(
+            "filter_panel('wd', wd_scope, pr_scope, year_options, act_scope, wd_clear_params)",
+            self.doc)
+
+    def test_clear_links_use_premerged_params(self):
+        """Jinja allows only one ** expansion per call, so the route merges."""
+        self.assertNotIn("**other.params, **act.params", self.doc)
+        self.assertNotIn("**pr_scope.params, **wd_scope.params", self.doc)
+        self.assertIn("act_clear_params", self.app_src)
+        self.assertIn("pr_clear_params", self.app_src)
+        self.assertIn("wd_clear_params", self.app_src)
+
+    def test_label_and_empty_state_follow_the_filter(self):
+        self.assertIn("{{ act_scope.label }}", self.doc)
+        self.assertIn("No activity in this view.", self.doc)
+        self.assertNotIn("No activity recorded today.", self.doc)
+        self.assertNotIn('<span class="card-count">Today', self.doc)
+
+    def test_route_builds_the_query_from_the_allowlisted_branches(self):
+        self.assertIn("_admin_activity_filter(request.args)", self.app_src)
+        self.assertIn('predicate = _ADMIN_ACT_PERIODS[act_scope["period"]]', self.app_src)
+        self.assertIn("if act_scope[\"type\"] in (\"all\", key)", self.app_src)
+
+    def test_product_save_flashes_use_the_system_wording(self):
+        self.assertIn("Product '{product_name}' saved.", self.app_src)
+        self.assertIn("Product PRD-{target_id:03d} saved.", self.app_src)
+        self.assertNotIn("Product '{product_name}' added!", self.app_src)
+        self.assertNotIn("Product PRD-{target_id:03d} updated!", self.app_src)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

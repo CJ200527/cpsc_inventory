@@ -23,19 +23,31 @@ import os
 import re
 import secrets
 import sys
+import threading
+import time
 import uuid
 from datetime import datetime, date, timedelta
+from urllib.parse import urlsplit
 
 # --- Third-Party Imports ---
-from flask import Flask, render_template, request, redirect, url_for, session, flash, send_file, jsonify  # Flask = micro-framework, Jinja2 templating, session
+from flask import Flask, render_template, request, redirect, url_for, session, flash, send_file, jsonify, abort, Response  # Flask = micro-framework, Jinja2 templating, session
+from jinja2 import TemplateNotFound
 
 # --- Local Application Imports (after sys.path setup) ---
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 USER_MANAGEMENT_DIR = os.path.join(BASE_DIR, "CRUD_Operations", "User_Authentication_and_Management")
 if USER_MANAGEMENT_DIR not in sys.path:
-    sys.path.insert(0, USER_MANAGEMENT_DIR)  # Allows `from db import` and `from crud_* import` from subfolder
+    sys.path.insert(0, USER_MANAGEMENT_DIR)  # Allows `from crud_* import` from subfolder
 
-from db import get_db_connection  # Central MySQL connector (auto-creates DB if missing)
+from core.logging_setup import configure_logging  # M5: rotating file log, one config for the process
+
+configure_logging()
+
+from core.db import get_db_connection, check_connection  # Central MySQL connector
+from crud_audit import (ensure_audit_table, record_event,
+                        get_audit_rows, get_audit_count, get_audit_summary,
+                        AUDIT_AREAS, get_area_label)  # M5: append-only audit trail
+from crud_notifications import clear_notification_cache  # M4: bell TTL cache invalidation
 
 from crud_users import (
     register_user,
@@ -48,6 +60,8 @@ from crud_users import (
     reset_password_verified,
     verify_user_password,
     ensure_user_profile_columns,
+    ensure_password_column_capacity,
+    migrate_plaintext_passwords,
     get_user_profile,
     update_own_profile,
     set_profile_picture,
@@ -110,7 +124,20 @@ from crud_delivery import (
 )
 
 # --- IMPORTS FOR COMPARATIVE REPORT (per-PR fulfillment ledger, read-only) ---
-from crud_reports import get_comparative_rows, get_merged_comparison, get_pr_fulfillment
+from crud_reports import (
+    get_comparative_rows,
+    get_merged_comparison,
+    get_pr_fulfillment,
+    get_stock_movement_rows,
+    resolve_record,
+    get_related_records,
+)
+
+# --- REPORTS REGISTRY (one definition per register; screen + print + tests) ---
+from core import report_specs, report_csv
+
+# --- SCREEN PAGINATION (queries stay filter-complete; only the page is sliced) ---
+from core.pagination import paginate
 
 # --- IMPORTS FOR INVENTORY MODULE (Live ledger) ---
 from crud_inventory import get_inventory_summary, get_inventory_items, get_inventory_categories
@@ -149,19 +176,72 @@ from crud_pr_import import parse_pr_workbook, build_pr_template_bytes
 # Initialize Flask Application
 app = Flask(__name__)
 
-# Secret key required by Flask to handle user sessions and flash notification messages
-app.secret_key = os.environ.get("FLASK_SECRET_KEY", "cpsc_inventory_secret_key_change_me_in_production")
+# --- Session signing key (C1) ---
+# A shared/hardcoded key let anyone forge a session cookie and become Admin.
+# Order: FLASK_SECRET_KEY env var, then a per-install key file that is created
+# once and gitignored. The key file survives restarts (sessions stay valid) and
+# is never committed. A failed write still yields a random key for this process.
+INSTANCE_DIR = os.path.join(BASE_DIR, "instance")
+SECRET_KEY_FILE = os.path.join(INSTANCE_DIR, "secret_key")
+
+
+def _load_secret_key():
+    env_key = (os.environ.get("FLASK_SECRET_KEY") or "").strip()
+    if env_key:
+        return env_key
+    try:
+        with open(SECRET_KEY_FILE, "r", encoding="utf-8") as fh:
+            stored = fh.read().strip()
+        if len(stored) >= 32:
+            return stored
+    except OSError:
+        pass
+    generated = secrets.token_urlsafe(48)
+    try:
+        os.makedirs(INSTANCE_DIR, exist_ok=True)
+        with open(SECRET_KEY_FILE, "w", encoding="utf-8") as fh:
+            fh.write(generated)
+        try:
+            os.chmod(SECRET_KEY_FILE, 0o600)
+        except OSError:
+            pass
+    except OSError as err:
+        print(f"[security] could not persist session key, using ephemeral key: {err}")
+    return generated
+
+
+app.secret_key = _load_secret_key()
+
+# Session cookie hardening. SameSite=Lax stops a cross-site form POST from
+# carrying the session; Secure is opt-in because the demo runs on plain HTTP.
+_TRUE_VALUES = {"1", "true", "yes", "on"}
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=(os.environ.get("SESSION_COOKIE_SECURE", "").strip().lower() in _TRUE_VALUES),
+    PERMANENT_SESSION_LIFETIME=timedelta(hours=12),
+)
 
 # Initialize settings table + defaults once at startup
 with app.app_context():
     ensure_settings_table()
     init_default_settings()
     ensure_user_profile_columns()
+    ensure_audit_table()
+    # Hash migration is gated on the column really being wide enough: writing a
+    # 162-char hash into VARCHAR(50) would truncate it and lock everyone out.
+    if ensure_password_column_capacity():
+        migrate_plaintext_passwords()
 
 # Avatar uploads: hard ceiling on the whole request body. Generous enough for
-# the PR Excel import (.xlsx), while the avatar route enforces its own 2 MB cap.
+# the PR Excel import (.xlsx) and for a 10 MB avatar plus multipart overhead,
+# while the avatar route enforces its own 10 MB cap.
 app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024
-AVATAR_MAX_BYTES = 2 * 1024 * 1024
+AVATAR_MAX_BYTES = 10 * 1024 * 1024
+# The image is fully decoded (crop + LANCZOS resize) before re-encoding, so a
+# small file can still describe an enormous canvas. 50 MP is ~10x anything a
+# 256x256 avatar needs and keeps a decompression bomb from exhausting memory.
+AVATAR_MAX_PIXELS = 50_000_000
 AVATAR_SUBDIR = os.path.join("uploads", "avatars")
 AVATAR_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 AVATAR_SIZE = 256
@@ -169,11 +249,212 @@ AVATAR_SIZE = 256
 
 # Helper function to render template regardless of whether it's in a subfolder or root templates directory
 def safe_render_template(subfolder_template, **kwargs):
+    """Render a subfolder template, falling back to its bare file name.
+
+    Only `TemplateNotFound` triggers the fallback. It used to catch every
+    Exception, so a broken template or a bad context variable retried the same
+    render and hid the real traceback (M6). Anything else now propagates to
+    the 500 handler, which logs it.
+    """
     try:
         return render_template(subfolder_template, **kwargs)
-    except Exception:
+    except TemplateNotFound:
         direct_template = subfolder_template.split("/")[-1]
+        app.logger.info("template %s not found; falling back to %s",
+                        subfolder_template, direct_template)
         return render_template(direct_template, **kwargs)
+
+
+# --- Same-origin helpers (C3) ---
+def _same_origin_url(url):
+    """Return `url` when it stays on this host, else None.
+
+    Accepts paths and http/https URLs whose netloc matches the Host header.
+    Rejects protocol-relative `//host`, `javascript:` and any other host.
+    """
+    if not url:
+        return None
+    try:
+        target = urlsplit(url)
+    except ValueError:
+        return None
+    if target.scheme and target.scheme not in ("http", "https"):
+        return None
+    if target.netloc:
+        if target.netloc.lower() != (request.host or "").lower():
+            return None
+        return url
+    if not url.startswith("/") or url.startswith("//"):
+        return None
+    return url
+
+
+def _back(fallback_url):
+    """Redirect to the same-origin Referer, else to `fallback_url`.
+
+    `request.referrer` is attacker-controlled; using it raw was an open
+    redirect. Never call redirect(request.referrer) directly again.
+    """
+    return redirect(_same_origin_url(request.referrer) or fallback_url)
+
+
+@app.before_request
+def _csrf_origin_guard():
+    """Reject cross-site state-changing requests.
+
+    Browsers attach Origin (or at least Referer) to cross-site form posts, and
+    when present it must name this host. A request carrying neither header is
+    a non-browser client (curl, verifier scripts), which cannot be CSRF'd, so
+    it is allowed. SameSite=Lax on the session cookie is the second layer.
+    """
+    if request.method not in ("POST", "PUT", "PATCH", "DELETE"):
+        return None
+    source = request.headers.get("Origin") or request.headers.get("Referer")
+    if not source:
+        return None
+    if _same_origin_url(source) is None:
+        abort(403, description="Cross-site request blocked: origin did not match this site.")
+    return None
+
+
+# --- Security headers (M10) ---
+# The CSP keeps scripts, stylesheets and connections on this origin. Inline
+# style attributes and the app's small inline scripts are allowed because the
+# templates are built around them; the value here is blocking REMOTE script
+# injection, framing and MIME sniffing, not auditing the inline markup.
+# `img-src https:` keeps the login page's decorative Unsplash fallback and the
+# logo's Wikimedia fallback working; local assets are the primary source.
+_SECURITY_CSP = (
+    "default-src 'self'; "
+    "img-src 'self' data: https:; "
+    "style-src 'self' 'unsafe-inline'; "
+    "script-src 'self' 'unsafe-inline'; "
+    "font-src 'self' data:; "
+    "connect-src 'self'; "
+    "form-action 'self'; "
+    "base-uri 'self'; "
+    "frame-ancestors 'self'"
+)
+
+
+@app.after_request
+def _security_headers(response):
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
+    response.headers.setdefault("Content-Security-Policy", _SECURITY_CSP)
+    return response
+
+
+# --- Audit trail + bell cache invalidation (M4/M5) ---
+# Every state-changing request is recorded with the endpoint name, its first
+# path argument, the acting user and the response status. Authentication is
+# excluded because "302" cannot distinguish a good login from a bad one; the
+# login/logout routes write their own explicit events.
+_AUDIT_EXEMPT_ENDPOINTS = {"login", "logout", "static"}
+
+
+def _audit_target():
+    """(entity, entity_id) from the matched route arguments, e.g. ('pr_id', 12)."""
+    for key, value in (request.view_args or {}).items():
+        if isinstance(value, (int, float, str)):
+            return key, value
+    return None, None
+
+
+@app.after_request
+def _audit_state_change(response):
+    if request.method not in ("POST", "PUT", "PATCH", "DELETE"):
+        return response
+    clear_notification_cache()
+    endpoint = request.endpoint or "unknown"
+    if endpoint in _AUDIT_EXEMPT_ENDPOINTS:
+        return response
+    entity, entity_id = _audit_target()
+    try:
+        record_event(
+            action=endpoint,
+            entity=entity,
+            entity_id=entity_id,
+            user_id=session.get("user_id"),
+            username=session.get("username"),
+            role=session.get("role"),
+            ip=request.remote_addr,
+            method=request.method,
+            path=request.full_path if request.query_string else request.path,
+            status=response.status_code,
+        )
+    except Exception:
+        app.logger.exception("audit hook failed for %s", endpoint)
+    return response
+
+
+# --- Failed-auth throttle (H2) ---
+# In-process and thread-safe: enough for a single-server deployment, and it
+# resets on restart by design (a restart is an admin action, not an attack).
+# A learner typing a wrong password five times waits five minutes; an attacker
+# guessing online hits the same wall. Counters are keyed per username AND per
+# client address, so one account cannot be hammered from one place and one
+# address cannot spray many accounts.
+_THROTTLE_RULES = {
+    "login": (5, 300, 300),
+    "login-ip": (25, 300, 300),
+    "reset": (5, 900, 900),
+    "reset-ip": (15, 900, 900),
+}
+_THROTTLE_LOCK = threading.Lock()
+_THROTTLE_STATE = {}
+
+
+def _throttle_keys(scope, identifier):
+    return [f"{scope}:{(identifier or '').strip().lower()}", f"{scope}-ip:{request.remote_addr or ''}"]
+
+
+def _throttle_wait(keys):
+    """Seconds the caller must wait, or 0 when not locked out."""
+    now = time.monotonic()
+    longest = 0.0
+    with _THROTTLE_LOCK:
+        for key in keys:
+            entry = _THROTTLE_STATE.get(key)
+            if entry and entry["locked_until"] > now:
+                longest = max(longest, entry["locked_until"] - now)
+    return int(longest) + 1 if longest > 0 else 0
+
+
+def _throttle_note_failure(keys):
+    now = time.monotonic()
+    with _THROTTLE_LOCK:
+        for key in keys:
+            scope = key.split(":", 1)[0]
+            limit, window, lockout = _THROTTLE_RULES.get(scope, (5, 300, 300))
+            entry = _THROTTLE_STATE.get(key)
+            if not entry or now - entry["first"] > window:
+                entry = {"count": 0, "first": now, "locked_until": 0.0}
+            entry["count"] += 1
+            if entry["count"] >= limit:
+                entry["locked_until"] = now + lockout
+                entry["count"] = 0
+                entry["first"] = now
+            _THROTTLE_STATE[key] = entry
+        if len(_THROTTLE_STATE) > 2000:
+            stale = [k for k, v in _THROTTLE_STATE.items() if v["locked_until"] <= now]
+            for key in stale:
+                _THROTTLE_STATE.pop(key, None)
+
+
+def _throttle_clear(keys):
+    with _THROTTLE_LOCK:
+        for key in keys:
+            _THROTTLE_STATE.pop(key, None)
+
+
+def _throttle_message(seconds):
+    minutes = (int(seconds) + 59) // 60
+    if minutes <= 1:
+        return "Too many failed attempts. Please wait about a minute and try again."
+    return f"Too many failed attempts. Please wait about {minutes} minutes and try again."
 
 
 @app.template_filter("ph_datetime")
@@ -273,14 +554,32 @@ def login():
         if not username or not password:
             flash("Username and password are required. Please fill in all fields.", "error")
             return safe_render_template("LogIn and Registration/Loginpage.html")
+        throttle_keys = _throttle_keys("login", username)
+        wait = _throttle_wait(throttle_keys)
+        if wait:
+            record_event("auth.login.throttled", username=username,
+                         ip=request.remote_addr, method="POST", path="/login",
+                         detail=f"locked out for {int(wait)}s")
+            flash(_throttle_message(wait), "error")
+            return safe_render_template("LogIn and Registration/Loginpage.html")
         try:
             user = login_user(username, password)
         except Exception as err:
-            print(f"[login] DB error: {err}")
-            flash("Database connection failed. Is MySQL/XAMPP running?", "error")
+            app.logger.exception("login database error")
+            if getattr(err, "errno", None) == 1045:
+                flash("Database access was denied. The app database account "
+                      "needs to be restored (run Tables/SETUP_APP_DB_USER.py, "
+                      "then restart the app).", "error")
+            else:
+                flash("Database connection failed. Is MySQL/XAMPP running?", "error")
             return safe_render_template("LogIn and Registration/Loginpage.html")
 
         if user:
+            _throttle_clear(throttle_keys)
+            # Drop any pre-login session state first (session-fixation guard),
+            # then start a fresh permanent session so the 12h lifetime applies.
+            session.clear()
+            session.permanent = True
             # Save user identity into browser session
             session["user_id"] = user["id"]
             session["username"] = user["username"]
@@ -288,6 +587,9 @@ def login():
             session["role"] = user["Role"]
             session["avatar"] = (user.get("profile_picture") or "").strip() or None
 
+            record_event("auth.login.success", user_id=user["id"], username=user["username"],
+                         role=user["Role"], ip=request.remote_addr, method="POST",
+                         path="/login", status=302)
             flash(f"Log In Successfully! Welcome {user['username']}", "success")
             
             # Redirect based on user role (welcome=1 plays the one-time login
@@ -301,6 +603,10 @@ def login():
                 session.clear()
                 return redirect(url_for("login"))
         else:
+            _throttle_note_failure(throttle_keys)
+            record_event("auth.login.failed", username=username,
+                         ip=request.remote_addr, method="POST", path="/login",
+                         detail="invalid credentials or unapproved account")
             flash("Invalid credentials OR account is pending Admin approval.", "error")
 
     return safe_render_template("LogIn and Registration/Loginpage.html")
@@ -321,6 +627,11 @@ def forgot_password():
         if not re.fullmatch(r"09\d{9}", contact_number):
             flash("Contact number must be 11 digits starting with 09.", "error")
             return safe_render_template("LogIn and Registration/forgot_password.html")
+        throttle_keys = _throttle_keys("reset", username)
+        wait = _throttle_wait(throttle_keys)
+        if wait:
+            flash(_throttle_message(wait), "error")
+            return safe_render_template("LogIn and Registration/forgot_password.html")
         try:
             success = reset_password_verified(username, contact_number, new_password)
         except Exception as err:
@@ -328,9 +639,11 @@ def forgot_password():
             flash("Database error. Is MySQL running?", "error")
             return safe_render_template("LogIn and Registration/forgot_password.html")
         if success:
+            _throttle_clear(throttle_keys)
             flash("Password updated successfully! Please log in with your new password", "success")
             return redirect(url_for("login"))
         else:
+            _throttle_note_failure(throttle_keys)
             flash("Verification failed! Username and Contact Number do not match our records", "error")
     return safe_render_template("LogIn and Registration/forgot_password.html")
 
@@ -402,6 +715,10 @@ def register():
 @app.route("/logout")
 def logout():
     username = session.get("username", "")
+    if session.get("user_id"):
+        record_event("auth.logout", user_id=session.get("user_id"), username=username,
+                     role=session.get("role"), ip=request.remote_addr, method="GET",
+                     path="/logout", status=302)
     session.clear()
     if username:
         flash(f"Successfully logged out {username}", "info")
@@ -856,6 +1173,64 @@ def _admin_activity_url(action, record_id):
         return fallback
 
 
+# --- Recent Activity filter (owner call 2026-11-03) -------------------------
+# The card used to be hardcoded to today, which made it read as broken every
+# morning. These four windows and five type choices are the whole filter; the
+# SQL predicates are static strings, never user input.
+_ADMIN_ACT_PERIODS = {
+    "today": ("Today", "DATE({col}) = CURDATE()"),
+    "7d": ("Last 7 Days", "DATE({col}) >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)"),
+    "30d": ("Last 30 Days", "DATE({col}) >= DATE_SUB(CURDATE(), INTERVAL 29 DAY)"),
+    "all": ("All Time", "1 = 1"),
+}
+_ADMIN_ACT_TYPE_LABELS = {
+    "all": "All Activity",
+    "pr": "Purchase Requests",
+    "iar": "IARs",
+    "withdraw": "Withdrawals",
+    "return": "Returns",
+}
+_ADMIN_ACT_BRANCHES = (
+    ("pr", "Created PR", "purchase_requests pr JOIN users u ON pr.user_id = u.id",
+     "pr.date_requested", "pr.pr_number", "pr.status", "pr.pr_id"),
+    ("withdraw", "Withdrew Item", "`withdraw` w JOIN users u ON w.user_id = u.id",
+     "w.date_requested", "w.ris_number", "w.status", "w.withdraw_id"),
+    ("return", "Returned Item", "`return` rt JOIN users u ON rt.user_id = u.id",
+     "rt.date_returned", "rt.return_number", "rt.status", "rt.return_id"),
+    ("iar", "Received IAR", "iar dl JOIN users u ON dl.user_id = u.id",
+     "dl.iar_date", "dl.iar_number", "dl.status", "dl.iar_id"),
+)
+
+
+def _admin_activity_filter(args):
+    """Parse the Recent Activity filter out of the request.
+
+    Unknown values degrade to the defaults (today / all activity) rather than
+    erroring, so a hand-written or stale URL always renders a card.
+    """
+    period = (args.get("act_period", "") or "").strip() or "today"
+    if period not in _ADMIN_ACT_PERIODS:
+        period = "today"
+    kind = (args.get("act_type", "") or "").strip() or "all"
+    if kind not in _ADMIN_ACT_TYPE_LABELS:
+        kind = "all"
+
+    params = {}
+    if period != "today":
+        params["act_period"] = period
+    if kind != "all":
+        params["act_type"] = kind
+
+    return {
+        "period": period,
+        "type": kind,
+        "label": _ADMIN_ACT_PERIODS[period][0],
+        "type_label": _ADMIN_ACT_TYPE_LABELS[kind],
+        "count": len(params),
+        "params": params,
+    }
+
+
 @app.route("/admin_dashboard")
 def admin_dashboard():
     if "user_id" not in session:
@@ -878,6 +1253,17 @@ def admin_dashboard():
     today = datetime.now().date()
     pr_scope = _admin_scope_filter(request.args, "pr", today, default_period=DEFAULT_ADMIN_PERIOD)
     wd_scope = _admin_scope_filter(request.args, "wd", today, default_period=DEFAULT_ADMIN_PERIOD)
+    # The Recent Activity card carries its own filter too. Its parameters are
+    # passed to the chart panels separately (a fifth macro argument) instead of
+    # being merged into the scope dicts, so each panel's "Clear" link can drop
+    # only what it owns without colliding keyword names.
+    act_scope = _admin_activity_filter(request.args)
+    # Pre-merged Clear-link parameters: Jinja allows only ONE ** expansion per
+    # call, so each panel gets the exact dict it should keep. The key sets are
+    # disjoint by construction (pr_*, wd_*, act_*).
+    act_clear_params = {**pr_scope["params"], **wd_scope["params"]}
+    pr_clear_params = {**wd_scope["params"], **act_scope["params"]}
+    wd_clear_params = {**pr_scope["params"], **act_scope["params"]}
     # --- Cleared defaults: empty analytics until live DB data fills them ---
     summary = {"total_unique": 0, "total_asset_value": 0, "low_stock_count": 0,
                "out_of_stock_count": 0, "in_stock_count": 0}
@@ -891,7 +1277,7 @@ def admin_dashboard():
     inventory_snapshot = []
 
     try:
-        # --- Global inventory health (existing helper, db.py-backed) ---
+        # --- Global inventory health (existing helper, core/db.py-backed) ---
         try:
             summary = get_inventory_summary() or summary
         except Exception as err:
@@ -1013,32 +1399,23 @@ def admin_dashboard():
             print(f"[admin_dashboard] inventory snapshot error: {err}")
             inventory_snapshot = []
 
-        # --- Today's activity ledger (Admin + Staff), newest 25, each row links
-        #     straight to its record's View modal via ?open=<id> ---
+        # --- Recent activity ledger (Admin + Staff), newest 25, each row links
+        #     straight to its record's View modal via ?open=<id>.
+        #     The card's own filter (period + activity type) decides the date
+        #     predicate and which branches exist in the UNION. Every value here
+        #     comes from the static tables above, never from the request. ---
         try:
-            cur.execute("""
-                (SELECT pr.date_requested AS d, u.username AS u, 'Created PR' AS a,
-                        pr.pr_number AS r, pr.status AS s, pr.pr_id AS id
-                 FROM purchase_requests pr JOIN users u ON pr.user_id = u.id
-                 WHERE DATE(pr.date_requested) = CURDATE())
-                UNION ALL
-                (SELECT w.date_requested AS d, u.username AS u, 'Withdrew Item' AS a,
-                        w.ris_number AS r, w.status AS s, w.withdraw_id AS id
-                 FROM `withdraw` w JOIN users u ON w.user_id = u.id
-                 WHERE DATE(w.date_requested) = CURDATE())
-                UNION ALL
-                (SELECT rt.date_returned AS d, u.username AS u, 'Returned Item' AS a,
-                        rt.return_number AS r, rt.status AS s, rt.return_id AS id
-                 FROM `return` rt JOIN users u ON rt.user_id = u.id
-                 WHERE DATE(rt.date_returned) = CURDATE())
-                UNION ALL
-                (SELECT dl.iar_date AS d, u.username AS u, 'Received IAR' AS a,
-                         dl.iar_number AS r, dl.status AS s, dl.iar_id AS id
-                  FROM iar dl JOIN users u ON dl.user_id = u.id
-                  WHERE DATE(dl.iar_date) = CURDATE())
-                ORDER BY d DESC
-                LIMIT 25
-            """)
+            predicate = _ADMIN_ACT_PERIODS[act_scope["period"]][1]
+            branches = [
+                f"(SELECT {date_col} AS d, u.username AS u, '{action}' AS a, "
+                f"{ref_col} AS r, {status_col} AS s, {id_col} AS id "
+                f"FROM {source} WHERE {predicate.format(col=date_col)})"
+                for key, action, source, date_col, ref_col, status_col, id_col
+                in _ADMIN_ACT_BRANCHES
+                if act_scope["type"] in ("all", key)
+            ]
+            cur.execute(" UNION ALL ".join(branches)
+                        + " ORDER BY d DESC LIMIT 25")
             rows = cur.fetchall() or []
             system_activity = [{
                 "date": str(r.get("d") or "—")[:10],
@@ -1083,6 +1460,10 @@ def admin_dashboard():
         rejected_users=rejected_users,
         inventory_snapshot=inventory_snapshot,
         system_activity=system_activity,
+        act_scope=act_scope,
+        act_clear_params=act_clear_params,
+        pr_clear_params=pr_clear_params,
+        wd_clear_params=wd_clear_params,
       chart_labels=chart_labels, chart_values=chart_values,
         # Each card's own filter: label, count badge and the values the panel
         # is rendered with. The panel macro also needs the OTHER scope's
@@ -1126,7 +1507,7 @@ def staff_dashboard():
     recent_activity = []
 
     try:
-        # --- KPI 1 & 2: global inventory health (via db.py-backed helpers) ---
+        # --- KPI 1 & 2: global inventory health (via core/db.py-backed helpers) ---
         try:
             summary = get_inventory_summary() or {}
         except Exception as err:
@@ -1298,15 +1679,606 @@ def staff_dashboard():
         year_options=list(range(_ADMIN_YEAR_MAX, _ADMIN_YEAR_MIN - 1, -1)),
     )
 
-# --- ROUTE: Reports Hub — role redirect to the Comparative Report pages ---
-@app.route("/reports")
-def reports_hub():
+# ============================================================
+# REPORTS MODULE — hub, six registers, record dossier, print
+# ============================================================
+# Every register is declared in report_specs.REPORT_SPECS, so the screen, the
+# shared print sheet and the tests read one definition of what a report is.
+# Admin and Staff read the same team-wide data (shared-workspace doctrine);
+# only the template shell differs.
+
+# Line-table headers per document kind, used by the record dossier.
+_LINE_HEADERS = {
+    "pr": [("Item", "left"), ("Details", "left"), ("Size", "left"), ("Unit", "center"),
+           ("Qty", "right"), ("Fund", "left"), ("Unit Price", "right"), ("Total", "right")],
+    "iar": [("Item", "left"), ("Details", "left"), ("Size", "left"), ("Unit", "center"),
+            ("Ordered", "right"), ("Received", "right"), ("Fund", "left"),
+            ("Unit Price", "right"), ("Total", "right")],
+    "withdraw": [("Item", "left"), ("Details", "left"), ("Unit", "center"), ("Qty", "right"),
+                 ("Unit Price", "right"), ("Total", "right")],
+    "return": [("Item", "left"), ("Details", "left"), ("Unit", "center"), ("Qty", "right"),
+               ("Condition", "left"), ("Unit Price", "right"), ("Total", "right")],
+}
+
+
+def _reports_guard():
+    """None when an Admin/Staff session may read Reports, else a redirect."""
     if "user_id" not in session:
         flash("Please log in to access Reports.", "error")
         return redirect(url_for("login"))
+    if session.get("role") not in ("Admin", "Staff"):
+        flash("Staff access required.", "error")
+        return redirect(url_for("login"))
+    return None
+
+
+_REPORTS_RETURN_KEY = "reports_last_url"
+_REPORTS_PATH_PREFIXES = ("/reports/", "/admin/reports/")
+
+
+def _remember_report_page():
+    """Remember the report screen so the Reports nav can resume it."""
+    target = request.full_path.rstrip("?")
+    if target.startswith(_REPORTS_PATH_PREFIXES):
+        session[_REPORTS_RETURN_KEY] = target
+
+
+def _safe_report_resume(target):
+    """A stored report URL worth resuming, or None.
+
+    Screen pages only: the hub itself would loop, and print sheets and the
+    compare fragment are not places a nav click should land.
+    """
+    if not isinstance(target, str) or not target.startswith(_REPORTS_PATH_PREFIXES):
+        return None
+    path = target.split("?", 1)[0]
+    if path in _REPORTS_PATH_PREFIXES or ".." in path or "\\" in path:
+        return None
+    if path.endswith("/print") or path.endswith("/compare"):
+        return None
+    return target
+
+
+def _reports_sheet(page):
+    """Role-specific template for a reports page (hub / register / record)."""
     if session.get("role") == "Admin":
-        return redirect(url_for("admin_comparative_report"))
-    return redirect(url_for("staff_comparative_report"))
+        return f"Admin Dashboards/admin_reports_{page}.html"
+    return f"Staff Dashboards/staff_reports_{page}.html"
+
+
+@app.template_filter("ph_date")
+def ph_date(value):
+    """Calendar date only: 17 October 2026 (Windows-safe, never crashes)."""
+    if not value:
+        return "—"
+    try:
+        d = value if hasattr(value, "strftime") else datetime.strptime(str(value).strip()[:10], "%Y-%m-%d")
+    except Exception:
+        return str(value)
+    try:
+        return f"{d.day} {d.strftime('%B')} {d.year}"
+    except Exception:
+        return str(value)
+
+
+@app.template_filter("peso")
+def peso(value):
+    """The reports' single money format: P1,234.00 (never crashes)."""
+    try:
+        return f"\u20b1{float(value or 0):,.2f}"
+    except (TypeError, ValueError):
+        return "\u20b10.00"
+
+
+@app.route("/reports")
+def reports_hub():
+    """Reports landing page — or the report the user was last reading.
+
+    The sidebar links here, so a plain visit resumes the last report screen
+    (filters and period intact). The dedicated "Back to Reports" button on
+    every report page links to ?menu=1, which clears the memory and always
+    renders this menu.
+    """
+    guard = _reports_guard()
+    if guard is not None:
+        return guard
+    if request.args.get("menu"):
+        session.pop(_REPORTS_RETURN_KEY, None)
+    else:
+        resume = _safe_report_resume(session.get(_REPORTS_RETURN_KEY))
+        if resume:
+            return redirect(resume)
+    comparative_url = (url_for("admin_comparative_report")
+                       if session.get("role") == "Admin" else url_for("staff_comparative_report"))
+    return safe_render_template(
+        _reports_sheet("hub"),
+        user=session,
+        groups=report_specs.HUB_GROUPS,
+        comparative_url=comparative_url,
+    )
+
+
+def _report_context(kind, paginate_rows=True):
+    """Rows, period, filters, totals and summary for one register.
+
+    Shared verbatim by the screen route and the print route, so paper can
+    never disagree with what the user is looking at. Every filter is
+    validated against the spec before it reaches a query.
+    """
+    spec = report_specs.REPORT_SPECS[kind]
+    args = request.args
+    search = (args.get("search", "") or "").strip()
+
+    period = {"key": "snapshot", "start": None, "end": None,
+              "label": "Current stock on hand", "error": None}
+    date_from, date_to = "", ""
+    if spec["date_field"]:
+        period = report_specs.resolve_range(
+            args.get("range", report_specs.DEFAULT_RANGE),
+            args.get("date_from", ""),
+            args.get("date_to", ""),
+        )
+        if period.get("error"):
+            flash(period["error"], "error")
+        date_from, date_to = report_specs.range_params(period)
+
+    values = {}
+    for f in spec["filters"]:
+        value = (args.get(f["name"], "All") or "All").strip()
+        values[f["name"]] = value if value in f["choices"] else "All"
+    category = (args.get("category", "All") or "All").strip()
+
+    try:
+        if kind == "pr":
+            rows = get_all_purchase_requests(
+                search_query=search,
+                status_filter=values["status_filter"],
+                po_status_filter=values["po_status_filter"],
+                date_from=date_from, date_to=date_to, user_id=None)
+        elif kind == "iar":
+            rows = get_all_deliveries(
+                search_query=search,
+                status_filter=values["status_filter"],
+                partial_filter=values["partial_filter"],
+                date_from=date_from, date_to=date_to, user_id=None)
+        elif kind == "withdraw":
+            rows = get_all_withdrawals(
+                search_query=search, status_filter=values["status_filter"],
+                date_from=date_from, date_to=date_to, user_id=None)
+        elif kind == "return":
+            rows = get_all_returns(
+                search_query=search, status_filter=values["status_filter"],
+                date_from=date_from, date_to=date_to, user_id=None)
+        elif kind == "inventory":
+            rows = get_inventory_items(search_query=search,
+                                       category_filter=category,
+                                       stock_status=values["stock_status"])
+        else:
+            rows = get_stock_movement_rows(
+                search_query=search, reference_type=values["reference_type"],
+                date_from=date_from, date_to=date_to)
+    except Exception as err:
+        print(f"[reports:{kind}] DB error: {err}")
+        flash("Database error loading this report.", "error")
+        rows = []
+
+    link = spec.get("row_link")
+    for row in rows:
+        if not row.get("requester"):
+            person = f"{row.get('Firstname') or ''} {row.get('Lastname') or ''}".strip()
+            row["requester"] = person or (row.get("username") or "—")
+        if link:
+            row["_record_url"] = url_for("reports_record", q=row.get(link["number_key"]) or "")
+            row["_print_url"] = url_for(link["print_endpoint"],
+                                        **{link["print_arg"]: row.get(link["id_key"])})
+        if not (row.get("fund_source") or "").strip():
+            row["fund_source"] = ""
+
+    totals = report_specs.build_totals(rows, spec)
+    if kind == "inventory":
+        # Rows are filtered, so the strip counts what the table shows.
+        summary = [
+            {"label": "Items", "value": len(rows), "fmt": "int",
+             "icon": "k-products", "tone": "blue",
+             "sub": "Items matching this view"},
+            {"label": "Total Value",
+             "value": sum(float(r.get("total_value") or 0) for r in rows), "fmt": "money",
+             "icon": "k-asset", "tone": "purple",
+             "sub": "Stock × unit price"},
+            {"label": "Low Stock",
+             "value": sum(1 for r in rows if r.get("stock_status") == "Low Stock"), "fmt": "int",
+             "icon": "k-alert", "tone": "orange",
+             "sub": "At or below reorder level"},
+            {"label": "Out of Stock",
+             "value": sum(1 for r in rows if r.get("stock_status") == "Out of Stock"), "fmt": "int",
+             "icon": "n-inventory", "tone": "red",
+             "sub": "Zero stock on hand"},
+        ]
+    else:
+        summary = report_specs.build_summary(rows, spec)
+
+    active = 0
+    if spec["date_field"] and period["key"] != report_specs.DEFAULT_RANGE:
+        active += 1
+    if search:
+        active += 1
+    active += sum(1 for value in values.values() if value != "All")
+    if kind == "inventory" and category != "All":
+        active += 1
+
+    applied = [f'{f["label"]}: {values[f["name"]]}' for f in spec["filters"]
+               if values[f["name"]] != "All"]
+    if kind == "inventory" and category != "All":
+        applied.insert(0, f"Category: {category}")
+    if search:
+        applied.append(f'Search: "{search}"')
+
+    print_args = request.args.to_dict()
+    print_args.pop("page", None)      # paging is a screen concern; paper prints all
+    print_args.pop("per_page", None)
+    print_args["kind"] = kind
+
+    total_rows = len(rows)
+    if paginate_rows:
+        rows, pager = paginate(rows)
+    else:
+        pager = None
+
+    return {
+        "user": session,
+        "kind": kind,
+        # The register's own audit modal reads the same module trail as the
+        # working page it summarises (stock-movement belongs to Inventory).
+        "audit_area": _REPORT_AUDIT_AREA.get(kind, "pr"),
+        "spec": spec,
+        "rows": rows,
+        "pager": pager,
+        "total_rows": total_rows,
+        "search": search,
+        "period": period,
+        "range_key": period.get("key"),
+        "range_choices": report_specs.RANGE_CHOICES,
+        "date_from": period["start"].isoformat() if period.get("start") else "",
+        "date_to": period["end"].isoformat() if period.get("end") else "",
+        "filters": values,
+        "category": category,
+        "categories": get_inventory_categories() if kind == "inventory" else [],
+        "totals": totals,
+        "totals_map": {t["key"]: t for t in totals},
+        "summary": summary,
+        "active_filter_count": active,
+        "filters_applied": applied,
+        "generated_on": datetime.now(),
+        "generated_by": f"{session.get('full_name') or session.get('username') or '—'} ({session.get('role') or '—'})",
+        "back_url": url_for("reports_register", kind=kind),
+        "print_url": url_for("reports_register_print", **print_args),
+        "export_url": url_for("reports_register_export", **print_args),
+        "current_date": datetime.now().strftime("%Y-%m-%d"),
+    }
+
+
+@app.route("/reports/<kind>")
+def reports_register(kind):
+    """One register screen; the spec registry decides its columns and totals."""
+    guard = _reports_guard()
+    if guard is not None:
+        return guard
+    if kind not in report_specs.REPORT_SPECS:
+        abort(404)
+    _remember_report_page()
+    return safe_render_template(_reports_sheet("register"), **_report_context(kind))
+
+
+@app.route("/reports/<kind>/print")
+def reports_register_print(kind):
+    """Shared A4 print sheet — same context as the screen, one template."""
+    guard = _reports_guard()
+    if guard is not None:
+        return guard
+    if kind not in report_specs.REPORT_SPECS:
+        abort(404)
+    # Paper never paginates: the sheet carries every row in the period.
+    context = _report_context(kind, paginate_rows=False)
+    if context["period"].get("error"):
+        return redirect(context["back_url"])
+    return safe_render_template("reports_register_print.html", **context)
+
+
+def _report_csv_filename(kind, context):
+    """Download name: cpsc_<kind>_register_<period>.csv (ASCII only)."""
+    key = context["period"].get("key")
+    if key == "snapshot":
+        suffix = datetime.now().strftime("%Y-%m-%d")
+    elif key == "all" or not context.get("date_from"):
+        suffix = "all-time"
+    else:
+        suffix = f'{context["date_from"]}_to_{context["date_to"]}'
+    return f"cpsc_{kind.replace('-', '_')}_register_{suffix}.csv"
+
+
+@app.route("/reports/<kind>/export")
+def reports_register_export(kind):
+    """CSV download of one register — same context as the screen and print.
+
+    Rows are the FULL filtered set (never the screen page), the file carries a
+    UTF-8 BOM for Excel, and the download itself is written to the audit trail
+    because exporting records is a security-relevant read.
+    """
+    guard = _reports_guard()
+    if guard is not None:
+        return guard
+    if kind not in report_specs.REPORT_SPECS:
+        abort(404)
+    context = _report_context(kind, paginate_rows=False)
+    if context["period"].get("error"):
+        return redirect(context["back_url"])
+    body = "\ufeff" + report_csv.build_csv(
+        context["spec"], context["rows"], context["totals"])
+    response = Response(body, mimetype="text/csv")
+    response.headers["Content-Disposition"] = (
+        'attachment; filename="%s"' % _report_csv_filename(kind, context))
+    try:
+        record_event(
+            "reports.export.csv",
+            user_id=session.get("user_id"),
+            username=session.get("username"),
+            role=session.get("role"),
+            entity="report",
+            entity_id=kind,
+            detail="%s exported (%s, %d rows)" % (
+                context["spec"]["title"], context["period"]["label"],
+                len(context["rows"])),
+            ip=request.remote_addr,
+            method=request.method,
+            path=request.full_path if request.query_string else request.path,
+            status=200,
+        )
+    except Exception:
+        app.logger.exception("audit hook failed for CSV export")
+    return response
+
+
+def _meta(pairs):
+    return [{"label": label, "value": value if value not in (None, "") else "—"}
+            for label, value in pairs]
+
+
+def _dossier_lines(kind, items):
+    """One display row per line item, in the order _LINE_HEADERS declares."""
+    rows = []
+    for it in items or []:
+        details = (it.get("details") or "").strip()
+        unit = it.get("unit") or it.get("p_unit") or ""
+        if kind == "pr":
+            rows.append([it.get("item_name") or it.get("catalog_name") or "—", details,
+                         it.get("size") or "", unit, str(int(it.get("quantity") or 0)),
+                         (it.get("fund_source") or "").strip() or "—",
+                         peso(it.get("price")), peso(it.get("total_price"))])
+        elif kind == "iar":
+            rows.append([it.get("item_name") or it.get("product_name") or "—", details,
+                         it.get("size") or "", unit,
+                         str(int(it.get("ordered_quantity") or 0)),
+                         str(int(it.get("received_quantity") or 0)),
+                         (it.get("fund_source") or "").strip() or "—",
+                         peso(it.get("price")), peso(it.get("total_price"))])
+        elif kind == "withdraw":
+            rows.append([it.get("item_name") or it.get("product_name") or "—",
+                         details or (it.get("withdraw_details") or ""), unit,
+                         str(int(it.get("quantity") or 0)),
+                         peso(it.get("unit_price")), peso(it.get("total_price"))])
+        else:
+            rows.append([it.get("item_name") or it.get("product_name") or "—",
+                         details or (it.get("return_details") or ""), unit,
+                         str(int(it.get("returned_quantity") or 0)),
+                         it.get("condition_status") or "—",
+                         peso(it.get("unit_price")), peso(it.get("total_price"))])
+    return rows
+
+
+def _related_rows(related):
+    rows = []
+    for r in related or []:
+        spec = report_specs.REPORT_SPECS.get(r.get("kind"))
+        rows.append({
+            "kind_label": spec["title"] if spec else (r.get("kind") or "").title(),
+            "number": r.get("number") or "—",
+            "date": ph_date(r.get("date")),
+            "status": r.get("status") or "Pending",
+            "relation": r.get("relation") or "",
+            "url": url_for("reports_record", kind=r.get("kind"), id=r.get("id")),
+        })
+    return rows
+
+
+def _build_dossier(kind, record_id):
+    """Normalise one record into the single shape the dossier template renders."""
+    try:
+        rid = int(record_id)
+    except (TypeError, ValueError):
+        return None
+    related = get_related_records(kind, rid)
+
+    if kind == "pr":
+        header, items = get_pr_details(rid)
+        if not header:
+            return None
+        funds = sorted({(it.get("fund_source") or "").strip()
+                        for it in items if (it.get("fund_source") or "").strip()})
+        return {
+            "kind": kind, "kind_label": "Purchase Request", "icon": "k-pr",
+            "number": header.get("pr_number"),
+            "date_display": ph_datetime(header.get("date_requested")),
+            "status_chain": [
+                {"label": "Director", "value": header.get("status") or "Pending"},
+                {"label": "Procurement", "value": header.get("po_status") or "Pending"},
+            ],
+            "meta": _meta([
+                ("Requested By", f"{header.get('Firstname') or ''} {header.get('Lastname') or ''}".strip()),
+                ("Contact", header.get("Contact_Number")),
+                ("Fund Source", ", ".join(funds) or header.get("fund_source")),
+                ("Source", header.get("source") or "Encoded"),
+                ("Total Amount", peso(header.get("total_price"))),
+            ]),
+            "line_headers": _LINE_HEADERS["pr"],
+            "lines": _dossier_lines("pr", items),
+            "line_total": ("Total Amount", peso(header.get("total_price"))),
+            "fulfillment": get_pr_fulfillment(rid),
+            "related": _related_rows(related),
+            "print_url": url_for("pr_print_view", pr_id=rid),
+            "open_url": url_for("pr_management", open=rid),
+        }
+
+    if kind == "iar":
+        header, items = get_delivery_details(rid)
+        if not header:
+            return None
+        amount = sum(float(it.get("total_price") or 0) for it in items)
+        received = sum(int(it.get("received_quantity") or 0) for it in items)
+        return {
+            "kind": kind, "kind_label": "Inspection and Acceptance Report", "icon": "k-iar",
+            "number": header.get("iar_number"),
+            "date_display": ph_datetime(header.get("iar_date")),
+            "status_chain": [
+                {"label": "Status", "value": header.get("status") or "Pending"},
+                {"label": "Delivery", "value": "Partial" if int(header.get("is_partial") or 0) else "Complete"},
+            ],
+            "meta": _meta([
+                ("Purchase Request", header.get("pr_number")),
+                ("Supplier", header.get("supplier_name")),
+                ("PO Date", ph_date(header.get("po_date"))),
+                ("PO Reference", header.get("po_reference_number")),
+                ("Recorded By", f"{header.get('Firstname') or ''} {header.get('Lastname') or ''}".strip()),
+                ("Received Qty", received),
+                ("Total Amount", peso(amount)),
+            ]),
+            "line_headers": _LINE_HEADERS["iar"],
+            "lines": _dossier_lines("iar", items),
+            "line_total": ("Total Amount", peso(amount)),
+            "fulfillment": None,
+            "related": _related_rows(related),
+            "print_url": url_for("delivery_print_view", delivery_id=rid),
+            "open_url": url_for("delivery_dashboard", open=rid),
+        }
+
+    if kind == "withdraw":
+        header, items = get_withdrawal_details(rid)
+        if not header:
+            return None
+        qty = sum(int(it.get("quantity") or 0) for it in items)
+        amount = sum(float(it.get("total_price") or 0) for it in items)
+        return {
+            "kind": kind, "kind_label": "Requisition and Issue Slip", "icon": "k-withdraw",
+            "number": header.get("ris_number"),
+            "date_display": ph_datetime(header.get("date_requested")),
+            "status_chain": [
+                {"label": "Status", "value": header.get("status") or "Pending"},
+                {"label": "Date Issued", "value": ph_datetime(header.get("date_issued"))},
+            ],
+            "meta": _meta([
+                ("Department", header.get("department")),
+                ("Purpose", header.get("purpose")),
+                ("Requested By", f"{header.get('Firstname') or ''} {header.get('Lastname') or ''}".strip()),
+                ("Issued By", f"{header.get('issuer_first') or ''} {header.get('issuer_last') or ''}".strip()),
+                ("Total Qty", qty),
+                ("Total Amount", peso(amount)),
+            ]),
+            "line_headers": _LINE_HEADERS["withdraw"],
+            "lines": _dossier_lines("withdraw", items),
+            "line_total": ("Total Amount", peso(amount)),
+            "fulfillment": None,
+            "related": _related_rows(related),
+            "print_url": url_for("withdraw_print_view", withdraw_id=rid),
+            "open_url": (url_for("admin_withdraw_dashboard", open=rid)
+                         if session.get("role") == "Admin" else url_for("staff_withdraw_dashboard", open=rid)),
+        }
+
+    if kind == "return":
+        header, items = get_return_details(rid)
+        if not header:
+            return None
+        qty = sum(int(it.get("returned_quantity") or 0) for it in items)
+        amount = sum(float(it.get("total_price") or 0) for it in items)
+        conditions = sorted({it.get("condition_status") for it in items if it.get("condition_status")})
+        return {
+            "kind": kind, "kind_label": "Return Slip", "icon": "k-return",
+            "number": header.get("return_number"),
+            "date_display": ph_datetime(header.get("date_returned")),
+            "status_chain": [
+                {"label": "Status", "value": header.get("status") or "Pending"},
+                {"label": "Condition", "value": " / ".join(conditions) or "—"},
+            ],
+            "meta": _meta([
+                ("Department", header.get("department")),
+                ("Reason", header.get("reason")),
+                ("Ref RIS", header.get("ris_number")),
+                ("Returned By", f"{header.get('Firstname') or ''} {header.get('Lastname') or ''}".strip()),
+                ("Approved By", f"{header.get('approver_first') or ''} {header.get('approver_last') or ''}".strip()),
+                ("Total Qty", qty),
+                ("Total Amount", peso(amount)),
+            ]),
+            "line_headers": _LINE_HEADERS["return"],
+            "lines": _dossier_lines("return", items),
+            "line_total": ("Total Amount", peso(amount)),
+            "fulfillment": None,
+            "related": _related_rows(related),
+            "print_url": url_for("return_print_view", return_id=rid),
+            "open_url": (url_for("admin_return_dashboard", open=rid)
+                         if session.get("role") == "Admin" else url_for("staff_return_dashboard", open=rid)),
+        }
+
+    return None
+
+
+def _dossier_candidates(found):
+    """Resolver output -> display rows (deduped; every candidate is shown)."""
+    seen, rows = set(), []
+    for c in found or []:
+        key = (c.get("kind"), c.get("id"))
+        if key in seen:
+            continue
+        seen.add(key)
+        spec = report_specs.REPORT_SPECS.get(c.get("kind"))
+        rows.append({
+            "kind": c.get("kind"),
+            "id": c.get("id"),
+            "kind_label": spec["title"] if spec else (c.get("kind") or "").title(),
+            "number": c.get("number") or "—",
+            "date": ph_date(c.get("date")),
+            "status": c.get("status") or "Pending",
+            "url": url_for("reports_record", kind=c.get("kind"), id=c.get("id")),
+        })
+    return rows
+
+
+@app.route("/reports/record")
+def reports_record():
+    """Single-record lookup and dossier (?q=PR-049 or ?kind=pr&id=171)."""
+    guard = _reports_guard()
+    if guard is not None:
+        return guard
+
+    raw = (request.args.get("q", "") or "").strip()
+    kind = (request.args.get("kind", "") or "").strip()
+    record_id = (request.args.get("id", "") or "").strip()
+    _remember_report_page()
+
+    dossier, candidates = None, []
+    if kind in report_specs.REPORT_SPECS and record_id.isdigit():
+        dossier = _build_dossier(kind, record_id)
+    elif raw:
+        candidates = _dossier_candidates(resolve_record(raw))
+        if len(candidates) == 1:
+            dossier = _build_dossier(candidates[0]["kind"], candidates[0]["id"])
+            candidates = []
+
+    return safe_render_template(
+        _reports_sheet("record"),
+        user=session,
+        query=raw,
+        dossier=dossier,
+        candidates=candidates,
+        no_match=bool(raw) and dossier is None and not candidates,
+    )
 
 
 def _comparative_context():
@@ -1379,6 +2351,7 @@ def admin_comparative_report():
     if session.get("role") != "Admin":
         flash("Admin access required.", "error")
         return redirect(url_for("login"))
+    _remember_report_page()
     rows, ctx = _comparative_context()
     return safe_render_template(
         "Admin Dashboards/admin_reports_comparative.html",
@@ -1397,6 +2370,7 @@ def staff_comparative_report():
     if session.get("role") not in ("Admin", "Staff"):
         flash("Staff access required.", "error")
         return redirect(url_for("login"))
+    _remember_report_page()
     rows, ctx = _comparative_context()
     return safe_render_template(
         "Staff Dashboards/staff_reports_comparative.html",
@@ -1404,6 +2378,50 @@ def staff_comparative_report():
         rows=rows,
         **ctx,
     )
+
+
+# --- FRAGMENT ROUTE: merged comparison for the Compare Selected modal ---
+@app.route("/reports/comparative/compare")
+def comparative_compare_fragment():
+    """JSON fragment for the Compare Selected modal (Admin + Staff).
+
+    Serves the same virtual merge as the inline ?ids= section, but as HTML in
+    JSON so the modal can open without a page reload. Read-only.
+    """
+    if "user_id" not in session:
+        return jsonify({"ok": False, "error": "Session expired — log in again."}), 401
+    if session.get("role") not in ("Admin", "Staff"):
+        return jsonify({"ok": False, "error": "Staff access required."}), 403
+    raw_ids = (request.args.get("ids", "") or "").strip()
+    seen, pr_ids = set(), []
+    for part in raw_ids.split(","):
+        part = part.strip()
+        if part.isdigit():
+            pid = int(part)
+            if pid not in seen:
+                seen.add(pid)
+                pr_ids.append(pid)
+    if len(pr_ids) < 2:
+        return jsonify({"ok": False,
+                        "error": "Select at least 2 Purchase Requests to compare."})
+    try:
+        compared_items, compared_totals, compared_numbers, skipped = \
+            get_merged_comparison(pr_ids)
+    except Exception as err:
+        print(f"[comparative_compare_fragment] DB error: {err}")
+        return jsonify({"ok": False,
+                        "error": "Database error loading the merged comparison."})
+    if not compared_items:
+        return jsonify({"ok": False, "error": "No dual-approved PRs to compare.",
+                        "skipped": skipped})
+    html = render_template(
+        "_reports_compare_body.html",
+        compared_items=compared_items,
+        compared_totals=compared_totals,
+        compared_numbers=compared_numbers,
+    )
+    return jsonify({"ok": True, "html": html, "numbers": compared_numbers,
+                    "count": len(compared_items), "skipped": skipped})
 
 
 # --- PRINT ROUTE: Merged Comparative sheet (?ids= — virtual merge print) ---
@@ -1511,12 +2529,86 @@ def admin_users():
         print(f"[admin_users] DB error: {err}")
         flash("Database error while loading users.", "error")
         users = []
+    users, pager = paginate(users)
     return safe_render_template("Admin Dashboards/user_management.html", user=session, users=users, search=search, date_filter=date_filter, custom_date=custom_date,
                                 date_from=date_from, date_to=date_to,
                                 approval_filter=approval_filter, role_filter=role_filter,
                                 usr_kpi=_user_kpi(),
+                                pager=pager,
                                 active_filter_count=(2 if date_from and date_to else 0) + (1 if approval_filter != "All" else 0) + (1 if role_filter != "All" else 0),
                                 current_date=datetime.now().strftime("%Y-%m-%d"))
+
+
+@app.route("/admin/audit")
+def admin_audit_log():
+    """Read-only view of the append-only audit trail (Admin only).
+
+    No write path exists on this page: rows can only be filtered and paged.
+    Unknown filter values degrade to All instead of erroring.
+    """
+    if "user_id" not in session or session.get("role") != "Admin":
+        flash("Admin access required.", "error")
+        return redirect(url_for("login"))
+    search = request.args.get("search", "").strip()
+    period = request.args.get("period", "all")
+    if period not in ("all", "today", "7d", "30d"):
+        period = "all"
+    category = request.args.get("category", "all")
+    if category not in ("all", "auth", "data"):
+        category = "all"
+    try:
+        rows = get_audit_rows(search=search, period=period, category=category)
+    except Exception as err:  # the helper never raises; the route must not either
+        print(f"[admin_audit] DB error: {err}")
+        flash("Database error while loading the audit trail.", "error")
+        rows = []
+    rows, pager = paginate(rows)
+    return safe_render_template(
+        "Admin Dashboards/admin_audit_log.html",
+        user=session, rows=rows, search=search, period=period,
+        category=category, audit_kpi=get_audit_summary(), pager=pager,
+        active_filter_count=(1 if period != "all" else 0) + (1 if category != "all" else 0),
+        current_date=datetime.now().strftime("%Y-%m-%d"))
+
+
+# --- Per-module audit modal (2026-11-03) ---
+# One engine for every working module. The area allowlist lives in
+# crud_audit.AUDIT_AREAS; the modal asks for the newest slice only, because it
+# is a pop-up glance, not the paged full log at /admin/audit.
+_MODULE_AUDIT_LIMIT = 50
+_REPORT_AUDIT_AREA = {"pr": "pr", "iar": "iar", "withdraw": "withdraw",
+                      "return": "return", "inventory": "inventory",
+                      "stock-movement": "inventory"}
+
+
+@app.route("/audit/events")
+def audit_events_fragment():
+    """Newest audit rows for one working module — the modal body.
+
+    Answers JSON for BOTH roles. An expired session gets 401 JSON (a fetch
+    cannot surface an HTML redirect) and an unknown area gets 400. Staff see
+    the same rows as an Admin minus the client address and minus the
+    sign-in/sign-out family, per the owner's rule.
+    """
+    if "user_id" not in session:
+        return jsonify({"ok": False,
+                        "error": "Your session has expired. Sign in again."}), 401
+    area = (request.args.get("area", "") or "").strip()
+    if area not in AUDIT_AREAS:
+        return jsonify({"ok": False, "error": "Unknown module."}), 400
+    period = (request.args.get("period", "all") or "all").strip()
+    if period not in ("all", "today", "7d", "30d"):
+        period = "all"
+    is_admin = session.get("role") == "Admin"
+    rows = get_audit_rows(period=period, area=area, hide_auth=not is_admin,
+                          limit=_MODULE_AUDIT_LIMIT)
+    total = get_audit_count(period=period, area=area, hide_auth=not is_admin)
+    html = render_template("_module_audit_rows.html", rows=rows,
+                           show_ip=is_admin)
+    return jsonify({"ok": True, "html": html, "count": total,
+                    "shown": len(rows), "label": get_area_label(area),
+                    "period": period, "limit": _MODULE_AUDIT_LIMIT})
+
 
 # --- ACTION ROUTES: Approve, Reject, Delete ---
 @app.route("/admin/users/approve/<int:target_id>", methods=["POST"])
@@ -1727,12 +2819,14 @@ def admin_products():
         print(f"[admin_products] DB error: {err}")
         flash("Database error while loading products.", "error")
         products = []; suppliers_list = []
+    products, pager = paginate(products)
     # One-shot flag for the delete-blocked warning modal (set by delete route).
     blocked_product = session.pop("delete_blocked", None)
     return safe_render_template("Admin Dashboards/product_management.html", user=session, products=products, suppliers_list=suppliers_list, search=search, date_filter=date_filter, custom_date=custom_date, blocked_product=blocked_product,
                                 date_from=date_from, date_to=date_to,
                                 category_filter=category_filter, categories=categories,
                                 stock_filter=stock_filter, prod_kpi=_product_kpi(),
+                                pager=pager,
                                 active_filter_count=(2 if date_from and date_to else 0) + (1 if category_filter != "All" else 0) + (1 if stock_filter != "All" else 0),
                                 current_date=datetime.now().strftime("%Y-%m-%d"))
 
@@ -1783,10 +2877,12 @@ def staff_products():
         print(f"[staff_products] DB error: {err}")
         flash("Database error while loading products.", "error")
         products = []; suppliers_list = []
+    products, pager = paginate(products)
     return safe_render_template("Staff Dashboards/staff_product_management.html", user=session, products=products, suppliers_list=suppliers_list, search=search, date_filter=date_filter, custom_date=custom_date,
                                 date_from=date_from, date_to=date_to,
                                 category_filter=category_filter, categories=categories,
                                 stock_filter=stock_filter, prod_kpi=_product_kpi(),
+                                pager=pager,
                                 active_filter_count=(2 if date_from and date_to else 0) + (1 if category_filter != "All" else 0) + (1 if stock_filter != "All" else 0),
                                 current_date=datetime.now().strftime("%Y-%m-%d"))
 
@@ -1814,7 +2910,7 @@ def admin_add_product():
         return redirect(url_for(_redir, search=request.args.get("search","")))
     try:
         ok = add_product(None, product_name, category, details, unit, size, price)
-        flash(f"Product '{product_name}' added!" if ok else "Failed to add product.", "success" if ok else "error")
+        flash(f"Product '{product_name}' saved." if ok else "Failed to add product.", "success" if ok else "error")
     except Exception as err:
         flash(f"Add failed: {err}", "error")
     return redirect(url_for(_redir, search=request.args.get("search","")))
@@ -1843,7 +2939,7 @@ def admin_update_product(target_id):
         return redirect(url_for(_redir, search=request.args.get("search","")))
     try:
         ok = update_product(target_id, None, product_name, category, details, unit, size, price)
-        flash(f"Product PRD-{target_id:03d} updated!" if ok else "Update failed.", "success" if ok else "error")
+        flash(f"Product PRD-{target_id:03d} saved." if ok else "Update failed.", "success" if ok else "error")
     except Exception as err:
         flash(f"Update failed: {err}", "error")
     return redirect(url_for(_redir, search=request.args.get("search","")))
@@ -1930,6 +3026,9 @@ def pr_management():
         existing_units = []
         existing_funds = []
 
+    # Screen pagination (KPIs below still read the full filtered set).
+    requests_list, pager = paginate(requests_list)
+
     # --- PR KPI row (information totals, shared workspace, both roles) ---
     pr_kpi = {"total": 0, "pending": 0, "approved": 0, "dual": 0, "rejected": 0}
     try:
@@ -1975,6 +3074,7 @@ def pr_management():
         date_to=date_to,
         po_status_filter=po_status_filter,
         active_filter_count=(1 if status_filter != "All" else 0) + (2 if date_from and date_to else 0) + (1 if po_status_filter != "All" else 0),
+        pager=pager,
         current_date=datetime.now().strftime("%Y-%m-%d")
     )
 
@@ -2647,6 +3747,9 @@ def delivery_dashboard():
         deliverable_pos = []
         deliverable_prs = []
 
+    # Screen pagination (IAR KPI below still reads the full table).
+    deliveries, pager = paginate(deliveries)
+
     # --- IAR KPI row (information totals, shared workspace, both roles) ---
     iar_kpi = {"total": 0, "complete": 0, "partial": 0, "pending": 0, "injected": 0}
     try:
@@ -2705,6 +3808,7 @@ def delivery_dashboard():
         date_to=date_to,
         partial_filter=partial_filter,
         active_filter_count=(1 if status_filter != "All" else 0) + (2 if date_from and date_to else 0) + (1 if partial_filter != "All" else 0),
+        pager=pager,
         current_date=datetime.now().strftime("%Y-%m-%d")
     )
 
@@ -2856,7 +3960,7 @@ def approve_delivery_action(delivery_id):
     # Idempotency guard at route level (extra safety before DB call)
     # If IAR already Received, flash and do not call crud again
     try:
-        from db import get_db_connection as _conn_check
+        from core.db import get_db_connection as _conn_check
         _c = _conn_check()
         _cur = _c.cursor(dictionary=True)
         _cur.execute("SELECT status, approved_by FROM iar WHERE iar_id=%s", (delivery_id,))
@@ -3029,15 +4133,20 @@ def complete_delivery_action(delivery_id):
 # Split into two separate routes as per spec
 # ============================================================
 def _inventory_context(search, category_filter, stock_filter):
-    """Shared logic for both Admin and Staff inventory dashboards."""
+    """Shared logic for both Admin and Staff inventory dashboards.
+
+    `summary` stays team-wide (its cards are counters, not a filtered list);
+    `items` is the current page slice.
+    """
     try:
         summary = get_inventory_summary()
         items = get_inventory_items(search_query=search, category_filter=category_filter, stock_status=stock_filter)
         categories = get_inventory_categories()
-        return summary, items, categories
+        items, pager = paginate(items)
+        return summary, items, categories, pager
     except Exception as err:
         print(f"[inventory_dashboard] DB error: {err}")
-        return {"total_unique":0,"total_asset_value":0,"low_stock_count":0,"out_of_stock_count":0}, [], []
+        return {"total_unique":0,"total_asset_value":0,"low_stock_count":0,"out_of_stock_count":0}, [], [], None
 
 @app.route("/admin/inventory")
 def admin_inventory_dashboard():
@@ -3050,7 +4159,7 @@ def admin_inventory_dashboard():
     search = request.args.get("search", "").strip()
     category_filter = request.args.get("category", "All")
     stock_filter = request.args.get("stock_status", "All")
-    summary, items, categories = _inventory_context(search, category_filter, stock_filter)
+    summary, items, categories, pager = _inventory_context(search, category_filter, stock_filter)
     return safe_render_template(
         "Admin Dashboards/admin_inventory_dashboard.html",
         user=session,
@@ -3060,6 +4169,7 @@ def admin_inventory_dashboard():
         search=search,
         category_filter=category_filter,
         stock_filter=stock_filter,
+        pager=pager,
         active_filter_count=(1 if category_filter != "All" else 0) + (1 if stock_filter != "All" else 0)
     )
 
@@ -3075,7 +4185,7 @@ def staff_inventory_dashboard():
     search = request.args.get("search", "").strip()
     category_filter = request.args.get("category", "All")
     stock_filter = request.args.get("stock_status", "All")
-    summary, items, categories = _inventory_context(search, category_filter, stock_filter)
+    summary, items, categories, pager = _inventory_context(search, category_filter, stock_filter)
     # Staff and Admin can both view staff template via /inventory, but admin_inventory has dedicated route
     # If Admin hits /inventory, show staff view for consistency; admin should use /admin/inventory
     return safe_render_template(
@@ -3087,6 +4197,7 @@ def staff_inventory_dashboard():
         search=search,
         category_filter=category_filter,
         stock_filter=stock_filter,
+        pager=pager,
         active_filter_count=(1 if category_filter != "All" else 0) + (1 if stock_filter != "All" else 0)
     )
 
@@ -3129,6 +4240,31 @@ def inventory_print_view():
         as_of=datetime.now().strftime("%B %d, %Y | %I:%M %p").lstrip("0"),
         active_filters=" • ".join(bits),
     )
+
+
+@app.route("/inventory/stock-movements")
+def inventory_stock_movements():
+    """Fragment for the Inventory Ledger's Stock Movement modal.
+
+    Deliberately SEPARATE from /reports/stock-movement: that register is a
+    period-filtered report, while this is the ledger's own unfiltered history.
+    It returns JSON with rendered HTML so the dashboard never reloads.
+    """
+    if "user_id" not in session:
+        return jsonify({"ok": False, "error": "Session expired — log in again."}), 401
+    if session.get("role") not in ("Staff", "Admin"):
+        return jsonify({"ok": False, "error": "Staff access required."}), 403
+    rows = get_stock_movement_rows() or []
+    total_in = sum(int(r.get("qty_in") or 0) for r in rows)
+    total_out = sum(int(r.get("qty_out") or 0) for r in rows)
+    html = render_template(
+        "_inventory_stock_movements_body.html",
+        rows=rows,
+        total_in=total_in,
+        total_out=total_out,
+    )
+    return jsonify({"ok": True, "html": html, "count": len(rows)})
+
 
 # Backward compatibility: old generic endpoint that staff templates previously used
 @app.route("/inventory_legacy")
@@ -3186,6 +4322,7 @@ def admin_withdraw_dashboard():
         print(f"[admin_withdraw_dashboard] {err}")
         flash("Database error loading Withdrawals.", "error")
         withdrawals=[]; available=[]
+    withdrawals, pager = paginate(withdrawals)
     try:
         existing_departments = get_distinct_departments()
         existing_purposes = get_distinct_purposes()
@@ -3204,6 +4341,7 @@ def admin_withdraw_dashboard():
         existing_departments=existing_departments,
         existing_purposes=existing_purposes,
         existing_receivedby=existing_receivedby,
+        pager=pager,
         active_filter_count=(1 if status_filter != "All" else 0)
     )
 
@@ -3223,6 +4361,7 @@ def staff_withdraw_dashboard():
         print(f"[staff_withdraw_dashboard] {err}")
         flash("Database error loading Withdrawals.", "error")
         withdrawals=[]; available=[]
+    withdrawals, pager = paginate(withdrawals)
     try:
         existing_departments = get_distinct_departments()
         existing_purposes = get_distinct_purposes()
@@ -3241,6 +4380,7 @@ def staff_withdraw_dashboard():
         existing_departments=existing_departments,
         existing_purposes=existing_purposes,
         existing_receivedby=existing_receivedby,
+        pager=pager,
         active_filter_count=(1 if status_filter != "All" else 0)
     )
 
@@ -3270,10 +4410,10 @@ def create_withdrawal_action():
     quantities=request.form.getlist("quantity[]")
     if not all([ris_number, department, purpose]):
         flash("RIS Number, Department and Purpose are required.", "error")
-        return redirect(request.referrer or url_for("staff_withdraw_dashboard" if session.get("role")=="Staff" else "admin_withdraw_dashboard"))
+        return _back(url_for("staff_withdraw_dashboard" if session.get("role")=="Staff" else "admin_withdraw_dashboard"))
     if not product_ids:
         flash("Add at least one item.", "error")
-        return redirect(request.referrer or url_for("staff_withdraw_dashboard" if session.get("role")=="Staff" else "admin_withdraw_dashboard"))
+        return _back(url_for("staff_withdraw_dashboard" if session.get("role")=="Staff" else "admin_withdraw_dashboard"))
     items=[]
     for i, pid_raw in enumerate(product_ids):
         try:
@@ -3282,13 +4422,13 @@ def create_withdrawal_action():
             qty_raw=quantities[i].strip() if i < len(quantities) and quantities[i] else ""
             if qty_raw=="":
                 flash(f"Quantity required for item row {i+1}.", "error")
-                return redirect(request.referrer or url_for("staff_withdraw_dashboard" if session.get("role")=="Staff" else "admin_withdraw_dashboard"))
+                return _back(url_for("staff_withdraw_dashboard" if session.get("role")=="Staff" else "admin_withdraw_dashboard"))
             qty=int(qty_raw)
             if qty<=0: raise ValueError
             items.append({"product_id":pid,"quantity":qty})
         except (ValueError, IndexError, AttributeError):
             flash(f"Invalid quantity row {i+1}.", "error")
-            return redirect(request.referrer or url_for("staff_withdraw_dashboard" if session.get("role")=="Staff" else "admin_withdraw_dashboard"))
+            return _back(url_for("staff_withdraw_dashboard" if session.get("role")=="Staff" else "admin_withdraw_dashboard"))
     success, result = create_withdrawal(user_id, ris_number, department, purpose, received_by, date_requested, items)
     if success:
         flash(f"Withdrawal {ris_number} saved. Waiting for admin approval.", "success")
@@ -3317,17 +4457,17 @@ def update_withdraw_action(withdraw_id):
     quantities = request.form.getlist("quantity[]")
     if not all([department, purpose]):
         flash("Department and Purpose are required.", "error")
-        return redirect(request.referrer or url_for(_dash))
+        return _back(url_for(_dash))
     if not product_ids:
         flash("Keep at least one item.", "error")
-        return redirect(request.referrer or url_for(_dash))
+        return _back(url_for(_dash))
     items = []
     for pid, qty in zip(product_ids, quantities):
         try:
             items.append({"product_id": int(pid), "quantity": int(qty)})
         except (ValueError, TypeError):
             flash("Invalid quantity row.", "error")
-            return redirect(request.referrer or url_for(_dash))
+            return _back(url_for(_dash))
     ok, res = update_withdrawal(withdraw_id, department, purpose, received_by,
                                 date_requested or None, items)
     if ok:
@@ -3508,6 +4648,7 @@ def admin_return_dashboard():
         print(f"[admin_return] {err}")
         flash("Database error loading Returns.", "error")
         returns=[]; issued=[]; products=[]
+    returns, pager = paginate(returns)
     try:
         existing_departments = get_distinct_departments()
         existing_reasons = get_distinct_reasons()
@@ -3525,6 +4666,7 @@ def admin_return_dashboard():
         ret_kpi=_return_kpi(),
         existing_departments=existing_departments,
         existing_reasons=existing_reasons,
+        pager=pager,
         active_filter_count=(1 if status_filter != "All" else 0)
     )
 
@@ -3546,6 +4688,7 @@ def staff_return_dashboard():
         print(f"[staff_return] {err}")
         flash("Database error loading Returns.", "error")
         returns=[]; issued=[]; products=[]
+    returns, pager = paginate(returns)
     try:
         existing_departments = get_distinct_departments()
         existing_reasons = get_distinct_reasons()
@@ -3563,6 +4706,7 @@ def staff_return_dashboard():
         ret_kpi=_return_kpi(),
         existing_departments=existing_departments,
         existing_reasons=existing_reasons,
+        pager=pager,
         active_filter_count=(1 if status_filter != "All" else 0)
     )
 
@@ -3582,14 +4726,14 @@ def create_return_action():
     conditions=request.form.getlist("condition_status[]")
     if not all([return_number, department, reason]):
         flash("Return Number, Department and Reason are required.", "error")
-        return redirect(request.referrer or (url_for("staff_return_dashboard") if session.get("role")=="Staff" else url_for("admin_return_dashboard")))
+        return _back((url_for("staff_return_dashboard") if session.get("role")=="Staff" else url_for("admin_return_dashboard")))
     # Return Date guard: past/present only — future dates are rejected.
     if date_returned and len(date_returned) >= 10 and date_returned[:10] > datetime.now().strftime("%Y-%m-%d"):
         flash("Return Date cannot be in the future.", "error")
-        return redirect(request.referrer or (url_for("staff_return_dashboard") if session.get("role")=="Staff" else url_for("admin_return_dashboard")))
+        return _back((url_for("staff_return_dashboard") if session.get("role")=="Staff" else url_for("admin_return_dashboard")))
     if not product_ids:
         flash("Add at least one item.", "error")
-        return redirect(request.referrer or (url_for("staff_return_dashboard") if session.get("role")=="Staff" else url_for("admin_return_dashboard")))
+        return _back((url_for("staff_return_dashboard") if session.get("role")=="Staff" else url_for("admin_return_dashboard")))
     items=[]
     for i, pid_raw in enumerate(product_ids):
         try:
@@ -3598,7 +4742,7 @@ def create_return_action():
             qty_raw=quantities[i].strip() if i < len(quantities) and quantities[i] else ""
             if qty_raw=="":
                 flash(f"Returned quantity required row {i+1}.", "error")
-                return redirect(request.referrer or (url_for("staff_return_dashboard") if session.get("role")=="Staff" else url_for("admin_return_dashboard")))
+                return _back((url_for("staff_return_dashboard") if session.get("role")=="Staff" else url_for("admin_return_dashboard")))
             qty=int(qty_raw)
             cond=conditions[i].strip() if i < len(conditions) and conditions[i] else "Serviceable"
             if cond not in ("Serviceable","Unserviceable"):
@@ -3606,7 +4750,7 @@ def create_return_action():
             items.append({"product_id":pid,"returned_quantity":qty,"condition_status":cond})
         except (ValueError, IndexError, AttributeError):
             flash(f"Invalid row {i+1}.", "error")
-            return redirect(request.referrer or (url_for("staff_return_dashboard") if session.get("role")=="Staff" else url_for("admin_return_dashboard")))
+            return _back((url_for("staff_return_dashboard") if session.get("role")=="Staff" else url_for("admin_return_dashboard")))
     ret = create_return(user_id, return_number, withdrawal_id or None, department, reason, date_returned, items)
     success = ret[0]; result = ret[1]
     if success:
@@ -3639,17 +4783,17 @@ def update_return_action(return_id):
     conditions = request.form.getlist("condition_status[]")
     if not all([department, reason]):
         flash("Department and Reason are required.", "error")
-        return redirect(request.referrer or url_for(_dash))
+        return _back(url_for(_dash))
     if not product_ids:
         flash("Keep at least one item.", "error")
-        return redirect(request.referrer or url_for(_dash))
+        return _back(url_for(_dash))
     items = []
     for i, pid in enumerate(product_ids):
         try:
             qty = int(quantities[i])
         except (ValueError, TypeError, IndexError):
             flash(f"Invalid quantity row {i+1}.", "error")
-            return redirect(request.referrer or url_for(_dash))
+            return _back(url_for(_dash))
         try:
             cond = (conditions[i] if i < len(conditions) else "Serviceable").strip() or "Serviceable"
         except (IndexError, AttributeError):
@@ -3658,7 +4802,7 @@ def update_return_action(return_id):
             items.append({"product_id": int(pid), "returned_quantity": qty, "condition_status": cond})
         except (ValueError, TypeError):
             flash(f"Invalid item row {i+1}.", "error")
-            return redirect(request.referrer or url_for(_dash))
+            return _back(url_for(_dash))
     ret = update_return(return_id, department, reason, date_returned or None, items,
                         user_id=session.get("user_id"))
     if ret[0]:
@@ -3875,13 +5019,14 @@ _SETTINGS_WRITABLE_KEYS = (
 def _settings_home():
     """Where a settings action lands for THIS role.
 
-    Admin has the Settings page. Staff has no Settings sheet yet (Phase 2), so
-    their actions land on the dashboard with the flash toast — the endpoints
-    themselves are role-agnostic because a user always owns their own profile.
+    Each role has its own Sheets page: Admin renders the two-card System and
+    Profile Settings sheet, Staff renders the profile-only equivalent. The
+    write endpoints themselves stay role-agnostic because a user always owns
+    their own profile.
     """
     if session.get("role") == "Admin":
         return url_for("admin_settings")
-    return url_for("staff_dashboard")
+    return url_for("staff_settings")
 
 
 def _avatar_dir():
@@ -3924,10 +5069,12 @@ def _store_avatar(file_storage, user_id):
     if not blob:
         return None, "That file is empty."
     if len(blob) > AVATAR_MAX_BYTES:
-        return None, "Image is too large. Please keep it under 2 MB."
+        return None, "Image is too large. Please keep it under 10 MB."
 
     try:
         probe = Image.open(io.BytesIO(blob))
+        if probe.width * probe.height > AVATAR_MAX_PIXELS:
+            return None, "That image's dimensions are too large. Please use a smaller image."
         probe.verify()
         # verify() leaves the stream unusable, so reopen from the bytes.
         img = Image.open(io.BytesIO(blob))
@@ -3952,10 +5099,41 @@ def _store_avatar(file_storage, user_id):
     return filename, None
 
 
+_ERROR_PAGES = {
+    403: ("Access denied",
+          "You do not have permission to open that page. If you followed a link from inside the system, sign in with the right account and try again."),
+    404: ("Page not found",
+          "That address does not exist. A bookmark or an old link may still point at a page that has moved."),
+    500: ("Something went wrong",
+          "The request could not be completed. Nothing was saved by the failed action; try again, and check the server log if it keeps happening."),
+}
+
+
+@app.errorhandler(403)
+@app.errorhandler(404)
+@app.errorhandler(500)
+def _http_error_page(err):
+    """Branded 403/404/500 instead of Flask's bare page (M6).
+
+    A 500 is written to logs/app.log with its traceback; before this handler
+    the only trace was the console, which disappears when the window closes.
+    """
+    code = getattr(err, "code", 500) or 500
+    heading, message = _ERROR_PAGES.get(code, _ERROR_PAGES[500])
+    if code >= 500:
+        app.logger.error("HTTP %s on %s %s", code, request.method, request.path,
+                         exc_info=True)
+    home_url = None
+    if "user_id" in session:
+        home_url = url_for("admin_dashboard" if session.get("role") == "Admin" else "staff_dashboard")
+    return render_template("errors/error_page.html", code=code, heading=heading,
+                           message=message, home_url=home_url), code
+
+
 @app.errorhandler(413)
 def _too_large(err):
     """Friendly landing for an over-limit upload instead of a bare 413 page."""
-    flash("That upload is too large. Images must be under 2 MB.", "error")
+    flash("That upload is too large. Images must be under 10 MB.", "error")
     if "user_id" in session:
         return redirect(_settings_home())
     return redirect(url_for("login"))
@@ -3983,6 +5161,31 @@ def admin_settings():
                            profile=profile,
                            username=session.get("username"), role=session.get("role"),
                            full_name=session.get("full_name"))
+
+
+@app.route("/staff/settings")
+def staff_settings():
+    """Staff equivalent of the Settings sheet — profile only (Phase 2).
+
+    System Settings are admin-only, so this page renders the SAME User Profile
+    card the admin sheet carries and posts to the SAME role-agnostic endpoints.
+    Presentation-only on purpose: no second write path, no second copy of the
+    update logic. Admin hitting the URL is sent to their own two-card page.
+    """
+    if "user_id" not in session:
+        flash("Please log in to access Settings.", "error")
+        return redirect(url_for("login"))
+    if session.get("role") != "Staff":
+        return redirect(url_for("admin_settings"))
+
+    profile = get_user_profile(session.get("user_id")) or {}
+    return render_template(
+        "Staff Dashboards/staff_settings.html",
+        user=session,
+        profile=profile,
+        full_name=session.get("full_name"),
+        role=session.get("role"),
+    )
 
 
 @app.route("/admin/settings/profile", methods=["POST"])
@@ -4216,4 +5419,10 @@ if __name__ == "__main__":
     # defence. `python App.py` therefore runs in production mode; set
     # FLASK_DEBUG=1 (or true/yes/on) when you actually want tracebacks.
     _debug = os.environ.get("FLASK_DEBUG", "0").strip().lower() in ("1", "true", "yes", "on")
+    # Do not advertise the Werkzeug/Python version (M10). Waitress already
+    # sends `Server: CPSC Inventory` via scripts/run_production.py.
+    from werkzeug.serving import WSGIRequestHandler
+    WSGIRequestHandler.version_string = lambda self: "CPSC Inventory"
+    _db_ok, _db_msg = check_connection()
+    print(f"[db] {'OK' if _db_ok else 'ATTENTION'} - {_db_msg}")
     app.run(debug=_debug, use_reloader=False, port=5000)

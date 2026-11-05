@@ -7,7 +7,7 @@ applied here; both roles see identical team-wide numbers.
 """
 
 
-from db import get_db_connection
+from core.db import get_db_connection
 
 
 def get_comparative_rows(search_query="", date_from="", date_to=""):
@@ -328,6 +328,248 @@ def get_merged_comparison(pr_ids):
     except Exception as err:
         print(f"[get_merged_comparison] DB error: {err}")
         return [], {}, [], []
+    finally:
+        if cursor:
+            try:
+                cursor.close()
+            except Exception:
+                pass
+        if conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+# --- Reports module: stock movement ledger + record lookup -------------------
+#
+# `stock_movements` is the append-only ledger every module writes to:
+#   IAR                   receipt, positive quantity_change
+#   Withdrawal            issuance, negative
+#   Return                restock, positive
+#   Return-Unserviceable  record-only, quantity_change = 0
+# It is the only place a running balance survives, so the ledger report reads
+# it directly instead of replaying `items`.
+
+_PREFIX_KIND = {
+    "PR": "pr",
+    "IAR": "iar",
+    "WD": "withdraw", "RIS": "withdraw",
+    "RET": "return", "RS": "return",
+}
+
+# kind -> (table, number column, id column, date column)
+_DOC_SOURCES = {
+    "pr": ("purchase_requests", "pr_number", "pr_id", "date_requested"),
+    "iar": ("iar", "iar_number", "iar_id", "iar_date"),
+    "withdraw": ("`withdraw`", "ris_number", "withdraw_id", "date_requested"),
+    "return": ("`return`", "return_number", "return_id", "date_returned"),
+}
+
+_SOURCE_LABELS = {
+    "IAR": "Receipt (IAR)",
+    "Withdrawal": "Issuance (RIS)",
+    "Return": "Return (restock)",
+    "Return-Unserviceable": "Return — unserviceable",
+}
+
+
+def get_stock_movement_rows(search_query="", reference_type="All",
+                            date_from="", date_to=""):
+    """Ledger rows joined back to their source document (read-only).
+
+    Every filter is parameterised; reference_type is validated by the caller
+    against the four stored values. Rows gain qty_in / qty_out / net_qty and
+    a human source label so the report needs no per-row logic in the template.
+    """
+    conn = None
+    cursor = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor(dictionary=True)
+        sql = """
+            SELECT sm.movement_id, sm.reference_type, sm.reference_id,
+                   sm.quantity_change, sm.balance_after, sm.created_at,
+                   p.product_name, p.unit,
+                   u.fullname,
+                   i.iar_number, ipr.pr_number,
+                   w.ris_number, w.department,
+                   r.return_number, rw.ris_number AS return_ris
+            FROM stock_movements sm
+            JOIN products p ON p.product_id = sm.product_id
+            LEFT JOIN users u ON u.id = sm.user_id
+            LEFT JOIN iar i ON sm.reference_type = 'IAR' AND i.iar_id = sm.reference_id
+            LEFT JOIN purchase_requests ipr ON ipr.pr_id = i.pr_id
+            LEFT JOIN `withdraw` w ON sm.reference_type = 'Withdrawal'
+                                  AND w.withdraw_id = sm.reference_id
+            LEFT JOIN `return` r ON sm.reference_type IN ('Return', 'Return-Unserviceable')
+                                AND r.return_id = sm.reference_id
+            LEFT JOIN `withdraw` rw ON rw.withdraw_id = r.withdraw_id
+            WHERE 1=1
+        """
+        params = []
+        if date_from and date_to:
+            # Sargable form: DATE(created_at) would wrap the column and defeat
+            # idx_sm_created, forcing a full scan of the ledger.
+            sql += " AND sm.created_at >= %s AND sm.created_at < DATE_ADD(%s, INTERVAL 1 DAY)"
+            params.extend([date_from, date_to])
+        if reference_type and reference_type != "All":
+            sql += " AND sm.reference_type = %s"
+            params.append(reference_type)
+        if search_query:
+            pat = f"%{search_query}%"
+            sql += """ AND (
+                p.product_name LIKE %s OR p.category LIKE %s OR
+                i.iar_number LIKE %s OR ipr.pr_number LIKE %s OR
+                w.ris_number LIKE %s OR r.return_number LIKE %s
+            )"""
+            params.extend([pat] * 6)
+        sql += " ORDER BY sm.movement_id DESC"
+        cursor.execute(sql, tuple(params))
+        rows = cursor.fetchall() or []
+
+        for r in rows:
+            ref = r.get("reference_type") or ""
+            try:
+                change = int(r.get("quantity_change") or 0)
+            except (TypeError, ValueError):
+                change = 0
+            r["qty_in"] = change if change > 0 else 0
+            r["qty_out"] = -change if change < 0 else 0
+            r["net_qty"] = change
+            r["source_label"] = _SOURCE_LABELS.get(ref, ref or "—")
+            if ref == "IAR":
+                r["doc_number"] = r.get("iar_number") or ""
+                r["doc_ref"] = r.get("pr_number") or ""
+            elif ref == "Withdrawal":
+                r["doc_number"] = r.get("ris_number") or ""
+                r["doc_ref"] = r.get("department") or ""
+            else:
+                r["doc_number"] = r.get("return_number") or ""
+                r["doc_ref"] = r.get("return_ris") or ""
+            r["fullname"] = r.get("fullname") or "System"
+        return rows
+    except Exception as err:
+        print(f"[get_stock_movement_rows] DB error: {err}")
+        return []
+    finally:
+        if cursor:
+            try:
+                cursor.close()
+            except Exception:
+                pass
+        if conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+def resolve_record(raw):
+    """Resolve a typed document number into candidate records.
+
+    Order: an exact match on whichever table the prefix names (PR / IAR / WD /
+    RET), then the trailing three-digit sequence (so a short `PR-049` or a bare
+    `49` works). Cross-day twins legitimately share a short form, so this
+    returns EVERY candidate and the caller presents a list — it never guesses.
+    """
+    q = "".join((raw or "").split()).upper()
+    if not q:
+        return []
+    head = q.split("-")[0]
+    kinds = [_PREFIX_KIND[head]] if head in _PREFIX_KIND else list(_DOC_SOURCES)
+    conn = None
+    cursor = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor(dictionary=True)
+        found = []
+        for kind in kinds:
+            table, number_col, id_col, date_col = _DOC_SOURCES[kind]
+            cursor.execute(
+                f"SELECT {id_col} AS rec_id, {number_col} AS number, "
+                f"{date_col} AS rec_date, status FROM {table} "
+                f"WHERE BINARY {number_col} = %s LIMIT 10",
+                (q,),
+            )
+            for r in cursor.fetchall() or []:
+                found.append({"kind": kind, "id": r["rec_id"], "number": r["number"],
+                              "date": r.get("rec_date"), "status": r.get("status")})
+        if found:
+            return found
+
+        tail = q.split("-")[-1]
+        if not tail.isdigit():
+            return []
+        suffix = f"%-{int(tail):03d}"
+        for kind in kinds:
+            table, number_col, id_col, date_col = _DOC_SOURCES[kind]
+            cursor.execute(
+                f"SELECT {id_col} AS rec_id, {number_col} AS number, "
+                f"{date_col} AS rec_date, status FROM {table} "
+                f"WHERE {number_col} LIKE %s ORDER BY {id_col} DESC LIMIT 10",
+                (suffix,),
+            )
+            for r in cursor.fetchall() or []:
+                found.append({"kind": kind, "id": r["rec_id"], "number": r["number"],
+                              "date": r.get("rec_date"), "status": r.get("status")})
+        return found
+    except Exception as err:
+        print(f"[resolve_record] DB error: {err}")
+        return []
+    finally:
+        if cursor:
+            try:
+                cursor.close()
+            except Exception:
+                pass
+        if conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+def get_related_records(kind, record_id):
+    """Documents linked to one record, for the dossier.
+
+    PR → its IARs; IAR → its PR; Withdrawal → its Returns; Return → its
+    Withdrawal. Returns a list of {kind, id, number, date, status, relation}.
+    """
+    queries = {
+        "pr": ("SELECT iar_id, iar_number, iar_date, status FROM iar "
+               "WHERE pr_id = %s ORDER BY iar_id DESC",
+               "iar", "iar_id", "iar_number", "iar_date", "IAR created from this PR"),
+        "iar": ("SELECT pr_id, pr_number, date_requested, status FROM purchase_requests "
+                "WHERE pr_id = (SELECT pr_id FROM iar WHERE iar_id = %s)",
+                "pr", "pr_id", "pr_number", "date_requested", "Purchase request"),
+        "withdraw": ("SELECT return_id, return_number, date_returned, status FROM `return` "
+                     "WHERE withdraw_id = %s ORDER BY return_id DESC",
+                     "return", "return_id", "return_number", "date_returned",
+                     "Return filed against this RIS"),
+        "return": ("SELECT w.withdraw_id, w.ris_number, w.date_requested, w.status "
+                   "FROM `withdraw` w JOIN `return` r ON r.withdraw_id = w.withdraw_id "
+                   "WHERE r.return_id = %s",
+                   "withdraw", "withdraw_id", "ris_number", "date_requested",
+                   "Original withdrawal"),
+    }
+    plan = queries.get(kind)
+    if not plan:
+        return []
+    sql, link_kind, id_col, number_col, date_col, relation = plan
+    conn = None
+    cursor = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(sql, (record_id,))
+        rows = cursor.fetchall() or []
+        return [{"kind": link_kind, "id": r[id_col], "number": r.get(number_col),
+                 "date": r.get(date_col), "status": r.get("status"),
+                 "relation": relation} for r in rows]
+    except Exception as err:
+        print(f"[get_related_records] DB error: {err}")
+        return []
     finally:
         if cursor:
             try:

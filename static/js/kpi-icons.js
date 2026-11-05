@@ -14,7 +14,7 @@
          k-check (single approval check) · k-checks (dual approval checks) ·
          k-reject (ringed cross) · k-pending (hourglass, awaiting action) ·
          k-consumable (layered stack) · k-tools (mallet) · k-equipment (crate) ·
-         k-users (paired busts).
+         k-users (paired busts) · k-movement (opposed in/out arrows).
    Loaded right after nav-icons.js on dashboard pages.
    -------------------------------------------------------------------------- */
 
@@ -97,6 +97,13 @@
             ['path', { d: 'M12.5 19v-3l3.5-2 3.5 2v3' }],
             ['circle', { cx: '8.5', cy: '9', r: '3.2' }],
             ['path', { d: 'M3 20v-3.5L8.5 14l5.5 2.5V20' }]
+        ]],
+        /* k-movement (2026-11-02): the Stock Movement Ledger card. Two opposed
+           arrows read as stock going out and coming in, which the single check
+           (k-check) it borrowed before never said. */
+        ['k-movement', [
+            ['path', { d: 'M4 9h13M13 5l4 4-4 4' }],
+            ['path', { d: 'M20 15H7M11 11l-4 4 4 4' }]
         ]]
     ];
     defs.forEach(function (d) {

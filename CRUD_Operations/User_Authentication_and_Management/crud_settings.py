@@ -3,7 +3,7 @@ Admin-configurable settings stored in `admin_settings` table.
 Loaded per-request or cached in Flask `g`. Thread-safe reads, atomic upsert writes.
 """
 
-from db import get_db_connection
+from core.db import get_db_connection
 
 DEFAULT_SETTINGS = {
     # Branding

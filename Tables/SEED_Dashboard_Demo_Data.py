@@ -35,13 +35,13 @@ from datetime import date, datetime, timedelta
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-# The crud_* modules and db.py live in this folder, exactly as App.py wires it.
+# The crud_* modules live in this folder, exactly as App.py wires it.
 USER_MANAGEMENT_DIR = os.path.join(
     ROOT, "CRUD_Operations", "User_Authentication_and_Management")
 if USER_MANAGEMENT_DIR not in sys.path:
     sys.path.insert(0, USER_MANAGEMENT_DIR)
 
-from db import get_db_connection  # noqa: E402
+from core.db import get_db_connection  # noqa: E402
 from crud_pr import (  # noqa: E402
     create_purchase_request,
     update_pr_status,

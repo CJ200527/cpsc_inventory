@@ -1,0 +1,49 @@
+<!-- Inventory Ledger — stock movement history fragment (2026-11-02).
+
+     This is the LEDGER's own history, not the Reports Stock Movement
+     register. The two share the query (get_stock_movement_rows) but not a
+     surface: the report applies a period, this one always shows everything.
+     Returned by /inventory/stock-movements into the body-level modal. -->
+{% if rows %}
+<table class="sm-table">
+    <thead>
+        <tr>
+            <th>Date &amp; Time</th>
+            <th>Source</th>
+            <th>Document No.</th>
+            <th>Reference</th>
+            <th>Item</th>
+            <th class="right">In</th>
+            <th class="right">Out</th>
+            <th class="right">Balance</th>
+            <th>Recorded By</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for r in rows %}
+        <tr>
+            <td class="nowrap">{{ r.created_at | ph_datetime }}</td>
+            <td><span class="sm-source sm-source-{{ (r.reference_type or 'other') | lower }}">{{ r.source_label }}</span></td>
+            <td class="nowrap">{{ r.doc_number or '—' }}</td>
+            <td class="sm-muted">{{ r.doc_ref or '—' }}</td>
+            <td><strong>{{ r.product_name }}</strong>{% if r.unit %} <span class="sm-muted">({{ r.unit }})</span>{% endif %}</td>
+            <td class="right">{% if r.qty_in %}<span class="sm-in">+{{ r.qty_in }}</span>{% else %}<span class="sm-none">—</span>{% endif %}</td>
+            <td class="right">{% if r.qty_out %}<span class="sm-out">-{{ r.qty_out }}</span>{% else %}<span class="sm-none">—</span>{% endif %}</td>
+            <td class="right sm-balance">{{ r.balance_after }}</td>
+            <td>{{ r.fullname }}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+    <tfoot>
+        <tr>
+            <td colspan="5">TOTAL — {{ rows|length }} movement{{ '' if rows|length == 1 else 's' }}</td>
+            <td class="right sm-in">+{{ total_in }}</td>
+            <td class="right sm-out">-{{ total_out }}</td>
+            <td></td>
+            <td></td>
+        </tr>
+    </tfoot>
+</table>
+{% else %}
+<div class="sm-empty">No stock movements yet. Approve a delivery to ingest stock.</div>
+{% endif %}

@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CPSC Inventory - Profile Settings</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/action-icons.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/modals.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/staff_dashboard.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_settings.css') }}?v=2">
+    <!-- GLASS THEME (remove this line to revert to the flat theme) -->
+    <link rel="preload" as="image" href="{{ url_for('static', filename='cpsc_bg.jpg') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/glass-theme.css') }}?v=3">
+    <script src="{{ url_for('static', filename='js/action-icons.js') }}?v=4"></script>
+    <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
+</head>
+<body>
+    <div id="toast-container" class="toast-container">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+            {% for category, message in messages %}
+                <div class="toast-card toast-{{ category }}">
+                    <span class="toast-icon">
+                        {% if category == 'success' %}<svg class="act-icon toast-ico toast-ico-success" aria-hidden="true"><use href="#i-check"/></svg>{% elif category == 'error' or category == 'danger' %}<svg class="act-icon toast-ico toast-ico-error" aria-hidden="true"><use href="#i-x"/></svg>{% else %}<svg class="act-icon toast-ico toast-ico-info" aria-hidden="true"><use href="#i-bell"/></svg>{% endif %}
+                    </span>
+                    <span class="toast-message">{{ message }}</span>
+                    <button type="button" class="toast-close" onclick="this.parentElement.remove()">✕</button>
+                </div>
+            {% endfor %}
+        {% endif %}
+    {% endwith %}
+    </div>
+    <div class="sidebar">
+        <div>
+            <div class="sidebar-header">
+                <img class="sidebar-logo"
+                     src="{{ url_for('static', filename='cpsc_logo.png') }}"
+                     alt="CPSC Seal"
+                     onerror="this.src='https://upload.wikimedia.org/wikipedia/commons/e/ea/Camiguin_Polytechnic_State_College_logo.png'">
+                <div>
+                    <div class="school-title">Camiguin Polytechnic State College</div>
+                    <div class="school-subtitle">Balbagon, Mambajao, Camiguin</div>
+                </div>
+            </div>
+            <div class="nav-menu">
+                <a href="{{ url_for('staff_dashboard') }}" class="nav-btn nav-sec-admin"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-dashboard"/></svg></span><span>Dashboard</span></a>
+                <div class="nav-group-label">Operations</div>
+                <a href="{{ url_for('pr_management') }}" class="nav-btn nav-sec-procurement"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-pr"/></svg></span><span>Submit PR</span></a>
+                <a href="{{ url_for('delivery_dashboard') }}" class="nav-btn nav-sec-procurement"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-iar"/></svg></span><span>Receive IAR</span></a>
+                <a href="{{ url_for('staff_withdraw_dashboard') }}" class="nav-btn nav-sec-operations"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-withdraw"/></svg></span><span>Withdraw</span></a>
+                <a href="{{ url_for('staff_return_dashboard') }}" class="nav-btn nav-sec-operations"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-return"/></svg></span><span>Return</span></a>
+                <div class="nav-group-label">Inventory</div>
+                <a href="{{ url_for('staff_inventory_dashboard') }}" class="nav-btn nav-sec-stocks"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-inventory"/></svg></span><span>Stock Inventory</span></a>
+                <div class="nav-group-label">Others</div>
+                <a href="{{ url_for('staff_products') }}" class="nav-btn nav-sec-stocks"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-product"/></svg></span><span>Product</span></a>
+                <a href="{{ url_for('reports_hub') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-reports"/></svg></span><span>Reports</span></a>
+                <a href="{{ url_for('staff_settings') }}" class="nav-btn nav-sec-others active"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-settings"/></svg></span><span>Settings</span></a>
+            </div>
+        </div>
+        <div>
+            <a href="/logout" class="nav-btn logout-btn"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-logout"/></svg></span><span>Log Out</span></a>
+            <div class="sidebar-footer">@ CPSC Production Office 2026</div>
+        </div>
+    </div>
+    <div class="main-wrapper">
+        <div class="top-header">
+            <div class="header-title-box">
+                <h1>Profile Settings</h1>
+                <div class="date-time-box" id="live-clock">Loading Date &amp; Time...</div>
+            </div>
+            <div class="user-profile-box">
+                <div class="notif-wrap">
+                    <button type="button" class="notif-bell" title="Notifications" aria-expanded="false" aria-label="Notifications"><svg class="act-icon" aria-hidden="true"><use href="#i-bell"/></svg>{% if notif_total|default(0) %}<span class="notif-badge">{{ notif_total if notif_total <= 99 else '99+' }}</span>{% endif %}</button>
+                    <div class="notif-panel">
+                        {% if notif_items|default([]) %}
+                        {% for n in notif_items %}
+                        <a class="notif-row" href="{{ n.url }}"><span class="notif-dot"></span><span class="notif-label">{{ n.label }}</span><strong>{{ n.count }}</strong></a>
+                        {% endfor %}
+                        {% else %}
+                        <div class="notif-empty">All caught up. Nothing needs attention.</div>
+                        {% endif %}
+                    </div>
+                </div>
+                <div class="user-block">
+                    <div>
+                        <div class="user-welcome">{{ user.full_name }}</div>
+                        <span class="user-pill">{{ user.role }}</span>
+                    </div>
+                    <a class="user-avatar-link" href="{{ url_for('staff_settings') }}" title="Open profile settings" aria-label="Open profile settings" style="display:inline-flex;border-radius:50%;text-decoration:none;color:inherit;flex:0 0 auto;"><div class="user-avatar">{% if avatar_url %}<img src="{{ avatar_url }}" alt="">{% else %}{{ user.full_name|initial }}{% endif %}</div></a>
+                </div>
+            </div>
+        </div>
+        <div class="dashboard-container">
+            <div class="settings-layout is-single">
+
+                <!-- ============ USER PROFILE (the only card Staff may edit) ============
+                     System Settings stay admin-only, so this sheet is the admin
+                     profile card and nothing else. Same form ids and same POST
+                     endpoints as the admin sheet — settings_logic.js binds them
+                     here with zero per-page code. -->
+                <section class="dashboard-card-container settings-card profile-card">
+                    <div class="card-header">
+                        <h3>User Profile</h3>
+                        <div class="card-header-side">
+                            <span class="user-pill">{{ profile.role or role }}</span>
+                        </div>
+                    </div>
+
+                    <!-- Photo: its own form so saving the text fields never
+                         re-uploads a file, and the photo never rewrites them. -->
+                    <div class="profile-photo-row">
+                        <div class="profile-avatar">
+                            {% if avatar_url %}<img src="{{ avatar_url }}" alt="{{ profile.fullname or full_name }}">{% else %}{{ (profile.fullname or full_name)|initial }}{% endif %}
+                        </div>
+                        <div class="profile-photo-meta">
+                            <div class="profile-name">{{ profile.fullname or full_name }}</div>
+                            <div class="profile-role-line">{{ profile.role or role }}</div>
+                            <form method="POST" action="{{ url_for('admin_settings_profile_photo') }}" enctype="multipart/form-data" id="profile-photo-form" class="profile-photo-form">
+                                <input type="file" id="profile-photo-input" name="photo" class="profile-file-input" accept="image/png,image/jpeg,image/webp">
+                                <label for="profile-photo-input" class="btn-photo-pick"><svg class="act-icon" aria-hidden="true"><use href="#i-edit"/></svg><span>Change Photo</span></label>
+                                {% if avatar_url %}
+                                <button type="submit" name="photo_action" value="remove" class="btn-photo-remove">Remove</button>
+                                {% endif %}
+                            </form>
+                            <div class="profile-hint">JPG, PNG or WEBP &middot; up to 10 MB &middot; cropped square</div>
+                        </div>
+                    </div>
+
+                    <form method="POST" action="{{ url_for('admin_settings_profile') }}" id="profile-form" class="profile-form">
+                        <div class="settings-group">
+                            <div class="settings-group-title">Account Details</div>
+                            <div class="settings-row">
+                                <div class="settings-field">
+                                    <label class="settings-field-label" for="prof-first_name">First Name</label>
+                                    <div class="fx21-field"><input id="prof-first_name" type="text" name="first_name" class="effect-21" value="{{ profile.first_name or '' }}" required maxlength="50" autocomplete="off"><span class="focus-border"><i></i></span></div>
+                                </div>
+                                <div class="settings-field">
+                                    <label class="settings-field-label" for="prof-last_name">Last Name</label>
+                                    <div class="fx21-field"><input id="prof-last_name" type="text" name="last_name" class="effect-21" value="{{ profile.last_name or '' }}" required maxlength="50" autocomplete="off"><span class="focus-border"><i></i></span></div>
+                                </div>
+                            </div>
+                            <div class="settings-row">
+                                <div class="settings-field">
+                                    <label class="settings-field-label" for="prof-middle_initial">Middle Initial</label>
+                                    <div class="fx21-field"><input id="prof-middle_initial" type="text" name="middle_initial" class="effect-21" value="{{ profile.middle_initial or '' }}" maxlength="4" autocomplete="off"><span class="focus-border"><i></i></span></div>
+                                </div>
+                                <div class="settings-field">
+                                    <label class="settings-field-label" for="prof-username">Username</label>
+                                    <div class="fx21-field"><input id="prof-username" type="text" name="username" class="effect-21" value="{{ profile.username or '' }}" required maxlength="50" autocomplete="off"><span class="focus-border"><i></i></span></div>
+                                </div>
+                            </div>
+                            <div class="settings-row">
+                                <div class="settings-field">
+                                    <label class="settings-field-label" for="prof-contact_number">Contact Number</label>
+                                    <div class="fx21-field"><input id="prof-contact_number" type="text" name="contact_number" class="effect-21" value="{{ profile.contact_number or '' }}" required inputmode="numeric" maxlength="11" pattern="09[0-9]{9}" title="11 digits starting with 09" autocomplete="off"><span class="focus-border"><i></i></span></div>
+                                </div>
+                                <div class="settings-field">
+                                    <label class="settings-field-label" for="prof-role">User Type</label>
+                                    <div class="fx21-field"><input id="prof-role" type="text" class="effect-21 profile-readonly" value="{{ profile.role or role }}" readonly tabindex="-1" aria-readonly="true"><span class="focus-border"><i></i></span></div>
+                                </div>
+                            </div>
+                            <div class="profile-hint">Your role can only be changed by an administrator.</div>
+                        </div>
+
+                        <div class="settings-group">
+                            <div class="settings-group-title">Password</div>
+                            <button type="button" class="profile-pw-btn" onclick="openChangePasswordModal()"><svg class="act-icon" aria-hidden="true"><use href="#i-lock"/></svg><span>Change Password</span></button>
+                            <div class="profile-hint">You will be logged out and taken to the Forgot Password page.</div>
+                        </div>
+
+                        <div class="settings-save-bar" id="profile-save-bar">
+                            <button type="button" class="btn-modal-cancel" id="profile-cancel">Cancel</button>
+                            <button type="submit" class="btn-modal-save btn-confirm-go"><svg class="act-icon" aria-hidden="true"><use href="#i-check"/></svg> Save Profile</button>
+                        </div>
+                    </form>
+                </section>
+
+            </div>
+        </div>
+    </div>
+
+    <!-- CHANGE PASSWORD WARNING (body-level decision modal: never inside a card
+         subtree, so the cascade-unveil fill cannot re-anchor it) -->
+    <div id="change-password-modal" class="modal-overlay hidden" data-bs-backdrop="static" data-bs-keyboard="false">
+        <div class="modal-box" style="width:520px; max-width:95%;">
+            <div class="modal-header">
+                <div style="display:flex; align-items:center; gap:10px;">
+                    <div style="width:38px; height:38px; background:#fff4e5; border:1px solid #ffe0b2; border-radius:50%; display:flex; align-items:center; justify-content:center; color:#ef6c00;"><svg class="act-icon" aria-hidden="true"><use href="#i-alert"/></svg></div>
+                    <div>
+                        <h3 style="font-size:17px; margin:0;">Change Password</h3>
+                        <p style="font-size:11px; color:#666; margin:0;">You will be logged out first</p>
+                    </div>
+                </div>
+            </div>
+            <div style="font-size:12.5px; color:#333; background:#fffaf2; border:1px solid #ffe0b2; border-radius:8px; padding:14px; margin-bottom:6px;">
+                <p style="margin:0 0 8px 0;">To set a new password you will be <strong>logged out</strong> and taken to the <strong>Forgot Password</strong> page, where your username and contact number are verified before the reset.</p>
+                <p style="margin:0;">Anything unsaved on this page will be lost.</p>
+            </div>
+            <div class="modal-buttons" style="justify-content:flex-end;">
+                <button type="button" class="btn-modal-cancel" onclick="closeChangePasswordModal()">Cancel</button>
+                <button type="submit" form="change-password-form" class="btn-modal-save btn-confirm-go">Okay</button>
+            </div>
+        </div>
+    </div>
+    <form id="change-password-form" method="POST" action="{{ url_for('settings_change_password') }}" style="display:none;"></form>
+
+    <script src="{{ url_for('static', filename='js/ui_helpers.js') }}?v=4"></script>
+    <script src="{{ url_for('static', filename='js/filter-panel.js') }}?v=4"></script>
+    <script src="{{ url_for('static', filename='js/settings_logic.js') }}?v=2"></script>
+</body>
+</html>
