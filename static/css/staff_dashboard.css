@@ -1,5 +1,13 @@
 /* staff_dashboard.css — extracted from Templates/Staff Dashboards/staff_dashboard.html (verbatim, zero visual change). */
 
+/* ---------------------------------------------------------------------------
+   STUDY NOTES — the Staff shell: dashboard cards, snapshot panel, and the base page chrome.
+   Linked by: staff_dashboard.html and staff_settings.html
+   CHANGE HERE: the snapshot panel max-height and the card grid columns.
+                This shell defines NO .hidden / .modal-overlay / .modal-box. Settings gets
+   WATCH OUT:   them from admin_settings.css - do not assume they exist on other staff pages.
+   --------------------------------------------------------------------------- */
+
         * {
             box-sizing: border-box;
             margin: 0;

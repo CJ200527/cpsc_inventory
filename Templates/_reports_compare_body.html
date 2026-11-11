@@ -1,3 +1,19 @@
+{# =========================================================================
+   FILE: _reports_compare_body.html  (shared partial)
+   USED BY: the comparative page (inline ?ids= view) AND the compare modal
+   
+   WHAT THIS PARTIAL DOES
+     The merged multi-PR comparison table with its GRAND TOTAL row. Because
+     both surfaces include this one file, the modal and a bookmarked URL can
+     never disagree.
+   
+   CHANGE HERE
+     - Merged columns -> crud_reports.get_merged_comparison().
+     - Grand-total wording -> the tfoot here.
+   
+   WATCH OUT
+     - Only fully approved PRs belong here; the data layer refuses the rest.
+   ========================================================================= #}
 <!-- Shared merged-compare body (2026-11-02).
      Rendered inline for a bookmarked ?ids= URL AND returned by
      /reports/comparative/compare, which feeds the Compare Selected modal.

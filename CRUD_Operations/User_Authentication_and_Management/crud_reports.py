@@ -1,9 +1,53 @@
-"""crud_reports.py — Comparative Report data (read-only, no DDL).
+"""crud_reports.py — reporting reads (read-only, no DDL).
 
-Per-PR fulfillment ledger: requested quantities from pr_items vs delivered
-quantities from iar_items (all IARs per PR, any status — only actually
-received units count as delivered). Shared workspace: user_id is NEVER
-applied here; both roles see identical team-wide numbers.
+WHAT THIS FILE DOES
+    Supplies the data behind the Reports module: the PR-vs-IAR fulfilment
+    numbers, the stock-movement ledger, the record lookup and the "related
+    documents" list on a record dossier. Nothing here writes to the database.
+
+WHO CALLS IT
+    * App.py `_report_context()`      -> the six register reports
+    * App.py `reports_record`         -> `resolve_record`, `get_related_records`
+    * App.py comparative routes       -> `get_comparative_rows`,
+                                         `get_merged_comparison`
+    * pr_logic.js View modal, via API -> `get_pr_fulfillment`
+    Note: the register reports also use reads from `crud_pr`, `crud_delivery`
+    and friends — this file only holds the report-SPECIFIC maths.
+
+FUNCTION MAP
+    get_comparative_rows()   -> one row per fully-approved PR with requested /
+                                delivered / outstanding / % (the comparative page)
+    get_pr_fulfillment()     -> the same numbers per line, for ONE PR (View modal)
+    get_merged_comparison()  -> several PRs flattened into one compare table
+    get_stock_movement_rows()-> the stock ledger with its source document attached
+    resolve_record()         -> typed document number -> list of matching records
+    get_related_records()    -> PR<->IAR and Withdrawal<->Return links for the dossier
+
+THE ONE MATHS RULE
+    "Delivered" is ALWAYS `SUM(iar_items.received_quantity)` for that PR, across
+    all IARs. `received_quantity` is what actually arrived; ordered/expected
+    quantities are never counted. Outstanding = requested - delivered, floored
+    at 0, so an over-delivery can never show a negative remainder.
+
+CHANGE HERE
+    * what makes a PR comparable   -> the `WHERE pr.status = 'Approved' AND ...`
+                                      clause in `get_comparative_rows`, and the same
+                                      check in `get_merged_comparison`
+    * the ledger's friendly names  -> `_SOURCE_LABELS`
+    * the number prefixes the lookup understands -> `_PREFIX_KIND`
+    * the tables each report reads  -> `_DOC_SOURCES`
+
+WATCH OUT
+    * Shared workspace doctrine: no function here accepts a `user_id`. Both
+      roles see identical team-wide numbers — do not add per-user filtering.
+    * `resolve_record` must return EVERY candidate. Cross-day PR numbers can
+      share a short form like `PR-049`, so the dossier shows a list instead of
+      guessing one record.
+    * Never sum `balance_after` from `stock_movements`. It is a running balance,
+      not an amount; totals are In / Out / Net only.
+    * `get_stock_movement_rows` writes the date filter as
+      `created_at >= %s AND created_at < DATE_ADD(%s, INTERVAL 1 DAY)` on
+      purpose: wrapping the column in `DATE()` would disable the index.
 """
 
 
@@ -42,6 +86,9 @@ def get_comparative_rows(search_query="", date_from="", date_to=""):
             FROM iar_items
             GROUP BY pr_id
         ) del ON del.pr_id = pr.pr_id
+        # CHANGE HERE: which PRs appear on the comparative report. Both gates
+        # must say Approved — a PR approved by the director but not yet by
+        # procurement has no received side to compare against.
         WHERE pr.status = 'Approved'
           AND COALESCE(pr.po_status, 'Pending') = 'Approved'
         """
@@ -351,6 +398,9 @@ def get_merged_comparison(pr_ids):
 # It is the only place a running balance survives, so the ledger report reads
 # it directly instead of replaying `items`.
 
+# CHANGE HERE: the document-number prefixes the lookup box understands.
+# "WD" and "RIS" both point at withdrawals, "RET" and "RS" both at returns,
+# because the printed slips and the stored numbers use different words.
 _PREFIX_KIND = {
     "PR": "pr",
     "IAR": "iar",
@@ -358,6 +408,7 @@ _PREFIX_KIND = {
     "RET": "return", "RS": "return",
 }
 
+# CHANGE HERE: which table + columns each report kind reads.
 # kind -> (table, number column, id column, date column)
 _DOC_SOURCES = {
     "pr": ("purchase_requests", "pr_number", "pr_id", "date_requested"),
@@ -366,6 +417,7 @@ _DOC_SOURCES = {
     "return": ("`return`", "return_number", "return_id", "date_returned"),
 }
 
+# CHANGE HERE: the wording printed in the ledger's Source column.
 _SOURCE_LABELS = {
     "IAR": "Receipt (IAR)",
     "Withdrawal": "Issuance (RIS)",

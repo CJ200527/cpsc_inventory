@@ -1,3 +1,18 @@
+{# =========================================================================
+   FILE: delivery_iar_print.html  (standalone print sheet)
+   ROUTE: GET /delivery/print/<id>  and  GET /delivery/print_merged
+   
+   WHAT THIS PAGE DOES
+     The official IAR form (photo-mirror layout with signatory baselines).
+     One bundle per IAR; the merged variant prints several in one PDF run.
+   
+   CHANGE HERE
+     - Signatory block -> the baseline block at the bottom.
+     - Page size / margins -> the @page rule in the <style> block.
+   
+   WATCH OUT
+     - Paper only: never load sprites or the dark layer here.
+   ========================================================================= #}
 <!DOCTYPE html>
 <html lang="en">
 <head>

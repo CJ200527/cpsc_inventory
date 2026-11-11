@@ -1,5 +1,12 @@
 /* admin_withdraw.css — extracted from Templates/Admin Dashboards/admin_withdraw_dashboard.html (verbatim, zero visual change). */
 
+/* ---------------------------------------------------------------------------
+   STUDY NOTES — the Admin RIS/Withdraw page: KPI badges, picker table and decision modals.
+   Linked by: admin_withdraw_dashboard.html
+   CHANGE HERE: the KPI badge colours/sizes and the modal body scroll height.
+   WATCH OUT:   Stock is never changed from this page; the styling must not imply an edit.
+   --------------------------------------------------------------------------- */
+
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: sans-serif; }
         body { background-color: #eaf3f8; display: flex; height: 100vh; overflow: hidden; }
         .hidden { display: none !important; }

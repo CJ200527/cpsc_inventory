@@ -1,5 +1,13 @@
 /* staff_pr.css — extracted from Templates/Staff Dashboards/staff_pr_management.html (verbatim, zero visual change). */
 
+/* ---------------------------------------------------------------------------
+   STUDY NOTES — the Staff Purchase Request page (no approval controls).
+   Linked by: staff_pr_management.html
+   CHANGE HERE: KPI badge sizing and the .pr-modal-body scroll height (sticky item headers).
+                Keep the item-table rules in step with admin_pr.css; both pages share
+   WATCH OUT:   js/pr_logic.js and the same modal markup.
+   --------------------------------------------------------------------------- */
+
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: sans-serif; }
         body { background-color: #eaf3f8; display: flex; height: 100vh; overflow: hidden; }
         .hidden { display: none !important; }

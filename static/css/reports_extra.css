@@ -4,6 +4,15 @@
    document badges, signed quantities, and the dossier blocks.
    Cache-busting: ?v=1 (outside the {{ }} in each template). */
 
+/* ---------------------------------------------------------------------------
+   STUDY NOTES — extras every report page needs: hub grid, KPI strip, scroll mirror, badges.
+   Linked by: all eight report templates (hub, register, dossier, comparative x both roles)
+   CHANGE HERE: the mirror/sticky offsets and the missing badge classes (badge-received,
+                status-in-stock, chip-partial ...) that the two role stylesheets do not define.
+   WATCH OUT:   The scroll wrapper must stay 'overflow-x: clip'. Changing it to auto/hidden
+                makes the wrapper the sticky ancestor and the table header stops pinning.
+   --------------------------------------------------------------------------- */
+
 /* --- Hub: grouped card grid --- */
 .report-groups { display: flex; flex-direction: column; gap: 20px; }
 .report-group-title {

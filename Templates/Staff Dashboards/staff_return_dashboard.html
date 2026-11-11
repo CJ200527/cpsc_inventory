@@ -1,8 +1,39 @@
-﻿<!DOCTYPE html>
+﻿{# =========================================================================
+   FILE: staff_return_dashboard.html
+   ROUTE: GET /returns  (Return Slip module - Staff view)
+   
+   WHAT THIS PAGE DOES
+     Staff record returns for Tools/Equipment they withdrew. Unserviceable
+     returns auto-approve with no stock move; Serviceable ones wait for Admin
+     approval before stock is restored.
+   
+   LOADS: css/staff_return.css  ·  js/staff_return_logic.js
+   
+   CHANGE HERE
+     - Returnable categories -> returnToolsEq() in staff_return_logic.js.
+     - Which withdrawals are pickable -> the return route in App.py
+       (issued minus already-returned must still be > 0).
+   
+   WATCH OUT
+     - The Admin twin (admin_return_logic.js) carries the same rules; keep
+       them in step.
+   ========================================================================= #}
+<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Dark mode: applied before first paint so a stored preference never
+         flashes the light UI. Per-browser (localStorage). -->
+    <script>
+        (function () {
+            try {
+                if (localStorage.getItem('cpsc.theme') === 'dark') {
+                    document.documentElement.setAttribute('data-theme', 'dark');
+                }
+            } catch (e) { /* storage blocked: stay light */ }
+        })();
+    </script>
     <title>CPSC Inventory - Staff Return</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/input_box_enlargement.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/action-icons.css') }}">
@@ -16,6 +47,8 @@
     <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
     <script src="{{ url_for('static', filename='js/kpi-icons.js') }}"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/module_audit.css') }}?v=4">
+    <!-- DARK MODE (inert unless html[data-theme="dark"]) -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dark-theme.css') }}?v=12">
 </head>
 <body>
     <div id="toast-container" class="toast-container">
@@ -63,6 +96,7 @@
 
     <div class="main-wrapper">
         <!-- ===== TOP HEADER (Live clock #live-clock + session user profile) ===== -->
+        {# ---- PAGE HEADER: page title, live clock, notification bell, avatar ---- #}
         <div class="top-header">
             <div class="header-title-box">
                 <h1>Return Slip</h1>
@@ -91,6 +125,7 @@
                 </div>
         </div>
 
+        {# ---- PAGE BODY: everything below sits in this scroll container ---- #}
         <div class="dashboard-container">
             
 
@@ -156,6 +191,7 @@
                     <button type="submit" class="icon-btn">Search</button>
                     <a href="{{ url_for('staff_return_dashboard') }}" class="btn-action btn-view" title="Refresh"><svg class="act-icon" aria-hidden="true"><use href="#i-refresh"/></svg></a>
                 </form>
+                {# ---- TOOLBAR: search box, filter funnel, Audit log button, Print ---- #}
                 <div class="filter-controls">
                     <button type="button" class="btn-action btn-audit" data-audit-open="return" title="Audit trail for this module" aria-label="Audit trail for this module"><svg class="act-icon" aria-hidden="true"><use href="#i-clock"/></svg></button>
                     <div class="filter-wrap">
@@ -185,6 +221,8 @@
             </div>
 
             <!-- ===== DATA TABLE (Badges, hover, responsive) ===== -->
+            {# ---- RECORDS TABLE: header pins while scrolling; the mirror bar above
+                 the table is the only horizontal scrollbar ---- #}
             <div class="table-card table-scroll-card">
                 <div class="table-scroll-mirror" data-table-scroll-mirror aria-hidden="true"><div class="table-scroll-spacer"></div></div>
                 <div class="table-scroll-host" data-table-scroll>
@@ -232,6 +270,8 @@
     </div>
 
     <!-- RETURN MODAL (PR-identical shell: fixed header/footer, scrollable body) -->
+    {# ---- MODALS: body-level dialogs, hidden until a button opens them.
+         Never move one inside a card - it would hide behind later content. ---- #}
     <div id="return-modal" class="modal-overlay hidden pr-modal">
         <div class="modal-box pr-modal-large">
             <form method="POST" action="{{ url_for('create_return_action') }}" id="return-form" onsubmit="return validateReturnForm()">
@@ -421,6 +461,7 @@
 
     {% include "_module_audit_modal.html" %}
     <script src="{{ url_for('static', filename='js/module_audit.js') }}?v=1"></script>
+    <script src="{{ url_for('static', filename='js/theme.js') }}?v=1"></script>
     <script src="{{ url_for('static', filename='js/table_sticky_scroll.js') }}?v=1"></script>
 </body>
 </html>

@@ -1,8 +1,39 @@
+{# =========================================================================
+   FILE: staff_reports_register.html
+   ROUTE: GET /reports/<kind>  (one register - Staff view)
+   
+   WHAT THIS PAGE DOES
+     The same six registers as Admin, on the Staff shell. Columns, totals,
+     summary cards and filters all come from core/report_specs.py, so both
+     roles see identical numbers.
+   
+   PAGE ORDER: Header -> KPI strip -> toolbar -> table (mirror bar above it).
+   
+   LOADS: css/staff_reports.css  ·  css/reports_extra.css
+          js/reports_filters.js  ·  js/reports_table_scroll.js
+   
+   CHANGE HERE
+     - Columns/totals -> core/report_specs.py (never hand-list them here).
+   
+   WATCH OUT
+     - Pagination is screen-only; the KPI strip and totals use the full set.
+   ========================================================================= #}
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Dark mode: applied before first paint so a stored preference never
+         flashes the light UI. Per-browser (localStorage). -->
+    <script>
+        (function () {
+            try {
+                if (localStorage.getItem('cpsc.theme') === 'dark') {
+                    document.documentElement.setAttribute('data-theme', 'dark');
+                }
+            } catch (e) { /* storage blocked: stay light */ }
+        })();
+    </script>
     <title>CPSC Inventory - {{ spec.title }}</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/input_box_enlargement.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/action-icons.css') }}">
@@ -16,6 +47,8 @@
     <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
     <script src="{{ url_for('static', filename='js/kpi-icons.js') }}"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/module_audit.css') }}?v=4">
+    <!-- DARK MODE (inert unless html[data-theme="dark"]) -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dark-theme.css') }}?v=12">
 </head>
 <body>
     <div id="toast-container" class="toast-container">
@@ -344,5 +377,6 @@
     {% include "_module_audit_modal.html" %}
     <script src="{{ url_for('static', filename='js/module_audit.js') }}?v=1"></script>
     <script src="{{ url_for('static', filename='js/reports_table_scroll.js') }}?v=2"></script>
+    <script src="{{ url_for('static', filename='js/theme.js') }}?v=1"></script>
 </body>
 </html>

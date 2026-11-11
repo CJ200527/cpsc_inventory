@@ -1,30 +1,68 @@
-"""crud_delivery.py — IAR 2-Step Workflow (PR-to-IAR, finalized schema)
-Step 1 create_iar(): inserts iar (Pending) + iar_items (no stock change), is_partial auto-computed.
-Step 2 approve_iar(): Admin only — sets Received, approved_by, credits products.current_stock.
+"""crud_delivery.py — IAR (Inspection & Acceptance Report) data layer.
 
-Mirrors the office Inspection & Acceptance Report: supplier, P.O. No.,
-P.O. Date (staff-typed), IAR No. (yearly IAR-YYYY-001, required unique),
-IAR Date, item lines, Complete/Partial (is_partial), inspection + supply
-officers. No Delivery Number (removed).
+WHAT THIS FILE DOES
+    Every database read/write behind the IAR / "Receive IAR" screens. An IAR
+    is the record that goods physically arrived. Creating one does NOT change
+    stock; approving one does. This is the only module that adds stock.
 
-Finalized schema (DO NOT modify — no DDL in this module):
-- iar(iar_id, approved_by, pr_id, user_id, iar_number UNIQUE NOT NULL,
-      po_reference_number, po_date, supplier_name, inspected_by, supply_officer,
-      is_partial, iar_date, status ENUM('Pending','Received','Incomplete'))
-- iar_items(iar_item_id, iar_id, pr_id, user_id, product_id, item_name,
-            ordered_quantity, received_quantity, category, details, unit, size, price, total_price)
-- items(item_id, iar_id, pr_id, user_id, product_id, item_number, item_name, item_quantity,
-        item_category, item_details, item_unit, item_size, item_price, item_total_price)
-- products(product_id, ..., current_stock, ...)
-- stock_movements(movement_id, product_id, reference_type='IAR', reference_id, quantity_change, balance_after, user_id)
+WHO CALLS IT
+    App.py routes: /delivery (list), /delivery/create, /delivery/create_completion,
+    /delivery/approve/<id>, /delivery/delete/<id>, /delivery/details/<id>,
+    plus reports (crud_reports.py) and the dashboards (KPI counts).
 
-IARs link DIRECTLY to purchase_requests via pr_id (dual-approved only:
-status='Approved' AND po_status='Approved'). po_reference_number /
-supplier_name are free-text tracking columns (no purchase_orders /
-po_items / supplier tables). Uses parameterized SQL throughout.
+FUNCTION MAP (read in this order)
+    1. generate_iar_number ............ next IAR-YYYY-NNN number
+    2. get_deliverable_prs ............ dual-approved PRs with no IAR yet
+    3. get_pr_remaining ............... ordered minus everything already received
+    4. create_delivery (create_iar) ... Step 1: record a delivery (Pending)
+    5. create_completion_delivery ..... Step 1b: receive the REST of a partial PR
+    6. get_all_deliveries ............. list screen (search/status/date/partial)
+    7. get_delivery_details ........... one IAR's header + lines (view modal)
+    8. approve_delivery (approve_iar) . Step 2: Admin approval -> stock in
+    9. delete_delivery ................ delete a PENDING IAR only
 
-Legacy delivery_* function names are kept as thin aliases so existing
-callers keep working; new code should use the iar_* names.
+THE TWO-STEP RULE (most important idea in the IAR module)
+    Step 1 — create:    iar.status = 'Pending', iar_items saved, stock UNCHANGED.
+    Step 2 — approve:   Admin only. iar.status -> 'Received', approved_by set,
+                        products.current_stock += received_quantity for each line,
+                        products.price = weighted average with the actual cost,
+                        one stock_movements row per line (reference_type='IAR').
+    A Partial IAR stays Pending until approved; the remaining quantity is then
+    received with create_completion_delivery (a SECOND IAR for the same PR,
+    never an edit of the first one).
+
+CHANGE HERE (values you are most likely to want to change)
+    * IAR number format ............... generate_iar_number(): "IAR-{year}-" and
+                                        the "{nxt:03d}" zero-padding.
+    * Which PRs can be received ....... the WHERE clause in get_deliverable_prs
+                                        (currently both approvals required).
+    * Whether a future P.O. Date is ok  _normalize_po_date().
+    * Date filter presets ............. get_all_deliveries(), the
+                                        "Today"/"Last Month"/"Last Year" branches.
+
+WATCH OUT (rules that must not be broken)
+    * Only a Pending IAR can be approved or deleted. approve_delivery() checks
+      status, approved_by AND existing stock_movements rows, because a
+      double-click would otherwise credit the stock twice.
+    * The weighted-average formula is:
+          new_price = (old_stock * old_price + qty * unit_cost) / (old_stock + qty)
+      Zero or never-priced stock simply adopts the delivery cost. Never replace
+      this with the PR estimate: the PR price is only an estimate, the IAR
+      unit_price is the real invoice cost.
+    * received_quantity can never exceed ordered quantity, and the sum across
+      ALL IARs of one PR can never exceed the ordered total.
+    * is_partial is COMPUTED, never typed by the user: 1 when anything is still
+      outstanding, 0 when the PR is fully delivered.
+    * Legacy delivery_* names are aliases of the iar_* functions at the bottom
+      of this file. New code should call the iar_* names.
+
+SCHEMA (no DDL here)
+    iar(iar_id, approved_by, pr_id, user_id, iar_number UNIQUE, po_reference_number,
+        po_date, supplier_name, inspected_by, supply_officer, is_partial,
+        iar_date, status ENUM('Pending','Received','Incomplete'))
+    iar_items(... ordered_quantity, received_quantity, price, total_price, fund_source)
+    items(...)          — physical stock ledger row per received line
+    stock_movements(...) — audit trail; reference_type='IAR'
 """
 
 from core.db import get_db_connection
@@ -43,6 +81,8 @@ def generate_iar_number():
         conn = get_db_connection()
         cursor = conn.cursor()
         year = datetime.now().strftime("%Y")
+        # CHANGE HERE: the IAR number shape. The sequence restarts every year;
+        # {nxt:03d} means 001, 002, ... 999 (widen to 04d after 999).
         prefix = f"IAR-{year}-"
         cursor.execute(
             "SELECT MAX(CAST(SUBSTRING_INDEX(iar_number, '-', -1) AS UNSIGNED)) "
@@ -577,6 +617,14 @@ def create_completion_delivery(original_delivery_id, user_id, iar_number,
 # ============================================================
 def get_all_deliveries(search_query="", status_filter="All", date_filter="All", custom_date="", user_id=None,
                        date_from="", date_to="", partial_filter="All"):
+    """Every IAR row for the list screen, newest first, plus computed columns.
+
+    Adds `total_qty` / `total_amount` (sum of the IAR's lines),
+    `pr_remaining` (what is still outstanding on the PR),
+    `is_latest_for_pr` (newest IAR of that PR — only it shows "Complete") and
+    `show_complete` (remaining > 0 AND this is the latest IAR).
+    `user_id` is passed as None everywhere by the app (shared workspace).
+    """
     conn = None
     cursor = None
     try:
@@ -624,6 +672,7 @@ def get_all_deliveries(search_query="", status_filter="All", date_filter="All", 
         if date_from and date_to:
             sql += " AND DATE(d.iar_date) BETWEEN %s AND %s"
             params.extend([date_from, date_to])
+        # CHANGE HERE: quick date presets, same rules as the PR list.
         elif date_filter == "Today":
             sql += " AND DATE(d.iar_date) = CURDATE()"
         elif date_filter == "Last Month":
@@ -714,6 +763,13 @@ def get_all_deliveries(search_query="", status_filter="All", date_filter="All", 
 
 
 def get_delivery_details(delivery_id):
+    """One IAR for the view modal / print: (header_dict, [line_items]).
+
+    Returns (None, []) when the id does not exist, so the route can 404/flash.
+    Line rows also carry the catalog product name/unit/category when the
+    product still exists (LEFT JOIN — a deleted catalog row never hides a
+    historical IAR line).
+    """
     conn = None
     cursor = None
     try:
@@ -764,6 +820,16 @@ def get_delivery_details(delivery_id):
 #    via weighted average (zero-stock adopts latest verified cost).
 # ============================================================
 def approve_delivery(delivery_id, admin_user_id):
+    """Admin approval = the moment stock becomes real. Returns (ok, message).
+
+    For each line (received_quantity > 0):
+      products.current_stock += received_quantity
+      products.price          = weighted average with the line's unit price
+      products.is_active      = 1  (a PR-proposed draft product now exists)
+      items                   += one physical ledger row
+      stock_movements         += one IAR row with the new balance
+    All of it is one transaction; any error rolls everything back.
+    """
     conn = None
     cursor = None
     try:
@@ -826,6 +892,9 @@ def approve_delivery(delivery_id, admin_user_id):
             # Pricing integrity: blend existing stock value with this delivery's
             # ACTUAL unit cost (weighted average). Zero/never-valued stock simply
             # adopts the latest verified delivery cost.
+            # CHANGE HERE: this formula IS the system's valuation rule. Do not
+            # switch it to "latest price wins" or FIFO without the owner's
+            # approval — every existing stock value depends on it.
             try:
                 if old_stock > 0 and old_price > 0:
                     new_price = round((old_stock * old_price + qty * unit_cost) / (old_stock + qty), 2)

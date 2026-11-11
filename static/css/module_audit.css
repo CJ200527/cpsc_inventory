@@ -10,6 +10,14 @@
    `.audit-modal-body` is the scroll container, which is what lets the table
    header pin while the rows scroll. */
 
+/* ---------------------------------------------------------------------------
+   STUDY NOTES — the per-module Audit modal chrome and its sticky table header.
+   Linked by: the 12 module pages + both report registers
+   CHANGE HERE: the overlay z-index and the .audit-modal-body max height.
+                The table is fixed-layout with a colgroup; switching to auto layout makes
+   WATCH OUT:   long Detail text paint across the IP column.
+   --------------------------------------------------------------------------- */
+
 .audit-modal {
     display: none;
     position: fixed;

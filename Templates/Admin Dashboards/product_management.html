@@ -1,8 +1,46 @@
-﻿<!DOCTYPE html>
+﻿{# =========================================================================
+   FILE: product_management.html
+   ROUTE: GET /admin/products  (Product catalog - Admin view)
+   
+   WHAT THIS PAGE DOES
+     The product catalog. Products are created automatically by the PR flow
+     (drafts, is_active = 0) and become 'established' once they carry stock or
+     history. This page edits/deletes the catalog; it is NOT where stock is
+     changed - stock only moves through IAR / Withdraw / Return approvals.
+   
+   PAGE ORDER
+     1. KPI row .............. Total / Stocked / Consumables / Tools / Equipment
+     2. Toolbar .............. search, filter, audit
+     3. Record table
+     4. Modals ............... add, edit, view, delete, password-confirm
+   
+   LOADS: css/product_catalog.css  ·  js/product_logic.js
+   
+   CHANGE HERE
+     - Category list -> CATEGORIES in the data layer / the <select> options.
+     - Which products may be deleted -> the guards in crud_products.py
+       (a product with any history is blocked on purpose).
+   
+   WATCH OUT
+     - Do not hand-edit current_stock in the database; the ledger and the
+       moving-average price would stop agreeing.
+   ========================================================================= #}
+<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Dark mode: applied before first paint so a stored preference never
+         flashes the light UI. Per-browser (localStorage); Admin sheets only. -->
+    <script>
+        (function () {
+            try {
+                if (localStorage.getItem('cpsc.theme') === 'dark') {
+                    document.documentElement.setAttribute('data-theme', 'dark');
+                }
+            } catch (e) { /* storage blocked: stay light */ }
+        })();
+    </script>
     <title>CPSC Inventory - Product Management</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/action-icons.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/modals.css') }}">
@@ -16,6 +54,8 @@
     <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
     <script src="{{ url_for('static', filename='js/kpi-icons.js') }}"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/module_audit.css') }}?v=4">
+    <!-- DARK MODE (Admin only; inert unless html[data-theme="dark"]) -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dark-theme.css') }}?v=12">
 </head>
 <body>
     <div id="toast-container" class="toast-container">
@@ -384,6 +424,7 @@
 
     {% include "_module_audit_modal.html" %}
     <script src="{{ url_for('static', filename='js/module_audit.js') }}?v=1"></script>
+    <script src="{{ url_for('static', filename='js/theme.js') }}?v=1"></script>
     <script src="{{ url_for('static', filename='js/table_sticky_scroll.js') }}?v=1"></script>
 </body>
 </html>

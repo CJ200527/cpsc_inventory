@@ -1,4 +1,26 @@
-/* admin_return_logic.js — return modal logic. Loaded after ui_helpers.js. */
+/* admin_return_logic.js — Admin return modal logic. Loaded after ui_helpers.js.
+
+   WHAT THIS FILE DOES
+     The Admin side of the Return Slip pop-ups: choose the withdrawal being
+     returned, then list how much of each issued item comes back and whether
+     it is Serviceable or Unserviceable. Also views, approves, rejects and
+     deletes a return.
+
+   PAIR FILE
+     staff_return_logic.js is the Staff twin. Staff can file and view a
+     return; approving / rejecting / deleting is Admin only.
+
+   CHANGE HERE
+     * which categories may be returned -> returnToolsEq()
+     * the quantity rules               -> validateReturnQty()
+
+   WATCH OUT
+     * Serviceable returns restock on approval. Unserviceable returns are
+       recorded but move no stock.
+     * Only Tools and Equipment can be returned; Consumables are consumed.
+     * `product_id[]` / `returned_quantity[]` / `condition_status[]` are the
+       POST payload names. Frozen.
+*/
 
         
         
@@ -115,6 +137,8 @@
             });
         }
         let returnSourceItems=[]; // chosen withdrawal's Tools/Equipment lines; empty until a Withdraw Number is picked
+        /* CHANGE HERE: the returnable-category rule. Consumables are consumed,
+           so only Tools and Equipment come back with a condition. */
         function returnToolsEq(p){ return p && (p.category==='Tools'||p.category==='Equipment'); }
         function returnSourceList(){
             return returnSourceItems;

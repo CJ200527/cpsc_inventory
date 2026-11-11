@@ -1,8 +1,38 @@
-﻿<!DOCTYPE html>
+﻿{# =========================================================================
+   FILE: staff_inventory_dashboard.html
+   ROUTE: GET /inventory  (stock ledger - Staff view)
+   
+   WHAT THIS PAGE DOES
+     Read-only view of the stock ledger (same numbers as Admin). Staff can
+     print it and open the Stock Movement History modal, but cannot change
+     stock from here - stock only moves through approvals.
+   
+   LOADS: css/staff_inventory.css  ·  css/stock_movements_modal.css
+          js/stock_movements_modal.js
+   
+   CHANGE HERE
+     - Low-stock limits -> Settings (Admin only). Thresholds are read at
+       request time and are stored in the settings table.
+   
+   WATCH OUT
+     - Never sum balance_after in the history modal: it is a running balance.
+   ========================================================================= #}
+<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Dark mode: applied before first paint so a stored preference never
+         flashes the light UI. Per-browser (localStorage). -->
+    <script>
+        (function () {
+            try {
+                if (localStorage.getItem('cpsc.theme') === 'dark') {
+                    document.documentElement.setAttribute('data-theme', 'dark');
+                }
+            } catch (e) { /* storage blocked: stay light */ }
+        })();
+    </script>
     <title>CPSC Inventory - Staff Inventory Ledger</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/action-icons.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/modals.css') }}">
@@ -16,6 +46,8 @@
     <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
     <script src="{{ url_for('static', filename='js/kpi-icons.js') }}"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/module_audit.css') }}?v=4">
+    <!-- DARK MODE (inert unless html[data-theme="dark"]) -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dark-theme.css') }}?v=12">
 </head>
 <body>
     <div id="toast-container" class="toast-container">
@@ -66,6 +98,7 @@
 
     <div class="main-wrapper">
         <!-- ===== TOP HEADER (Live clock #live-clock + session user profile) ===== -->
+        {# ---- PAGE HEADER: page title, live clock, notification bell, avatar ---- #}
         <div class="top-header">
             <div class="header-title-box">
                 <h1>Inventory Ledger</h1>
@@ -94,6 +127,7 @@
                 </div>
         </div>
 
+        {# ---- PAGE BODY: everything below sits in this scroll container ---- #}
         <div class="dashboard-container">
 
             <!-- ROW 0: Inventory KPI Cards (4-column grid) -->
@@ -155,6 +189,7 @@
                     <button type="submit" class="icon-btn">Search</button>
                     <a href="{{ url_for('staff_inventory_dashboard') }}" class="btn-action btn-view" title="Refresh"><svg class="act-icon" aria-hidden="true"><use href="#i-refresh"/></svg></a>
                 </form>
+                {# ---- TOOLBAR: search box, filter funnel, Audit log button, Print ---- #}
                 <div class="filter-controls">
                     <button type="button" class="btn-action btn-audit" data-audit-open="inventory" title="Audit trail for this module" aria-label="Audit trail for this module"><svg class="act-icon" aria-hidden="true"><use href="#i-clock"/></svg></button>
                     <div class="filter-wrap">
@@ -205,6 +240,8 @@
 
             <!-- ROW 2: Data Table Workspace -->
             <!-- ===== DATA TABLE (Badges, hover, responsive) ===== -->
+            {# ---- RECORDS TABLE: header pins while scrolling; the mirror bar above
+                 the table is the only horizontal scrollbar ---- #}
             <div class="table-card table-scroll-card workspace-table">
                 <div class="table-card-header">
                     <h3>Live Stock Ledger</h3>
@@ -279,6 +316,7 @@
 
     {% include "_module_audit_modal.html" %}
     <script src="{{ url_for('static', filename='js/module_audit.js') }}?v=1"></script>
+    <script src="{{ url_for('static', filename='js/theme.js') }}?v=1"></script>
     <script src="{{ url_for('static', filename='js/table_sticky_scroll.js') }}?v=1"></script>
 </body>
 </html>

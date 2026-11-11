@@ -1,20 +1,63 @@
-﻿"""
-Web-Based CPSC Production & Inventory Management System - Prototype 2
-================================================================
-Migrated from MS Access to Flask + MySQL. Handles Procurement (PR),
-IAR (PR-direct, no PO), and Inventory with Role-Based Access Control.
+﻿"""App.py — the whole web application: every URL, every page.
 
-Capstone Defense - Key Concepts:
-- Session Auth: Flask session stores user_id/username/role after login_user()
-- RBAC: Admin (full CRUD) vs Staff (Add/Edit only, Delete blocked)
-- Two-stage PR approval: status (director) + po_status (procurement office);
-  only dual-approved PRs enter IAR creation, so history stays truthful.
-- PR-to-IAR: iar rows link directly to dual-approved PRs via pr_id;
-  po_reference_number / po_date / supplier_name are free-text tracking columns.
-- IAR numbers are yearly (IAR-YYYY-001); no Delivery Number exists.
-- Return module links back to withdraw via withdraw_id.
+WHAT THIS FILE DOES
+    This is the Flask application. Every URL the browser can open is declared
+    here with @app.route("/..."). A route does three things:
+        1. guard   — is the session logged in, and is the role allowed?
+        2. work    — call a `crud_*` function from
+                     CRUD_Operations/User_Authentication_and_Management/
+        3. answer  — render a Jinja template from Templates/, redirect, or
+                     return JSON for the JavaScript modals.
 
-Run: python App.py  (requires XAMPP MySQL, mysql-connector-python)
+HOW ONE CLICK TRAVELS
+    browser -> @app.route -> session/role guard -> crud_* (MySQL)
+            -> render_template(Templates/...) -> HTML back to the browser
+
+FIND A SECTION (Ctrl+F the banner text in quotes)
+    "Standard Library Imports"        imports, sys.path, crud_* imports
+    "Session signing key"             secret key file + cookie settings
+    "Same-origin helpers"             open-redirect + CSRF origin guard
+    "Security headers"                CSP and the other M10 headers
+    "Audit trail"                     after_request audit hook
+    "Failed-auth throttle"            login / reset lockout counters
+    "ROUTE 1: Home Redirect"          / and /login onward
+    "Admin Dashboard advanced reporting periods"
+    "ROUTE 5: Admin Dashboard"        admin dashboard + its charts
+    "Recent Activity filter"          the activity card's period/type filter
+    "ROUTE 6: Staff Dashboard"        staff dashboard
+    "REPORTS MODULE"                  hub, six registers, dossier, export
+    "Comparative Report"              PR-vs-IAR comparative + compare modal
+    "Admin User Management"           users page and its actions
+    "Per-module audit modal"          /audit/events JSON for every module
+    "PRODUCT MANAGEMENT"              product catalog
+    "Purchase Request Management"     PR list/create/edit/view/print
+    "DELIVERY & IAR MODULE"           IAR list/create/approve/print
+    "INVENTORY MODULE"                inventory ledger + print
+    "WITHDRAWAL & REQUISITION MODULE" RIS list/create/approve/print
+    "RETURN MODULE"                   return list/create/approve/print
+    "SETTINGS ROUTES"                 system settings + user profile
+    "IMPORT"                          Excel PR import helpers
+
+CHANGE HERE
+    * the server port                  -> the last `app.run(... port=5000)` line
+    * how long a login stays valid     -> `PERMANENT_SESSION_LIFETIME`
+    * login lockout numbers            -> `_THROTTLE_RULES`
+    * avatar size limits               -> `AVATAR_MAX_BYTES` / `AVATAR_MAX_PIXELS`
+    * list page sizes (25/50/100/All)  -> core/pagination.py
+    * which PR statuses exist          -> crud_pr.py (`update_pr_status`)
+
+WATCH OUT
+    * The bindings are frozen: an `input name=`, a `form action=`, an element
+      `id=` and every `url_for(...)` endpoint name are read by the JavaScript
+      or the tests. Change the HTML around them, never the names.
+    * PR approval has TWO stages: `status` (director) then `po_status`
+      (procurement). Only both-approved PRs can be received as an IAR.
+    * `admin_audit_log` is read-only by contract. Its body must not log
+      anything itself and must not run an update or a delete — a test pins it.
+    * `inventory_stock_movements` is a small JSON endpoint for the ledger
+      modal. Keep it separate from the Reports register (a test pins that).
+    * Never leave the Werkzeug debugger on during a demo; it only turns on
+      when FLASK_DEBUG=1.
 """
 
 # --- Standard Library Imports (PEP8: stdlib first) ---
@@ -186,6 +229,7 @@ SECRET_KEY_FILE = os.path.join(INSTANCE_DIR, "secret_key")
 
 
 def _load_secret_key():
+    """Return the session signing key: env var, then instance/secret_key, else a new one."""
     env_key = (os.environ.get("FLASK_SECRET_KEY") or "").strip()
     if env_key:
         return env_key
@@ -219,6 +263,8 @@ app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=(os.environ.get("SESSION_COOKIE_SECURE", "").strip().lower() in _TRUE_VALUES),
+    # CHANGE HERE: how long one login stays valid before the user must sign in
+    # again. 12 hours covers a school day; raise it for a long demo.
     PERMANENT_SESSION_LIFETIME=timedelta(hours=12),
 )
 
@@ -237,6 +283,10 @@ with app.app_context():
 # the PR Excel import (.xlsx) and for a 10 MB avatar plus multipart overhead,
 # while the avatar route enforces its own 10 MB cap.
 app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024
+# CHANGE HERE: the largest avatar image accepted (10 MB). Three other places
+# carry the same number and must move together: the two profile hints in
+# Templates/admin_settings.html and Templates/staff_settings.html, and the
+# 413 "file too large" message further down this file.
 AVATAR_MAX_BYTES = 10 * 1024 * 1024
 # The image is fully decoded (crop + LANCZOS resize) before re-encoding, so a
 # small file can still describe an enormous canvas. 50 MP is ~10x anything a
@@ -339,6 +389,7 @@ _SECURITY_CSP = (
 
 @app.after_request
 def _security_headers(response):
+    """Attach the M10 security headers to every response (CSP, nosniff, frame, referrer)."""
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
@@ -365,6 +416,7 @@ def _audit_target():
 
 @app.after_request
 def _audit_state_change(response):
+    """after_request hook: record one audit row for every state-changing request."""
     if request.method not in ("POST", "PUT", "PATCH", "DELETE"):
         return response
     clear_notification_cache()
@@ -398,6 +450,8 @@ def _audit_state_change(response):
 # client address, so one account cannot be hammered from one place and one
 # address cannot spray many accounts.
 _THROTTLE_RULES = {
+    # CHANGE HERE: (allowed failures, counting window in seconds, lockout in
+    # seconds). "login" counts per username, "login-ip" per client address.
     "login": (5, 300, 300),
     "login-ip": (25, 300, 300),
     "reset": (5, 900, 900),
@@ -408,6 +462,7 @@ _THROTTLE_STATE = {}
 
 
 def _throttle_keys(scope, identifier):
+    """Counter keys for one login/reset attempt: per account and per client address."""
     return [f"{scope}:{(identifier or '').strip().lower()}", f"{scope}-ip:{request.remote_addr or ''}"]
 
 
@@ -424,6 +479,7 @@ def _throttle_wait(keys):
 
 
 def _throttle_note_failure(keys):
+    """Count one failure and start a lockout when the limit is reached."""
     now = time.monotonic()
     with _THROTTLE_LOCK:
         for key in keys:
@@ -445,12 +501,14 @@ def _throttle_note_failure(keys):
 
 
 def _throttle_clear(keys):
+    """Forget the counters after a successful login or reset."""
     with _THROTTLE_LOCK:
         for key in keys:
             _THROTTLE_STATE.pop(key, None)
 
 
 def _throttle_message(seconds):
+    """Friendly 'wait N minutes' sentence for a locked-out user."""
     minutes = (int(seconds) + 59) // 60
     if minutes <= 1:
         return "Too many failed attempts. Please wait about a minute and try again."
@@ -548,6 +606,7 @@ def index():
 # --- ROUTE 2: Login Page (Handles display and authentication) ---
 @app.route("/login", methods=["GET", "POST"])
 def login():
+    """Show the sign-in page (GET) and verify the credentials (POST)."""
     if request.method == "POST":
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "").strip()
@@ -614,6 +673,7 @@ def login():
 # --- ROUTE: Forgot Password Reset ---
 @app.route("/forgot_password", methods=["GET", "POST"])
 def forgot_password():
+    """Show the reset form (GET) and set a new password (POST)."""
     if request.method == "POST":
         username = request.form.get("username", "").strip()
         contact_number = request.form.get("contact_number", "").strip()
@@ -651,6 +711,7 @@ def forgot_password():
 # --- ROUTE 3: Registration Action ---
 @app.route("/register", methods=["POST"])
 def register():
+    """Create a new Staff account; it waits for Admin approval."""
     username = request.form.get("username", "").strip()
     password = request.form.get("password", "").strip()
     first_name = request.form.get("first_name", "").strip()
@@ -714,6 +775,7 @@ def register():
 # --- ROUTE 4: Logout Action ---
 @app.route("/logout")
 def logout():
+    """Record the sign-out, clear the session and return to /login."""
     username = session.get("username", "")
     if session.get("user_id"):
         record_event("auth.logout", user_id=session.get("user_id"), username=username,
@@ -747,6 +809,8 @@ _ADMIN_WEEK_LABELS = {0: "Whole month", 1: "1st Week", 2: "2nd Week",
 # The year a MONTH view may be shown for. A month view needs a year, and the
 # filter is now a single number rather than a start/end pair - so there is no
 # "end before start" mistake left to make.
+# CHANGE HERE: the earliest year the dashboard dropdown offers. The latest is
+# always the current year, so a future year can never be picked by mistake.
 _ADMIN_YEAR_MIN = 2000
 _ADMIN_YEAR_MAX = datetime.now().year
 
@@ -766,6 +830,8 @@ _FILTER_MODES = ("default", "date", "year")
 # The dashboard opens on the current year, not "All Time" (owner call
 # 2026-10-17). Named here so the route default, the funnel's active-filter
 # count and the dropdown can never disagree about what "no filter chosen" means.
+# CHANGE HERE: the period the Admin dashboard shows when no filter is chosen.
+# Must be one of the labels in `_ADMIN_FILTERS` above.
 DEFAULT_ADMIN_PERIOD = "This Year"
 
 
@@ -1177,6 +1243,8 @@ def _admin_activity_url(action, record_id):
 # The card used to be hardcoded to today, which made it read as broken every
 # morning. These four windows and five type choices are the whole filter; the
 # SQL predicates are static strings, never user input.
+# CHANGE HERE: how far back each Recent Activity window reaches. The SQL uses
+# INTERVAL 6 / 29 DAY because "today" counts as one of the days.
 _ADMIN_ACT_PERIODS = {
     "today": ("Today", "DATE({col}) = CURDATE()"),
     "7d": ("Last 7 Days", "DATE({col}) >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)"),
@@ -1190,6 +1258,10 @@ _ADMIN_ACT_TYPE_LABELS = {
     "withdraw": "Withdrawals",
     "return": "Returns",
 }
+# CHANGE HERE: the four sources the Recent Activity card can show.
+# Each tuple is (filter key, caption, FROM clause, date column, number column,
+# status column, id column). Add a new module here AND add its key to
+# `_ADMIN_ACT_TYPE_LABELS`, or the dropdown will not offer it.
 _ADMIN_ACT_BRANCHES = (
     ("pr", "Created PR", "purchase_requests pr JOIN users u ON pr.user_id = u.id",
      "pr.date_requested", "pr.pr_number", "pr.status", "pr.pr_id"),
@@ -1233,6 +1305,7 @@ def _admin_activity_filter(args):
 
 @app.route("/admin_dashboard")
 def admin_dashboard():
+    """Render the Admin dashboard: KPIs, charts, snapshot, activity."""
     if "user_id" not in session:
         flash("Please log in to access the dashboard.", "error")
         return redirect(url_for("login"))
@@ -1475,6 +1548,7 @@ def admin_dashboard():
 # --- ROUTE 6: Staff Dashboard (data-driven analytics, no Quick Actions) ---
 @app.route("/staff_dashboard")
 def staff_dashboard():
+    """Render the Staff dashboard: KPIs, charts and Staff queues."""
     if "user_id" not in session:
         flash("Please log in to access the staff dashboard.", "error")
         return redirect(url_for("login"))
@@ -2039,6 +2113,7 @@ def reports_register_export(kind):
 
 
 def _meta(pairs):
+    """Turn (label, value) pairs into the report header grid, showing a dash when empty."""
     return [{"label": label, "value": value if value not in (None, "") else "—"}
             for label, value in pairs]
 
@@ -2076,6 +2151,7 @@ def _dossier_lines(kind, items):
 
 
 def _related_rows(related):
+    """Format linked documents for the dossier's Related Records table."""
     rows = []
     for r in related or []:
         spec = report_specs.REPORT_SPECS.get(r.get("kind"))
@@ -2345,6 +2421,7 @@ def _comparative_context():
 # --- ROUTE: Comparative Report (Admin — per-PR fulfillment ledger) ---
 @app.route("/admin/reports/comparative")
 def admin_comparative_report():
+    """Admin screen for the PR-versus-IAR comparative report."""
     if "user_id" not in session:
         flash("Please log in to access Reports.", "error")
         return redirect(url_for("login"))
@@ -2364,6 +2441,7 @@ def admin_comparative_report():
 # --- ROUTE: Comparative Report (Staff — same team-wide ledger) ---
 @app.route("/reports/comparative")
 def staff_comparative_report():
+    """Staff screen for the same comparative report."""
     if "user_id" not in session:
         flash("Please log in to access Reports.", "error")
         return redirect(url_for("login"))
@@ -2464,6 +2542,13 @@ def comparative_print_view():
                            items=compared_items, totals=compared_totals,
                            merged_numbers=compared_numbers, back_endpoint=back)
 
+# ============================================================
+# USERS MODULE (Admin only) — list, approve, reject, edit, delete
+# ============================================================
+# Approval state is stored in users.Approved_By: 1 = active (can log in),
+# 0/NULL = waiting, 2 = rejected. The Users page has no audit button on
+# purpose, and the /audit/events endpoint answers 400 for users.
+
 # --- ROUTE: Admin User Management View & Filters ---
 def _user_kpi():
     """Information totals for the Users KPI row (Admin only page)."""
@@ -2493,6 +2578,7 @@ def _user_kpi():
 
 @app.route("/admin/users")
 def admin_users():
+    """Render the Users page with its KPI row, filters and rows."""
     if "user_id" not in session or session.get("role") != "Admin":
         flash("Admin access required.", "error")
         return redirect(url_for("login"))
@@ -2575,6 +2661,9 @@ def admin_audit_log():
 # One engine for every working module. The area allowlist lives in
 # crud_audit.AUDIT_AREAS; the modal asks for the newest slice only, because it
 # is a pop-up glance, not the paged full log at /admin/audit.
+# CHANGE HERE: how many rows the per-module Activity modal shows. The modal
+# reports the true total separately, so 50 keeps the pop-up fast without
+# pretending the list is complete.
 _MODULE_AUDIT_LIMIT = 50
 _REPORT_AUDIT_AREA = {"pr": "pr", "iar": "iar", "withdraw": "withdraw",
                       "return": "return", "inventory": "inventory",
@@ -2613,6 +2702,7 @@ def audit_events_fragment():
 # --- ACTION ROUTES: Approve, Reject, Delete ---
 @app.route("/admin/users/approve/<int:target_id>", methods=["POST"])
 def admin_approve_user_action(target_id):
+    """Set Approved_By = 1 so the account can log in."""
     if session.get("role") == "Admin":
         try:
             approve_user(target_id)
@@ -2623,6 +2713,7 @@ def admin_approve_user_action(target_id):
 
 @app.route("/admin/users/reject/<int:target_id>", methods=["POST"])
 def admin_reject_user_action(target_id):
+    """Set Approved_By = 2 so the account is blocked."""
     if session.get("role") == "Admin":
         try:
             reject_user(target_id)
@@ -2633,6 +2724,7 @@ def admin_reject_user_action(target_id):
 
 @app.route("/admin/users/delete/<int:target_id>", methods=["POST"])
 def admin_delete_user_action(target_id):
+    """Delete a user after the own-password check."""
     if session.get("role") == "Admin":
         if not verify_user_password(session.get("user_id"), request.form.get("admin_password", "")):
             flash("Wrong admin password — nothing was deleted.", "error")
@@ -2652,6 +2744,7 @@ def admin_delete_user_action(target_id):
 # --- ACTION ROUTE: Update User Information ---
 @app.route("/admin/users/update/<int:target_id>", methods=["POST"])
 def admin_update_user_action(target_id):
+    """Save edited user details (Admin only)."""
     if session.get("role") == "Admin":
         first_name = request.form.get("first_name", "").strip()
         middle_initial = request.form.get("middle_initial", "").strip()
@@ -2710,12 +2803,14 @@ def admin_update_user_action(target_id):
 # deliveries.supplier_name). Route kept so old links don't 404.
 @app.route("/admin/suppliers")
 def admin_suppliers():
+    """RETIRED supplier page - redirects to the product catalog."""
     flash("Supplier module retired: supplier is now a text field on Delivery (supplier_name).", "info")
     return redirect(url_for("admin_dashboard"))
 
 # --- ROUTE: Staff Supplier Management View — RETIRED ---
 @app.route("/staff/suppliers")
 def staff_suppliers():
+    """RETIRED supplier page - redirects to the product catalog."""
     flash("Supplier module retired: supplier is now a text field on Delivery (supplier_name).", "info")
     if session.get("role") == "Admin":
         return redirect(url_for("admin_dashboard"))
@@ -2725,6 +2820,7 @@ def staff_suppliers():
 @app.route("/admin/suppliers/add", methods=["POST"])
 @app.route("/suppliers/add", methods=["POST"])
 def admin_add_supplier_action():
+    """RETIRED supplier action - redirects, writes nothing."""
     flash("Supplier module retired: enter supplier as text (supplier_name) when creating a Delivery.", "info")
     if session.get("role") == "Staff":
         return redirect(url_for("staff_dashboard"))
@@ -2734,6 +2830,7 @@ def admin_add_supplier_action():
 @app.route("/admin/suppliers/update/<int:target_id>", methods=["POST"])
 @app.route("/suppliers/update/<int:target_id>", methods=["POST"])
 def admin_update_supplier_action(target_id):
+    """RETIRED supplier action - redirects, writes nothing."""
     flash("Supplier module retired: enter supplier as text (supplier_name) when creating a Delivery.", "info")
     if session.get("role") == "Staff":
         return redirect(url_for("staff_dashboard"))
@@ -2743,10 +2840,18 @@ def admin_update_supplier_action(target_id):
 @app.route("/admin/suppliers/delete/<int:target_id>", methods=["POST"])
 @app.route("/suppliers/delete/<int:target_id>", methods=["POST"])
 def admin_delete_supplier_action(target_id):
+    """RETIRED supplier action - redirects, writes nothing."""
     flash("Supplier module retired: enter supplier as text (supplier_name) when creating a Delivery.", "info")
     if session.get("role") == "Staff":
         return redirect(url_for("staff_dashboard"))
     return redirect(url_for("admin_dashboard"))
+
+# ============================================================
+# PRODUCT MODULE — catalog for both roles
+# ============================================================
+# A product with no stock history is a DRAFT (is_active = 0) and only exists
+# so a PR line can point at it. It becomes established on the first IAR
+# approval. Deleting is Admin-only and blocked for anything with records.
 
 # --- PRODUCT MANAGEMENT ---
 def _product_kpi():
@@ -2778,6 +2883,7 @@ def _product_kpi():
 
 @app.route("/admin/products")
 def admin_products():
+    """Render the Admin product catalog with KPIs and filters."""
     if "user_id" not in session or session.get("role") != "Admin":
         flash("Admin access required.", "error")
         return redirect(url_for("login"))
@@ -2833,6 +2939,7 @@ def admin_products():
 # --- ROUTE: Staff Product Catalog View (Staff + Admin) ---
 @app.route("/staff/products")
 def staff_products():
+    """Render the same product catalog on the Staff shell."""
     if "user_id" not in session:
         flash("Please log in to access Product Catalog.", "error")
         return redirect(url_for("login"))
@@ -2889,6 +2996,7 @@ def staff_products():
 @app.route("/admin/products/add", methods=["POST"])
 @app.route("/products/add", methods=["POST"])
 def admin_add_product():
+    """Create a product; a brand-new name starts as a draft."""
     if session.get("role") not in ["Admin", "Staff"]:
         flash("Admin or Staff access required.", "error")
         return redirect(url_for("login"))
@@ -2918,6 +3026,7 @@ def admin_add_product():
 @app.route("/admin/products/update/<int:target_id>", methods=["POST"])
 @app.route("/products/update/<int:target_id>", methods=["POST"])
 def admin_update_product(target_id):
+    """Save edits to one product."""
     if session.get("role") not in ["Admin", "Staff"]:
         flash("Admin or Staff access required.", "error")
         return redirect(url_for("login"))
@@ -2947,6 +3056,7 @@ def admin_update_product(target_id):
 @app.route("/admin/products/delete/<int:target_id>", methods=["POST"])
 @app.route("/products/delete/<int:target_id>", methods=["POST"])
 def admin_delete_product(target_id):
+    """Delete a product after the own-password check."""
     if session.get("role") != "Admin":
         if session.get("role") == "Staff":
             flash("Delete access denied: Only Admin can delete products. Staff can only Add/Edit.", "error")
@@ -2967,9 +3077,18 @@ def admin_delete_product(target_id):
         flash(f"Delete failed: {err}", "error")
     return redirect(url_for("admin_products", search=request.args.get("search","")))
 
+# ============================================================
+# PURCHASE REQUEST (PR) MODULE — list, create, edit, view, print, import
+# ============================================================
+# Two-stage approval: the director sets `status` (Pending -> Approved or
+# Rejected), then procurement sets `po_status`. Only a PR approved at BOTH
+# stages can be received in the IAR module. Pending is the only editable
+# state; approved records are immutable history.
+
 # --- ROUTE: Purchase Request Management (Role-Separated View) ---
 @app.route("/pr")
 def pr_management():
+    """Render the PR list for the signed-in role, with filters."""
     if "user_id" not in session:
         flash("Please log in to access Purchase Requests.", "error")
         return redirect(url_for("login"))
@@ -3148,6 +3267,7 @@ def _parse_pr_items():
 
 @app.route("/pr/add", methods=["POST"])
 def add_pr_action():
+    """Create a PR from the modal (header plus line items)."""
     if "user_id" not in session:
         return redirect(url_for("login"))
 
@@ -3182,6 +3302,7 @@ def add_pr_action():
 # --- ACTION ROUTE: Update Pending PR — Master-Detail edit (Pending only, Approved locks) ---
 @app.route("/pr/update/<int:pr_id>", methods=["POST"])
 def update_pr_action(pr_id):
+    """Save edits to a Pending PR only."""
     if "user_id" not in session:
         return redirect(url_for("login"))
 
@@ -3215,6 +3336,7 @@ def update_pr_action(pr_id):
 # --- ACTION ROUTE: View Single PR Details (JSON Response for Modal) ---
 @app.route("/pr/details/<int:pr_id>")
 def get_pr_details_api(pr_id):
+    """Return one PR plus its lines as JSON for the View modal."""
     if "user_id" not in session:
         return {"error": "Unauthorized"}, 401
     header, items = get_pr_details(pr_id)
@@ -3487,6 +3609,7 @@ def _normalize_delivery_for_print(header, items):
 # --- API ROUTE: Next available PR number (for live display in Create PR modal) ---
 @app.route("/pr/get_next_number")
 def get_next_pr_number_api():
+    """Return the next PR number for the Create modal."""
     if "user_id" not in session:
         return {"error": "Unauthorized"}, 401
     try:
@@ -3499,6 +3622,7 @@ def get_next_pr_number_api():
 # ?available_only=1 restricts to warehouse-real stock (Withdraw picker).
 @app.route("/products/api/list")
 def products_list_api():
+    """Return the live product catalog for the item datalist."""
     if "user_id" not in session:
         return {"error": "Unauthorized"}, 401
     try:
@@ -3534,6 +3658,7 @@ def products_list_api():
 # --- API ROUTE: Next available IAR number (for live display in Receive modal) ---
 @app.route("/delivery/get_next_iar")
 def get_next_iar_number_api():
+    """Return the next IAR number for the Receive modal."""
     if "user_id" not in session:
         return {"error": "Unauthorized"}, 401
     try:
@@ -3545,6 +3670,7 @@ def get_next_iar_number_api():
 # --- ACTION ROUTE: Approve PR (Admin Only) ---
 @app.route("/admin/pr/approve/<int:pr_id>", methods=["POST"])
 def approve_pr_action(pr_id):
+    """Stage 1 approval: the director approves a Pending PR."""
     if session.get("role") != "Admin":
         flash("Admin permission required.", "error")
         return redirect(url_for("pr_management"))
@@ -3559,6 +3685,7 @@ def approve_pr_action(pr_id):
 # --- ACTION ROUTE: Reject PR (Admin Only) ---
 @app.route("/admin/pr/reject/<int:pr_id>", methods=["POST"])
 def reject_pr_action(pr_id):
+    """Stage 1 rejection: the director closes a Pending PR."""
     if session.get("role") != "Admin":
         flash("Admin permission required.", "error")
         return redirect(url_for("pr_management"))
@@ -3573,6 +3700,7 @@ def reject_pr_action(pr_id):
 # --- ACTION ROUTE: Delete PR (Admin Only + own-password gate, Pending only) ---
 @app.route("/admin/pr/delete/<int:pr_id>", methods=["POST"])
 def delete_pr_action(pr_id):
+    """Delete a Pending PR after the own-password check."""
     if session.get("role") != "Admin":
         flash("Admin permission required.", "error")
         return redirect(url_for("pr_management"))
@@ -3624,6 +3752,7 @@ def po_reject_pr_action(pr_id):
 # Route kept so old links don't 404; redirects to Delivery with approved PRs.
 @app.route("/po")
 def po_management():
+    """RETIRED purchase-order page - redirects to the PR list."""
     flash("Purchase Order step removed: create a Delivery directly from an Approved PR.", "info")
     return redirect(url_for("delivery_dashboard"))
 
@@ -3631,18 +3760,21 @@ def po_management():
 @app.route("/admin/po/generate", methods=["POST"])
 @app.route("/po/generate", methods=["POST"])
 def generate_po_action():
+    """RETIRED purchase-order action - redirects, writes nothing."""
     flash("Purchase Order step removed: create a Delivery directly from an Approved PR.", "info")
     return redirect(url_for("delivery_dashboard"))
 
 # --- Admin-Only PO Approval — RETIRED ---
 @app.route("/po/approve/<int:po_id>", methods=["POST"])
 def approve_po_action(po_id):
+    """RETIRED purchase-order action - redirects, writes nothing."""
     flash("Purchase Order step removed: approve the PR, then create a Delivery.", "info")
     return redirect(url_for("delivery_dashboard"))
 
 # --- ACTION ROUTE: Get PO Details API — RETIRED (serves PR details for compat) ---
 @app.route("/po/details/<int:po_id>")
 def get_po_details_api(po_id):
+    """RETIRED endpoint - answers with the PR details instead."""
     if "user_id" not in session:
         return {"error": "Unauthorized"}, 401
     header, items = get_pr_details(po_id)
@@ -3675,6 +3807,7 @@ def get_po_details_api(po_id):
 # --- ACTION ROUTE: Update PO Status — RETIRED ---
 @app.route("/admin/po/status/<int:po_id>", methods=["POST"])
 def update_po_status_action(po_id):
+    """Stage 2: procurement approves or rejects the PR."""
     flash("Purchase Order step removed: approve the PR, then create a Delivery.", "info")
     return redirect(url_for("delivery_dashboard"))
 
@@ -3992,6 +4125,7 @@ def approve_delivery_action(delivery_id):
 # --- ACTION ROUTE: Delete IAR (Admin Only + own-password gate, Pending only) ---
 @app.route("/delivery/delete/<int:delivery_id>", methods=["POST"])
 def delete_delivery_action(delivery_id):
+    """Delete a Pending IAR after the own-password check."""
     if session.get("role") != "Admin":
         flash("Admin permission required.", "error")
         return redirect(url_for("delivery_dashboard"))
@@ -4012,6 +4146,7 @@ def delete_delivery_action(delivery_id):
 @app.route("/delivery/search_pos")
 @app.route("/delivery/search_prs")
 def search_pos_api():
+    """Live search for dual-approved PRs in the Receive modal."""
     if "user_id" not in session:
         return {"error": "Unauthorized"}, 401
     q = request.args.get("q", "").strip()
@@ -4037,6 +4172,7 @@ def search_pos_api():
 @app.route("/delivery/remaining/<int:pr_id>")
 @app.route("/delivery/remaining_po/<int:pr_id>")
 def get_remaining_api(pr_id):
+    """Return requested minus received for each PR line."""
     if "user_id" not in session:
         return {"error": "Unauthorized"}, 401
     data = get_pr_remaining(pr_id)
@@ -4056,6 +4192,7 @@ def get_remaining_api(pr_id):
 # --- COMPLETE REMAINING: create follow-up delivery for same PR ---
 @app.route("/delivery/complete/<int:delivery_id>", methods=["POST"])
 def complete_delivery_action(delivery_id):
+    """Create a follow-up IAR for the remaining quantities."""
     if "user_id" not in session:
         flash("Please log in.", "error")
         return redirect(url_for("login"))
@@ -4150,6 +4287,7 @@ def _inventory_context(search, category_filter, stock_filter):
 
 @app.route("/admin/inventory")
 def admin_inventory_dashboard():
+    """Render the Admin inventory ledger."""
     if "user_id" not in session:
         flash("Please log in to access Inventory.", "error")
         return redirect(url_for("login"))
@@ -4176,6 +4314,7 @@ def admin_inventory_dashboard():
 @app.route("/inventory")
 @app.route("/staff/inventory")
 def staff_inventory_dashboard():
+    """Render the same ledger on the Staff shell."""
     if "user_id" not in session:
         flash("Please log in to access Inventory.", "error")
         return redirect(url_for("login"))
@@ -4269,6 +4408,7 @@ def inventory_stock_movements():
 # Backward compatibility: old generic endpoint that staff templates previously used
 @app.route("/inventory_legacy")
 def inventory_dashboard():
+    """Old inventory URL - redirects to the role's ledger."""
     # Redirect based on role to correct dashboard
     if session.get("role") == "Admin":
         return redirect(url_for("admin_inventory_dashboard"))
@@ -4307,6 +4447,7 @@ def _withdraw_kpi():
 
 @app.route("/admin/withdraw")
 def admin_withdraw_dashboard():
+    """Render the Admin withdrawal (RIS) list."""
     if "user_id" not in session:
         flash("Please log in to access Withdrawals.", "error")
         return redirect(url_for("login"))
@@ -4348,6 +4489,7 @@ def admin_withdraw_dashboard():
 @app.route("/withdraw")
 @app.route("/staff/withdraw")
 def staff_withdraw_dashboard():
+    """Render the same withdrawal list on the Staff shell."""
     if "user_id" not in session:
         flash("Please log in to access Withdrawals.", "error")
         return redirect(url_for("login"))
@@ -4387,6 +4529,7 @@ def staff_withdraw_dashboard():
 # --- API ROUTE: Next available withdraw number (for live display in Withdraw modal) ---
 @app.route("/withdraw/get_next_number")
 def get_next_withdraw_number_api():
+    """Return the next RIS number for the modal."""
     if "user_id" not in session:
         return {"error": "Unauthorized"}, 401
     try:
@@ -4397,6 +4540,7 @@ def get_next_withdraw_number_api():
 
 @app.route("/withdraw/create", methods=["POST"])
 def create_withdrawal_action():
+    """Issue the stock requested by a withdrawal slip."""
     if "user_id" not in session:
         flash("Please log in.", "error")
         return redirect(url_for("login"))
@@ -4480,6 +4624,7 @@ def update_withdraw_action(withdraw_id):
 
 @app.route("/withdraw/details/<int:withdraw_id>")
 def get_withdrawal_details_api(withdraw_id):
+    """Return one withdrawal plus its lines as JSON."""
     if "user_id" not in session:
         return {"error":"Unauthorized"}, 401
     header, items = get_withdrawal_details(withdraw_id)
@@ -4560,6 +4705,7 @@ def withdraw_print_view(withdraw_id):
 
 @app.route("/withdraw/approve/<int:withdraw_id>", methods=["POST"])
 def approve_withdrawal_action(withdraw_id):
+    """Approve a Pending RIS and deduct the stock."""
     if session.get("role") != "Admin":
         flash("Admin required.", "error")
         return redirect(url_for("admin_withdraw_dashboard"))
@@ -4570,6 +4716,7 @@ def approve_withdrawal_action(withdraw_id):
 
 @app.route("/withdraw/reject/<int:withdraw_id>", methods=["POST"])
 def reject_withdrawal_action(withdraw_id):
+    """Reject a Pending RIS; stock does not move."""
     if session.get("role") != "Admin":
         flash("Admin required.", "error")
         return redirect(url_for("admin_withdraw_dashboard"))
@@ -4582,6 +4729,7 @@ def reject_withdrawal_action(withdraw_id):
 # --- ACTION ROUTE: Delete Withdrawal (Admin Only + own-password gate, Pending only) ---
 @app.route("/withdraw/delete/<int:withdraw_id>", methods=["POST"])
 def delete_withdrawal_action(withdraw_id):
+    """Delete a Pending RIS after the own-password check."""
     if session.get("role") != "Admin":
         flash("Admin required.", "error")
         return redirect(url_for("admin_withdraw_dashboard"))
@@ -4630,6 +4778,7 @@ def _return_kpi():
 
 @app.route("/admin/returns")
 def admin_return_dashboard():
+    """Render the Admin return-slip list."""
     if "user_id" not in session:
         flash("Please log in to access Returns.", "error")
         return redirect(url_for("login"))
@@ -4673,6 +4822,7 @@ def admin_return_dashboard():
 @app.route("/returns")
 @app.route("/staff/returns")
 def staff_return_dashboard():
+    """Render the same return-slip list on the Staff shell."""
     if "user_id" not in session:
         flash("Please log in to access Returns.", "error")
         return redirect(url_for("login"))
@@ -4712,6 +4862,7 @@ def staff_return_dashboard():
 
 @app.route("/returns/create", methods=["POST"])
 def create_return_action():
+    """File a return against an issued withdrawal."""
     if "user_id" not in session:
         flash("Please log in.", "error")
         return redirect(url_for("login"))
@@ -4820,6 +4971,7 @@ def update_return_action(return_id):
 # --- API ROUTE: Next available return number (for live display in Return modal) ---
 @app.route("/returns/get_next_number")
 def get_next_return_number_api():
+    """Return the next return number for the modal."""
     if "user_id" not in session:
         return {"error": "Unauthorized"}, 401
     try:
@@ -4831,6 +4983,7 @@ def get_next_return_number_api():
 # --- API ROUTE: Returnable items from a withdrawal (Tools/Equipment only, minus already returned) ---
 @app.route("/returns/returnable-items/<int:withdraw_id>")
 def get_returnable_items_api(withdraw_id):
+    """List what is still returnable from one RIS."""
     if "user_id" not in session:
         return {"error": "Unauthorized"}, 401
     conn=None; cur=None
@@ -4889,6 +5042,7 @@ def get_returnable_items_api(withdraw_id):
 
 @app.route("/returns/details/<int:return_id>")
 def get_return_details_api(return_id):
+    """Return one return slip plus its lines as JSON."""
     if "user_id" not in session:
         return {"error":"Unauthorized"}, 401
     header, items = get_return_details(return_id)
@@ -4908,6 +5062,7 @@ def get_return_details_api(return_id):
 
 @app.route("/returns/approve/<int:return_id>", methods=["POST"])
 def approve_return_action(return_id):
+    """Approve a Serviceable return and restock it."""
     if session.get("role") != "Admin":
         flash("Admin required.", "error")
         return redirect(url_for("admin_return_dashboard"))
@@ -4918,6 +5073,7 @@ def approve_return_action(return_id):
 
 @app.route("/returns/reject/<int:return_id>", methods=["POST"])
 def reject_return_action(return_id):
+    """Reject a Pending return; stock does not move."""
     if session.get("role") != "Admin":
         flash("Admin required.", "error")
         return redirect(url_for("admin_return_dashboard"))
@@ -4930,6 +5086,7 @@ def reject_return_action(return_id):
 # --- ACTION ROUTE: Delete Return (Admin Only + own-password gate, Pending only) ---
 @app.route("/returns/delete/<int:return_id>", methods=["POST"])
 def delete_return_action(return_id):
+    """Delete a Pending return after the own-password check."""
     if session.get("role") != "Admin":
         flash("Admin required.", "error")
         return redirect(url_for("admin_return_dashboard"))
@@ -5007,6 +5164,9 @@ def return_print_view(return_id):
 # Keys the System Settings card is allowed to write. The old handler persisted
 # EVERY posted field into admin_settings, so any extra input on the page (the
 # profile form included) would have silently become a setting. Allowlist only.
+# CHANGE HERE: the ONLY settings the System Settings card may save. Adding a
+# key here makes that field writable; removing one makes it read-only. The
+# matching input must also exist in Templates/admin_settings.html.
 _SETTINGS_WRITABLE_KEYS = (
     "default_reorder_level",
     "cat_reorder_consumables",
@@ -5030,6 +5190,7 @@ def _settings_home():
 
 
 def _avatar_dir():
+    """Return the avatar folder path, creating it on first use."""
     path = os.path.join(app.static_folder, AVATAR_SUBDIR)
     os.makedirs(path, exist_ok=True)
     return path
@@ -5141,6 +5302,7 @@ def _too_large(err):
 
 @app.route("/admin/settings", methods=["GET", "POST"])
 def admin_settings():
+    """Render Settings (Admin sees System Settings plus Profile)."""
     if session.get("role") != "Admin":
         flash("Admin required.", "error")
         return redirect(url_for("admin_dashboard"))
@@ -5289,6 +5451,7 @@ def settings_change_password():
 
 @app.route("/api/settings")
 def api_settings():
+    """Return the saved settings as JSON for the page JavaScript."""
     if "user_id" not in session:
         return {"error": "Unauthorized"}, 401
     settings = get_all_settings()
@@ -5298,6 +5461,7 @@ def api_settings():
 # --- IMPORT STUBS (buttons land first; modal + openpyxl backend next session) ---
 @app.route("/pr/import/template")
 def pr_import_template():
+    """Download the blank PR import .xlsx template."""
     if "user_id" not in session:
         flash("Please log in to access Purchase Requests.", "error")
         return redirect(url_for("login"))
@@ -5312,6 +5476,7 @@ def pr_import_template():
 
 @app.route("/pr/import", methods=["GET"])
 def pr_import():
+    """Old import URL - redirects back to the PR list."""
     if "user_id" not in session:
         flash("Please log in to access Purchase Requests.", "error")
         return redirect(url_for("login"))
@@ -5374,6 +5539,7 @@ def pr_import_upload():
 
 @app.route("/pr/import/confirm", methods=["POST"])
 def pr_import_confirm():
+    """Create the PRs from the validated import preview."""
     if "user_id" not in session:
         flash("Please log in to access Purchase Requests.", "error")
         return redirect(url_for("login"))
@@ -5425,4 +5591,6 @@ if __name__ == "__main__":
     WSGIRequestHandler.version_string = lambda self: "CPSC Inventory"
     _db_ok, _db_msg = check_connection()
     print(f"[db] {'OK' if _db_ok else 'ATTENTION'} - {_db_msg}")
+    # CHANGE HERE: the local address. Leave debug off for the demo; the app
+    # prints its URL above this line when it starts.
     app.run(debug=_debug, use_reloader=False, port=5000)

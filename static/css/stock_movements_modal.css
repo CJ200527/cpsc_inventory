@@ -10,6 +10,14 @@
    `.sm-modal-body` is the scroll container, which is what lets the table
    header pin to the top of the modal while the rows scroll. */
 
+/* ---------------------------------------------------------------------------
+   STUDY NOTES — the Inventory page's own Stock Movement History modal.
+   Linked by: admin_inventory_dashboard.html and staff_inventory_dashboard.html
+   CHANGE HERE: the modal z-index, the .sm-modal-body max height and the sticky thead offset.
+                This modal is separate from the Reports stock-movement register on purpose;
+   WATCH OUT:   do not merge the two surfaces' styles.
+   --------------------------------------------------------------------------- */
+
 .sm-modal {
     display: none;
     position: fixed;

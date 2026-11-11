@@ -11,7 +11,7 @@
          i-refresh · i-print (printer, A4 reports) · i-filter (funnel) · i-bell ·
          i-trash (delete record, lidded tray) · i-eye / i-eye-off (password
          reveal toggle) · i-ledger (stock movement history) ·
-         i-download (CSV export).
+         i-download (CSV export) · i-moon / i-sun (Admin dark-mode switch).
     Empty states use i-clock / i-empty / i-alert — never an emoji typed into a
     template, which renders differently per machine.
    Loaded right after ui_helpers.js on every page that shows action buttons.
@@ -94,6 +94,16 @@
             ['path', { d: 'M12 3v12' }],
             ['path', { d: 'M7 10l5 5 5-5' }],
             ['path', { d: 'M4 20h16' }]
+        ]],
+        /* i-moon / i-sun (2026-11-05): the dark-mode switch on Admin Settings.
+           Two states of one control, so the button shows which mode is ON
+           rather than making the reader infer it from a generic toggle. */
+        ['i-moon', [
+            ['path', { d: 'M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z' }]
+        ]],
+        ['i-sun', [
+            ['circle', { cx: '12', cy: '12', r: '4' }],
+            ['path', { d: 'M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4' }]
         ]]
     ];
     defs.forEach(function (d) {

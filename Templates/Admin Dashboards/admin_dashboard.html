@@ -1,8 +1,49 @@
-﻿<!DOCTYPE html>
+﻿{# =========================================================================
+   FILE: admin_dashboard.html
+   ROUTE: GET /admin_dashboard  (Admin only)
+   
+   WHAT THIS PAGE DOES
+     The Admin landing page and the analytics overview. Three rows of cards:
+       Row 1: PR by stage (stacked bars) + Active users (donut)
+       Row 2: Withdrawn over time (area) + Top 10 withdrawn products
+       Row 3: Inventory snapshot + Recent Activity (today)
+     Each chart card owns its OWN filter funnel; the two scopes are 'pr' and
+     'wd', and applying one never disturbs the other.
+   
+   WHERE THE DATA COMES FROM
+     No AJAX: the route builds all the numbers and writes them into the JSON
+     block <script id="dash-chart-data"> near the bottom of this file.
+     js/dashboard_charts.js reads that block and draws the canvases.
+   
+   LOADS: css/admin_dashboard.css  ·  js/chart.umd.min.js (vendored, offline)
+          js/dashboard_charts.js  ·  js/filter-panel.js
+   
+   CHANGE HERE
+     - Which KPI cards appear and what they link to -> the .metric-card <a>s.
+     - Chart colours -> STAGE_COLORS / USER_* inside dashboard_charts.js.
+     - Default period (This Year) -> DEFAULT_ADMIN_PERIOD in App.py.
+   
+   WATCH OUT
+     - Never point Chart.js at a CDN; the demo machine is offline.
+     - The filter panel is placed by script as a direct child of the body. Do
+       not move it inside a card, or it will hide behind later content.
+   ========================================================================= #}
+<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Dark mode: applied before first paint so a stored preference never
+         flashes the light UI. Per-browser (localStorage); Admin sheets only. -->
+    <script>
+        (function () {
+            try {
+                if (localStorage.getItem('cpsc.theme') === 'dark') {
+                    document.documentElement.setAttribute('data-theme', 'dark');
+                }
+            } catch (e) { /* storage blocked: stay light */ }
+        })();
+    </script>
     <title>CPSC Inventory - Modern Dashboard</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/action-icons.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/modals.css') }}">
@@ -13,6 +54,8 @@
     <script src="{{ url_for('static', filename='js/action-icons.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
     <script src="{{ url_for('static', filename='js/kpi-icons.js') }}"></script>
+    <!-- DARK MODE (Admin only; inert unless html[data-theme="dark"]) -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dark-theme.css') }}?v=12">
 </head>
 <body>
 {% macro filter_panel(scope, sc, other, year_options, act=None, clear_params=None) %}
@@ -234,6 +277,7 @@
         
         <!-- Top Navigation Bar -->
         <!-- ===== TOP HEADER (Live clock #live-clock + session user profile) ===== -->
+        {# ---- PAGE HEADER: page title, live clock, notification bell, avatar ---- #}
         <div class="top-header">
             <div class="header-title-box">
                 <h1>CPSC Production Inventory Management</h1>
@@ -263,6 +307,7 @@
         </div>
 
         <!-- Dashboard Content Grid (4-tier 360-degree control center) -->
+        {# ---- PAGE BODY: everything below sits in this scroll container ---- #}
         <div class="dashboard-container">
 
             <!-- ROW 1: Pending-queue KPI Cards (5-Column Grid) -->
@@ -327,6 +372,8 @@
 
             <!-- ROW 3: PR analytics (70) + Active users donut (30) -->
             <section class="dashboard-card-container transparent-section">
+                {# ---- ANALYTICS: charts are drawn from the JSON bridge near the bottom of
+                     this file; each chart card owns its own filter funnel ---- #}
                 <div class="analytics-grid analytics-70-30">
                     <div class="chart-box">
                         <div class="card-header">
@@ -555,10 +602,11 @@
 {{ activity_filter_panel(act_scope, pr_scope, wd_scope, act_clear_params) }}
 
 
-    <script src="{{ url_for('static', filename='js/dashboard_charts.js') }}?v=5"></script>
+    <script src="{{ url_for('static', filename='js/dashboard_charts.js') }}?v=6"></script>
     <script src="{{ url_for('static', filename='js/filter-panel.js') }}?v=4"></script>
 
 
 
+    <script src="{{ url_for('static', filename='js/theme.js') }}?v=1"></script>
 </body>
 </html>

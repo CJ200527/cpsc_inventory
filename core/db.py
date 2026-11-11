@@ -26,12 +26,21 @@ from mysql.connector import pooling
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG_PATH = os.path.join(PROJECT_ROOT, "instance", "db_config.json")
 
+# CHANGE HERE: the last-resort credentials used only when neither environment
+# variables nor instance/db_config.json provide values. A normal install runs
+# `python Tables/SETUP_APP_DB_USER.py`, which writes the dedicated cpsc_app
+# account to instance/db_config.json; these XAMPP root defaults keep a fresh
+# clone working but should NOT be used for a real deployment.
 DEFAULT_DB = {
     "host": "localhost",
     "user": "root",
     "password": "",
     "database": "production_inventory_db",
 }
+# CHANGE HERE: how many connections the pool keeps warm. Override without
+# editing code with the DB_POOL_SIZE environment variable. Raising it allows
+# more simultaneous requests but uses more MySQL connections; lowering it can
+# make Waitress threads wait for a free connection.
 DEFAULT_POOL_SIZE = 10
 
 

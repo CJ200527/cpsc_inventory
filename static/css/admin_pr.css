@@ -1,5 +1,15 @@
 /* admin_pr.css — extracted from Templates/Admin Dashboards/admin_pr_management.html (verbatim, zero visual change). */
 
+/* ---------------------------------------------------------------------------
+   STUDY NOTES — the Admin Purchase Request page: KPI row, item tables, add/edit/view modals.
+   Linked by: admin_pr_management.html
+   CHANGE HERE: KPI badge sizing and the .pr-modal-body scroll height (the item tables'
+                sticky header depends on that body being the scrollport).
+   WATCH OUT:   There is a bare 'td { color:#333 }' rule in this file. That is why the dark
+                layer must set color explicitly on .item-table td - adding a broad td rule
+                here will beat any dark rule that only sets background/border.
+   --------------------------------------------------------------------------- */
+
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: sans-serif; }
         body { background-color: #eaf3f8; display: flex; height: 100vh; overflow: hidden; }
         .hidden { display: none !important; }

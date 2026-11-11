@@ -1,3 +1,18 @@
+{# =========================================================================
+   FILE: withdraw_print.html  (standalone print sheet)
+   ROUTE: GET /withdraw/print/<id>
+   
+   WHAT THIS PAGE DOES
+     The 20-row Requisition and Issue Slip (CPSC-SUP-F015). Extra rows are
+     padded on paper so the slip keeps its official shape.
+   
+   CHANGE HERE
+     - Document code / title -> the header strip.
+     - Number of slip rows -> the loop/padding count in the table body.
+   
+   WATCH OUT
+     - Paper only: no sprites, no dark theme.
+   ========================================================================= #}
 <!DOCTYPE html>
 <html lang="en">
 <head>

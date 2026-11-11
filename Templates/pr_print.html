@@ -1,3 +1,20 @@
+{# =========================================================================
+   FILE: pr_print.html  (standalone print sheet)
+   ROUTE: GET /pr/print/<id>  and  GET /pr/print_merged?ids=...
+   
+   WHAT THIS PAGE DOES
+     The official Purchase Request paper form (and the merged multi-fund
+     variant). It is a paper sheet: no sidebar, no sprite scripts, no glass
+     theme, and print is always ink on white even in a dark session.
+   
+   CHANGE HERE
+     - Signatory names/positions -> the fixed block near the bottom.
+     - Page size / margins -> the @page rule at the top of the <style>.
+   
+   WATCH OUT
+     - Print sheets are excluded from the dark-theme link on purpose. Adding
+       a sprite or the theme here would put <use> references on the paper.
+   ========================================================================= #}
 <!DOCTYPE html>
 <html lang="en">
 <head>

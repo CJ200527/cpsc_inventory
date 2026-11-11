@@ -1,3 +1,18 @@
+{# =========================================================================
+   FILE: inventory_print.html  (standalone print sheet)
+   ROUTE: GET /inventory/print  (filter-aware: prints what the screen shows)
+   
+   WHAT THIS PAGE DOES
+     The stock inventory list on paper, with the current filters echoed in the
+     header so a printout can never be mistaken for an unfiltered list.
+   
+   CHANGE HERE
+     - Columns -> the table header row here; keep them in step with the screen.
+     - @page margins -> the <style> block.
+   
+   WATCH OUT
+     - Paper only: no sprite scripts, no dark layer.
+   ========================================================================= #}
 <!DOCTYPE html>
 <html lang="en">
 <head>

@@ -1,5 +1,15 @@
 /* filter-panel.js — the Chart Filters panel and its triggers.
    --------------------------------------------------------------------------
+   FILE MAP (search these names to jump):
+     triggerFor(panel) ......... find the funnel button that owns a panel.
+     place(panel, trigger) ..... position the floating panel under its funnel.
+     bindLegacy() .............. path 1: panel nested inside `.filter-wrap`.
+     bindScripted() ............ path 2: body-level panel + data-filter-trigger.
+     bindReposition() .......... re-place the panel when the page scrolls.
+     syncWeek() ................ the Week row only shows for a month period.
+     toggleNotif() / bindNotifs()  the header bell (same open/close rules).
+     second IIFE at the bottom . "one filter family at a time" + year guard.
+
    TWO binding patterns live here and BOTH must keep working.
 
    1. LEGACY (module list pages + the Staff dashboard): each `.filter-wrap`
@@ -13,8 +23,14 @@
 
    A past pass replaced path 1 with path 2 and silently killed the filter
    dropdown on all 16 list pages, because only /admin_dashboard was ever
-   tested. Keep both paths, and keep the guard test that every `.filter-btn`
-   in every template is reachable through one of them.
+   tested. Keep both paths. There is NO automated guard for this right now
+   (verify_filter_bindings.py was never committed), so after touching this
+   file open one list page (e.g. /admin/pr) AND /admin_dashboard and click
+   the funnel on each.
+
+   The same file also binds the header notification bell (toggleNotif /
+   bindNotifs), because it uses the identical open / outside-click / Escape
+   contract. Any template that renders `.notif-bell` must load this script.
 
    The panel carries its own GET form, so Apply is a native submit and Clear
    is a plain link. Buttons speak the decision-modal language
@@ -25,8 +41,14 @@
     'use strict';
 
     var TRIGGER = '[data-filter-trigger]';
+    /* CHANGE HERE: MARGIN = closest the pop-out may come to the screen edge.
+       GAP = distance between the funnel button and the panel. Both are px.
+       Raise GAP to detach the panel a little further from its funnel. */
     var MARGIN = 10;      /* keep the panel this far from the viewport edge */
     var GAP = 8;          /* gap between the funnel and the panel          */
+    /* CHANGE HERE: MIN_CAP = if less room than this exists below/above the
+       funnel, the panel stops hugging it and takes the full viewport height
+       instead. Lower it to keep the panel attached in tighter spots. */
     var MIN_CAP = 90;     /* a panel thinner than this is useless           */
 
     /* The funnel that owns a given panel, whichever pattern it came from. */

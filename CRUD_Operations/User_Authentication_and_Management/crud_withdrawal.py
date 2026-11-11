@@ -1,14 +1,63 @@
-"""crud_withdrawal.py — RIS Withdrawal Workflow (finalized schema)
-Staff creates withdrawal, Admin approves/rejects, deducts stock via products.current_stock.
-Uses ONLY the finalized tables `withdraw` and `withdraw_items`
-(withdraw_id PK, ris_number, user_id, department, purpose, status, issued_by, received_by, date_requested, date_issued)
-and (withdraw_item_id PK, withdraw_id FK, product_id, item_name, quantity, unit, unit_price, total_price).
-No DDL in this module — schema is finalized, DO NOT create/modify tables.
+"""crud_withdrawal.py — Withdrawal / RIS (Requisition and Issue Slip) data layer.
+
+WHAT THIS FILE DOES
+    Everything behind the Withdraw screen. A withdrawal is the request to TAKE
+    items out of stock. Creating one asks; approving one removes the stock.
+
+WHO CALLS IT
+    App.py: /withdraw and /admin/withdraw (list), /withdraw/create,
+    /admin/withdraw/approve/<id>, /admin/withdraw/reject/<id>,
+    /admin/withdraw/edit/<id>, /withdraw/delete/<id>, plus crud_returns.py
+    (it checks what was issued) and crud_reports.py.
+
+FUNCTION MAP
+    1. generate_withdraw_number ....... next WD-YYYY-MM-DD-NNN (daily sequence)
+    2. get_available_products ........ products with stock > 0 (modal picker)
+    3. create_withdrawal ............. Step 1: record a Pending RIS, NO deduction
+    4. get_all_withdrawals ........... list screen
+    5. get_withdrawal_details ........ one RIS header + lines (view modal/print)
+    6. approve_withdrawal ............ Step 2: deduct stock, log movement
+    7. reject_withdrawal ............. Pending -> Rejected (no stock change)
+    8. update_withdrawal ............. edit a Pending RIS (quantities only)
+    9. delete_withdrawal ............. delete a Pending RIS only
+
+THE FLOW (mirror of the IAR flow, but the other direction)
+    Staff creates  -> withdraw.status = 'Pending'   (stock NOT touched)
+    Admin approves -> status = 'Approved', issued_by = admin,
+                      date_issued = now,
+                      products.current_stock -= quantity,
+                      stock_movements row with quantity_change = -qty
+    Admin rejects  -> status = 'Rejected'           (stock NOT touched)
+    Only a Pending RIS may be approved, rejected, edited or deleted.
+
+CHANGE HERE (values you are most likely to want to change)
+    * STOCK_COL ........................ the product column that holds stock.
+                                          Changing it changes every read/write
+                                          in this module (keep it "current_stock").
+    * Withdraw number shape ............ generate_withdraw_number(), the
+                                          "WD-%Y-%m-%d" template and "{count:03d}".
+    * What can be withdrawn ............ get_available_products() (currently
+                                          is_active = 1 AND stock > 0).
+    * Minimum quantity ................. the `qty <= 0` checks below.
+
+WATCH OUT
+    * Stock is only re-checked at approval time (another approval may have
+      consumed it while this one sat Pending), so the deduction is always
+      guarded by "requested <= current stock".
+    * quantity_change in stock_movements is NEGATIVE for withdrawals
+      (-qty). The report's In/Out totals depend on that sign.
+    * Edit v1 changes header fields and the quantity of EXISTING lines only.
+      It cannot add or remove lines, and a line can never drop below what has
+      already been returned.
+    * No DDL here: tables are `withdraw` and `withdraw_items` (plus product /
+      ledger reads).
 """
 
 from core.db import get_db_connection
 from datetime import datetime
 
+# CHANGE HERE: the products column that stores stock for this module.
+# Keep it "current_stock"; the legacy `quantity` column is only a mirror.
 STOCK_COL = "current_stock"
 
 def _withdraw_items_has_details(cur):
@@ -29,6 +78,8 @@ def generate_withdraw_number():
     try:
         conn = get_db_connection()
         cursor = conn.cursor()
+        # CHANGE HERE: the RIS number shape. The sequence is a per-day COUNT,
+        # so it restarts at 001 every day (unlike PR's global sequence).
         prefix = datetime.now().strftime("WD-%Y-%m-%d")
         cursor.execute("SELECT COUNT(*) FROM `withdraw` WHERE ris_number LIKE %s;", (prefix + "-%",))
         count = cursor.fetchone()[0] + 1
@@ -246,7 +297,11 @@ def get_withdrawal_details(withdraw_id):
             except: pass
 
 def approve_withdrawal(withdraw_id, admin_user_id):
-    """Approve Pending → deduct exact quantity from current_stock, log movement. Guard: only Pending."""
+    """Approve Pending → deduct exact quantity from current_stock, log movement. Guard: only Pending.
+
+    Each line writes one stock_movements row with quantity_change = -qty and
+    balance_after = the new stock, inside the same transaction as the deduction.
+    """
     conn=None; cur=None
     try:
         conn=get_db_connection()

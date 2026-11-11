@@ -1,6 +1,54 @@
-"""crud_products.py — Product Catalog (finalized schema)
-Products table has NO supplier linkage (supplier captured as free-text
-deliveries.supplier_name). No DDL in this module.
+"""crud_products.py — Product Catalog data layer.
+
+WHAT THIS FILE DOES
+    The products table: the master list of items the office keeps. It powers
+    the Product page, every item-name datalist on the PR / IAR / Withdraw /
+    Return forms, and the product pickers inside those modals.
+
+WHO CALLS IT
+    App.py: /admin/products and /staff/products (list), add/update/delete,
+    /pr (item-name suggestions), /delivery (the picker), /withdraw and
+    /returns (available-product pickers), crud_pr.py (draft product lookup).
+
+FUNCTION MAP
+    1. get_all_products_filtered ... the catalog table (search/date/category/stock)
+    2. get_distinct_units ......... unit suggestions ("ream", "box", ...)
+    3. get_distinct_funds ......... fund suggestions (per-row PR funds)
+    4. get_distinct_values ........ GENERIC suggestion feed (allowlisted only)
+    5. get_distinct_* ............ thin wrappers: supplier, inspector, officer,
+                                    PO ref, department, purpose, received_by,
+                                    reason, categories
+    6. get_products_for_pr_picker . item datalist + "is this product established?"
+    7. add_product ................ Admin-created catalog row (active at once)
+    8. update_product ............. edit a catalog row
+    9. delete_product ............. delete, unless a PR/history references it
+
+DRAFT vs ESTABLISHED PRODUCTS (the key idea)
+    A product can exist because Admin created it here (is_active = 1), or
+    because a PR line proposed it (is_active = 0 - a DRAFT). A draft becomes
+    active when an IAR approval receives stock for it.
+    "Established" means it already has history: it appears in iar_items or in
+    the lines of an Approved/Completed PR. Established rows are immutable -
+    PR saves never rewrite their specs or price.
+
+SUGGESTION DATALISTS
+    get_distinct_values() runs raw column names inside an f-string, so it must
+    stay behind the `allow` dictionary. Never pass an unvalidated table/column
+    into it - that would be SQL injection.
+
+CHANGE HERE
+    * What the catalog lists ......... WHERE 1=1 in get_all_products_filtered;
+                                      note it lists drafts too (no is_active gate).
+    * Stocked / Unstocked meaning .... the stock_filter branches.
+    * Picker rows ................... get_products_for_pr_picker(available_only=…).
+    * Suggestion sources ............ the `allow` dict in get_distinct_values.
+
+WATCH OUT
+    * add_product() always inserts is_active = 1 and zero stock. Admin-created
+      products appear in Inventory immediately as "Out of Stock".
+    * delete_product() refuses when the product is in a Pending PR or has ANY
+      history. Three other deletes in the app share this (ok, code, info) shape.
+    * No DDL here; the products schema is final.
 """
 
 from core.db import get_db_connection
@@ -8,6 +56,12 @@ from core.db import get_db_connection
 
 def get_all_products_filtered(search_query="", date_filter="All", custom_date="", date_from="", date_to="",
                               category_filter="All", stock_filter="All"):
+    """Catalog table rows for the Product page (drafts included).
+
+    CHANGE HERE: the stock buckets. "Stocked" = current_stock > 0,
+    "Unstocked" = everything else. This is deliberately NOT the reorder-based
+    In Stock / Low Stock used by Inventory.
+    """
     conn = None
     cursor = None
     try:
@@ -136,6 +190,9 @@ def get_distinct_values(table, column, limit=100):
     never validation). table/column must be in the allowlist below, so
     callers can never inject SQL. Returns an alpha-sorted list (cap 100).
     """
+    # CHANGE HERE: the allowlist is the SQL-injection guard AND the list of
+    # boxes that get "remember what I typed" suggestions. Add a new table /
+    # column pair here (and nowhere else) to give a field a datalist.
     allow = {
         "iar": ("supplier_name", "inspected_by", "supply_officer",
                 "po_reference_number"),

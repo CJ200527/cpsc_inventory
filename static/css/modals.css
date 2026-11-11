@@ -14,6 +14,17 @@
      keeps the exact same cascade order. Never reinstate the @import.
    ========================================================================== */
 
+/* ---------------------------------------------------------------------------
+   STUDY NOTES — the shared decision-modal shells, toasts and the LEGACY filter panel.
+   Linked by: almost every app sheet and both auth pages
+   CHANGE HERE: the modal width (520px decision shells), the toast slot and the filter-panel
+                offset. Page sheets may override the width inline; keep the base rule sane.
+   WATCH OUT:   Do not remove the 'body .cascade-unveil' fill-release guard: without it the
+                entrance animation leaves a transform that re-anchors fixed overlays.
+                The .filter-panel rules here still serve the module list pages - the
+                script-placed dashboard panel is a SECOND pattern, not a replacement.
+   --------------------------------------------------------------------------- */
+
 /* --- PR modal layout: static header/footer, independently scrolling items --- */
 .pr-modal-header {
     position: sticky;

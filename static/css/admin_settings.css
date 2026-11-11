@@ -9,6 +9,16 @@
    hint text only.
    -------------------------------------------------------------------------- */
 
+/* ---------------------------------------------------------------------------
+   STUDY NOTES — the Settings sheets: profile card, system settings card, avatar, dark toggle.
+   Linked by: admin_settings.html and staff_settings.html (shared, so both roles look identical)
+   CHANGE HERE: the .settings-layout grid tracks. Keep minmax(0, 1fr) twice - a plain 1fr
+                lets a wide child push the page out. Staff use .is-single at max-width 760px.
+   WATCH OUT:   This sheet defines .hidden, .modal-overlay and .modal-box. The Staff shell
+                (staff_dashboard.css) defines NONE of them, so deleting these three makes the
+                Change Password modal render open and inline on the Staff page.
+   --------------------------------------------------------------------------- */
+
 /* The decision modal is hidden until asked for. Every page CSS in this app
    carries its own copy of this one-liner, and the settings sheet is shared by
    BOTH roles — so it owns one here instead of inheriting it from a page shell
@@ -230,6 +240,65 @@
     color: #ffffff;
     transform: scale(1.02);
     box-shadow: 0 2px 6px rgba(76, 175, 80, 0.4);
+}
+
+/* Appearance — the dark-mode switch (Admin only, 2026-11-05).
+   It lives OUTSIDE #settings-form on purpose: flipping the theme is not a
+   server setting, and settings_logic.js marks a form dirty on any input
+   inside it. A button in the System Settings card would otherwise arm the
+   Save bar on a preference that saves to localStorage, not the database. */
+.theme-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 4px 0 2px;
+}
+.theme-copy { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.theme-label { font-size: 13px; font-weight: 600; color: #0d233a; }
+.theme-hint { font-size: 11px; color: #7a8896; }
+.theme-toggle {
+    position: relative;
+    flex: 0 0 auto;
+    width: 56px;
+    height: 30px;
+    padding: 0 4px;
+    display: inline-flex;
+    align-items: center;
+    border: 1.5px solid #d0dbe5;
+    border-radius: 999px;
+    background: #eef4f9;
+    cursor: pointer;
+    transition: background 0.2s ease, border-color 0.2s ease;
+}
+.theme-toggle-knob {
+    width: 22px;
+    height: 22px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: #ffffff;
+    box-shadow: 0 2px 5px rgba(13, 35, 58, 0.22);
+    color: #5a6b7b;
+    transform: translateX(0);
+    transition: transform 0.22s ease;
+}
+.theme-toggle .act-icon { width: 14px; height: 14px; }
+.theme-toggle .theme-icon-sun { display: none; }
+.theme-toggle[aria-checked="true"] {
+    background: #0d233a;
+    border-color: #0d233a;
+}
+.theme-toggle[aria-checked="true"] .theme-toggle-knob {
+    transform: translateX(23px);
+    color: #0d233a;
+}
+.theme-toggle[aria-checked="true"] .theme-icon-moon { display: none; }
+.theme-toggle[aria-checked="true"] .theme-icon-sun { display: inline-flex; }
+.theme-toggle:focus-visible {
+    outline: 2px solid #53c5f1;
+    outline-offset: 2px;
 }
 
 /* Narrow screens: one column, and the photo row stacks so the name never

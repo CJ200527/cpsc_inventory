@@ -1,4 +1,52 @@
-/* ui_helpers.js — shared page chrome: live clock, toast auto-dismiss, cascade unveil. */
+/* ui_helpers.js — shared page chrome: live clock, toast auto-dismiss, cascade unveil.
+   ==========================================================================
+   WHAT THIS FILE DOES
+   Every app page loads this file first, before its own module script. It owns
+   the small things that must behave the same everywhere:
+     1. The blurred photo behind the glass theme (cache warm only).
+     2. Toast bubbles (showToast) — the client-side twin of server flashes.
+     3. The "Searching…" bubble that appears for ~0.85s before a filter or
+        search actually navigates, so the user sees feedback.
+     4. Suggestion memory for free-typed boxes (data-remember datalists).
+     5. The live clock in the header.
+     6. The staggered "cards fade in one by one" entrance.
+     7. The page-to-page morph (view transitions) and the login skeleton.
+     8. The show/hide password eye on every password box.
+     9. Deep links: /pr?open=12 opens record 12's View modal automatically.
+
+   WHO CALLS IT
+   All 26 app sheets load it in <head>. Module scripts (pr_logic.js,
+   delivery_logic.js, …) rely on showToast() and cpscOpenFromUrl() existing.
+
+   FUNCTION MAP (search these names to jump)
+     showToast(message, category) .... draw a toast bubble; category is
+                                       'success' | 'error' | 'info'.
+     INTERACTIVE_TOAST_DELAY .......... how long the bubble shows before the
+                                       GET form/link really navigates (850 ms).
+     updateClock() .................... writes the header date + time.
+     staggerUnveil() .................. the 1-by-1 entrance animation.
+     togglePwVisibility(btn, ev) ...... the password eye toggle.
+     cpscOpenFromUrl() ................ honours ?open=<id> deep links.
+     showPendingToast() ............... retired no-op, kept so nothing breaks.
+
+   CHANGE HERE
+     - Toast stays on screen 4 seconds → the two `4000` values inside
+       showToast() and inside the DOMContentLoaded auto-dismiss block.
+     - Delay before a filter/search navigates → INTERACTIVE_TOAST_DELAY.
+     - Stagger spacing / start delay → `var STEP = 0.22` and the `0.1` inside
+       staggerUnveil(). Bigger = slower, more spread out.
+     - Login skeleton duration (1200 ms) → the setTimeout near the bottom.
+     - Header clock format → the toLocaleDateString/toLocaleTimeString call.
+
+   WATCH OUT
+     - Never add a visibility gate to the backdrop photo (no body.bg-ready,
+       no opacity fade). Measured: every navigation flashed pale for ~1s.
+     - The submit/click interceptors are GET-only on purpose. A POST
+       (approve, save, delete) must navigate immediately — delaying it would
+       also swallow the server's flash message.
+     - Toast text is written with textContent, never innerHTML: that is what
+       makes user-typed values safe to echo.
+   ========================================================================== */
 /* ---- glass backdrop photo: warm the cache, never gate the paint ----
    glass-theme.css paints cpsc_bg.jpg onto body::before at full opacity from
    the first frame. This block only warms the image cache so that background
@@ -71,9 +119,15 @@ function showToast(message, category) {
         card.style.opacity = '0';
         card.style.transform = 'translateY(-20px) scale(0.9)';
         setTimeout(function () { if (card.parentNode) card.remove(); }, 400);
+        /* CHANGE HERE: 4000 = how long the toast stays readable before it
+           starts fading out. The 400 just below is the fade length, so the
+           bubble is fully gone after 4000 + 400 ms. */
     }, 4000);
     return card;
 }
+/* CHANGE HERE: 850 ms is the pause between "Searching records." and the page
+   actually changing. Raise it to let the user read the bubble longer; drop it
+   to 0 to navigate instantly with no visible feedback. */
 var INTERACTIVE_TOAST_DELAY = 850;
 document.addEventListener('submit', function (e) {
     var form = e.target;
@@ -152,7 +206,10 @@ function staggerUnveil() {
         if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     } catch (e) {}
     /* Uniform stagger spacing on every page — one calm settle everywhere,
-       no per-page gates, no drift. */
+       no per-page gates, no drift.
+       CHANGE HERE: STEP = seconds between two blocks starting their fade-in.
+       0.22 is the approved pace; the 0.1 in arm() is the header's head start.
+       A bigger STEP looks slower and more deliberate, a smaller one snappier. */
     var STEP = 0.22, i = 0;
     function skip(el) {
         if (!el || !el.tagName) return true;
@@ -312,6 +369,10 @@ try {
                         window.location.pathname + window.location.hash);
                 }
             } catch (e) {}
+            /* CHANGE HERE: 1200 ms is how long the login skeleton (the grey
+               shimmer frame) stays up after a successful login. The inner 400
+               is its fade-out length. 1200 is the frozen app-wide value —
+               do not tune it per page. */
             setTimeout(() => {
                 skeleton.style.transition = 'opacity 0.4s ease';
                 skeleton.style.opacity = '0';

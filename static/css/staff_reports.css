@@ -3,6 +3,14 @@
    data table, badges, refresh icon button. Report-only additions:
    .fulfill-* fulfillment bar. No modals, no row actions. */
 
+/* ---------------------------------------------------------------------------
+   STUDY NOTES — every Staff Reports surface: hub, registers, dossier and comparative.
+   Linked by: the four staff_reports_*.html templates
+   CHANGE HERE: the compare-modal block at the bottom and 'table { min-width: 1100px }'.
+                The Staff shell has no modal-overlay copy of its own, so the compare modal
+   WATCH OUT:   must keep being defined in this file.
+   --------------------------------------------------------------------------- */
+
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: sans-serif; }
         body { background-color: #eaf3f8; display: flex; height: 100vh; overflow: hidden; }
         .hidden { display: none !important; }

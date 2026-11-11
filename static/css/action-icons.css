@@ -10,6 +10,15 @@
            i-x (delete/remove) · i-view (inspect) · i-edit · i-plus.
    ========================================================================== */
 
+/* ---------------------------------------------------------------------------
+   STUDY NOTES — sizing for the shared SVG icon system.
+   Linked by: all 26 app sheets + the 2 auth pages
+   CHANGE HERE: the .act-icon / .nav-icon / .kpi-icon px sizes at the top. Every action
+                button, sidebar glyph and KPI icon is sized from here - one edit moves them all.
+   WATCH OUT:   This sheet is its own <link> placed just before modals.css on purpose. Never
+                pull it back in with @import: that serialises the download and delays first paint.
+   --------------------------------------------------------------------------- */
+
 .act-icon {
     width: 16px;
     height: 16px;

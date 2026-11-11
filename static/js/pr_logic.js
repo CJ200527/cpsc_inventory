@@ -1,7 +1,44 @@
-/* pr_logic.js — shared PR create/edit/view modal logic (Admin + Staff). Loaded after ui_helpers.js. */
+/* pr_logic.js — shared PR create/edit/view modal logic (Admin + Staff). Loaded after ui_helpers.js.
+
+   WHAT THIS FILE DOES
+     Everything that happens inside the Purchase Request pop-ups: build a new
+     PR one item row at a time, import an Excel file, validate, submit, edit a
+     Pending PR, open the read-only View modal, and confirm an
+     approve / reject / delete decision.
+
+   WHO CALLS IT
+     Templates/admin_pr.html and Templates/staff_pr.html. Buttons in those
+     pages call these functions by name (e.g. onclick="openAddModal()").
+
+   FUNCTION MAP
+     openAddModal ................ the Create PR button
+     buildPrRow / addPrItemRow ... one item row in the create table
+     prRowKey .................... the "same item" test used for duplicates
+     validatePrRows .............. every rule that can block a save
+     submitPrForm ................ native POST to /pr/add
+     openEditPrModal ............. Pending-only edit modal
+     openViewModal ............... read-only View modal + fulfilment table
+     openPrConfirmModal .......... Approve / Reject confirmation
+
+   CHANGE HERE
+     * the "today" text filled into the header -> prNowStr()
+     * what counts as a duplicate row          -> prRowKey()
+     * the wording of the blocking messages    -> validatePrRows()
+     * which buttons the View modal shows      -> openViewModal()
+
+   WATCH OUT
+     * Never replace the create/edit submit with fetch(). The server answers
+       with a flash + redirect, and fetch would swallow both.
+     * The `name=` attributes on the line inputs ARE the POST payload
+       (item_name[], fund_source[], price[], quantity[], ...). Frozen.
+     * Dark-mode colours must be var(--dk-..., fallback), never a bare JS
+       colour, or the theme cannot repaint them live.
+*/
 
 
         /* ===== CREATE PR — Master-Detail (Header + dynamic Line Items) ===== */
+        /* CHANGE HERE: the local "now" text placed in the header when the
+           Create modal opens. Format: YYYY-MM-DD HH:MM:SS. */
         function prNowStr() {
             const n = new Date();
             const p = x => String(x).padStart(2, '0');
@@ -251,13 +288,15 @@
             const locked = !!match;
             fields.forEach(el => {
                 el.readOnly = locked;
-                el.style.backgroundColor = locked ? '#e9ecef' : '';
+                /* Theme-aware: the fallback is the exact light grey this used
+                   to hard-code, so light mode is unchanged. */
+                el.style.backgroundColor = locked ? 'var(--dk-lock-bg, #e9ecef)' : '';
             });
             // Disabled selects cannot be touched at all (stronger than snap-back).
             // Values are restored to the POST payload by unlockCategoriesFor()
             // right before submit, since disabled fields are never submitted.
             catSel.disabled = locked;
-            catSel.style.backgroundColor = locked ? '#e9ecef' : '';
+            catSel.style.backgroundColor = locked ? 'var(--dk-lock-bg, #e9ecef)' : '';
             catSel.title = locked ? 'Category is locked: this is an established catalog product.' : '';
         }
 
@@ -409,7 +448,10 @@
             updateGrandTotalFor(ids.tbody, ids.total);
         }
 
-        /* Shared row validation for create + Pending-edit submits. */
+        /* Shared row validation for create + Pending-edit submits.
+           CHANGE HERE: these four messages are the rules a user sees. The
+           quantity rule (at least 1) and the price rule (0 or more) live here
+           and are checked again by the server. */
         function validatePrRows(tbodyId) {
             const rows = document.querySelectorAll('#' + tbodyId + ' .pr-item-row');
             if (rows.length === 0) { alert('Please add at least one item.'); return false; }
@@ -555,6 +597,8 @@
             return head+'-'+tail;
         }
 
+        /* Read-only View modal. Fetches /pr/details/<id>, paints the header,
+           the line table, and (for fully approved PRs) the fulfilment block. */
         function openViewModal(prId) {
             const content = document.getElementById('view-modal-content');
             content.innerHTML = 'Loading PR items...';
@@ -652,9 +696,12 @@
             if (icon) {
                 icon.innerHTML = '<svg class="act-icon" aria-hidden="true"><use href="#' + cfg.icon + '"/></svg>';
                 var isApprove = action.indexOf('reject') === -1;
-                icon.style.background = isApprove ? '#e8f5e9' : '#fdecea';
-                icon.style.borderColor = isApprove ? '#c8e6c9' : '#f5c6cb';
-                icon.style.color = isApprove ? '#2e7d32' : '#c62828';
+                icon.style.background = isApprove
+                    ? 'var(--dk-icon-ok-bg, #e8f5e9)' : 'var(--dk-icon-bad-bg, #fdecea)';
+                icon.style.borderColor = isApprove
+                    ? 'var(--dk-icon-ok-bd, #c8e6c9)' : 'var(--dk-icon-bad-bd, #f5c6cb)';
+                icon.style.color = isApprove
+                    ? 'var(--dk-icon-ok-fg, #2e7d32)' : 'var(--dk-icon-bad-fg, #c62828)';
             }
             var btn = document.getElementById('pr-confirm-btn');
             if (btn) {

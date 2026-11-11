@@ -1,4 +1,25 @@
-/* staff_return_logic.js — return modal logic. Loaded after ui_helpers.js. */
+/* staff_return_logic.js — Staff return modal logic. Loaded after ui_helpers.js.
+
+   WHAT THIS FILE DOES
+     The Staff side of the Return Slip pop-ups: choose the withdrawal being
+     returned, then list how much of each issued item comes back and its
+     condition (Serviceable / Unserviceable). Staff can file and view a return;
+     approving, rejecting and deleting are Admin only.
+
+   PAIR FILE
+     admin_return_logic.js is the Admin twin. Keep the rules in step.
+
+   CHANGE HERE
+     * which categories may be returned -> returnToolsEq()
+     * the quantity rules               -> validateReturnQty()
+
+   WATCH OUT
+     * Only Tools and Equipment can be returned.
+     * A return can never exceed what the withdrawal issued, minus anything
+       already returned against the same slip.
+     * `product_id[]` / `returned_quantity[]` / `condition_status[]` are the
+       POST payload names. Frozen.
+*/
 
         
         let availableProducts = [];
@@ -103,6 +124,8 @@
             });
         }
         let returnSourceItems=[]; // chosen withdrawal's Tools/Equipment lines; empty until a Withdraw Number is picked
+        /* CHANGE HERE: the returnable-category rule. Consumables are consumed,
+           so only Tools and Equipment come back with a condition. */
         function returnToolsEq(p){ return p && (p.category==='Tools'||p.category==='Equipment'); }
         function returnSourceList(){
             return returnSourceItems;

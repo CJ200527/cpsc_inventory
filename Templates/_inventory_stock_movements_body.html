@@ -1,3 +1,19 @@
+{# =========================================================================
+   FILE: _inventory_stock_movements_body.html  (shared partial)
+   USED BY: GET /inventory/stock-movements (JSON fragment)
+   
+   WHAT THIS PARTIAL DOES
+     Body of the Inventory page's Stock Movement History modal: the COMPLETE
+     ledger (no period filter) plus In/Out totals. It is deliberately separate
+     from the Reports stock-movement register.
+   
+   CHANGE HERE
+     - Columns -> crud_reports.get_stock_movement_rows().
+     - Total wording -> the footer row here.
+   
+   WATCH OUT
+     - Never sum balance_after. It is a running balance, not an amount.
+   ========================================================================= #}
 <!-- Inventory Ledger — stock movement history fragment (2026-11-02).
 
      This is the LEDGER's own history, not the Reports Stock Movement

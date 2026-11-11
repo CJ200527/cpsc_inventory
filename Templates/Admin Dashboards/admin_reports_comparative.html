@@ -1,8 +1,47 @@
+{# =========================================================================
+   FILE: admin_reports_comparative.html
+   ROUTE: GET /admin/reports/comparative  (Admin view)
+   
+   WHAT THIS PAGE DOES
+     Side-by-side comparison of two or more FULLY APPROVED PRs: the item table
+     is merged by product so you can see who requested what at what price.
+     'Compare Selected' opens a modal instead of reloading the page; a
+     bookmarked ?ids= URL still renders the same table inline.
+   
+   PAGE ORDER
+     1. Toolbar .............. Refresh, Back to Reports Menu, Print Comparison
+     2. Selection table ...... tick PRs to compare, then Compare Selected
+     3. Ledger / #compare-modal  the merged table (shared partial below)
+   
+   LOADS: css/admin_reports.css  ·  css/reports_extra.css
+          js/reports_compare.js  ·  js/reports_table_scroll.js
+   
+   CHANGE HERE
+     - Which PRs are comparable -> get_merged_comparison() in crud_reports.py
+       (both gates must be Approved).
+     - Merged table columns -> Templates/_reports_compare_body.html (shared
+       by the modal and the inline view, so they can never disagree).
+   
+   WATCH OUT
+     - The modal is a body-level sibling of .main-wrapper. Keep it there.
+     - Compare Selected must NOT go back to being a GET navigation.
+   ========================================================================= #}
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Dark mode: applied before first paint so a stored preference never
+         flashes the light UI. Per-browser (localStorage); Admin sheets only. -->
+    <script>
+        (function () {
+            try {
+                if (localStorage.getItem('cpsc.theme') === 'dark') {
+                    document.documentElement.setAttribute('data-theme', 'dark');
+                }
+            } catch (e) { /* storage blocked: stay light */ }
+        })();
+    </script>
     <title>CPSC Inventory - Comparative Report</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/input_box_enlargement.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/action-icons.css') }}">
@@ -14,6 +53,8 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/glass-theme.css') }}?v=3">
     <script src="{{ url_for('static', filename='js/action-icons.js') }}?v=5"></script>
     <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
+    <!-- DARK MODE (Admin only; inert unless html[data-theme="dark"]) -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dark-theme.css') }}?v=12">
 </head>
 <body>
     <div id="toast-container" class="toast-container">
@@ -238,5 +279,6 @@
     <script src="{{ url_for('static', filename='js/reports_compare.js') }}?v=2"></script>
     <script src="{{ url_for('static', filename='js/reports_table_scroll.js') }}?v=2"></script>
 
+    <script src="{{ url_for('static', filename='js/theme.js') }}?v=1"></script>
 </body>
 </html>

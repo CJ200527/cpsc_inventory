@@ -141,6 +141,25 @@ and the CRUD modules resolve without extra path setup.
 
 ---
 
+### 11. Dark Mode (all app sheets + auth pages)
+
+- **The switch lives on both Settings pages:** `/admin/settings` → **Appearance → Dark Mode** and `/staff/settings` → **Appearance → Dark Mode**. Each is a real `role="switch"` button with a moon/sun knob, so it is keyboard- and screen-reader-operable. Both write the same per-browser preference, so flipping it on one role themes the other role's sheets **and** the login / sign-up / forgot-password pages. Print sheets and error pages stay light on purpose.
+- **The preference is per browser, never a server setting.** It lives in `localStorage["cpsc.theme"]` (`"dark"` | `"light"`). A tiny inline bootstrap in each of the 26 app templates' `<head>` **and** both auth templates applies the stored value **before first paint**, so a stored dark preference never flashes the light UI on load. Clearing site data returns to light. Because it is per browser, two browsers on the same account can disagree.
+- **One additive stylesheet does all the work.** `static/css/dark-theme.css` is linked **last** in every app and auth `<head>` and every rule is scoped to `html[data-theme="dark"]`, so the file is completely inert when the attribute is absent — that is what lets print sheets and the error pages share the same styles with no changes. It redefines the glass tokens (`--glass-*`) and adds a dark surface vocabulary (`--dk-*`), keeping sky blue `#53c5f1` as the accent and every table header. The auth section only darkens the card, inputs, labels and links; `.info-section` and `.btn-primary` keep their approved sky fill.
+- **The backdrop is the same CPSC photo under a dark veil.** `body::before` keeps the plain image (never a filter, never an opacity gate — a filter on that full-screen fixed layer is what breaks the view-transition snapshot), and only the veil in `body::after` darkens. `--glass-bg-mid` matches the rendered backdrop exactly, because the browser paints it behind the morph snapshots.
+- **`static/js/theme.js` is the only controller** (26 app sheets + the two auth pages). It applies the attribute, persists the choice, syncs the toggle's `aria-checked`/label, follows another tab via the `storage` event, and fires `cpsc:themechange`. It is loaded **before** `table_sticky_scroll.js` on the sheets that use it, so that script stays the last one on the page.
+- **The login skeleton has a dark variant.** `#skeleton-overlay`, `.skeleton-sidebar`, `.skeleton-header` and the shimmering `.skeleton-block` gradient all have dark rules, and the markup's inline `#cbd5e1` blocks are remapped by the existing attribute rule — so the post-login loading frame no longer flashes a light shell.
+- **Creation dialogs hover like the dashboard tables.** The dark layer pins `--dk-hover` on `tbody tr:hover td` inside `.modal-box`, `.compare-modal-body` and `.item-table` (plus `.candidate-row:hover`), because the page sheets otherwise paint their own pale `tr:hover td` slab inside a dialog and hide the dark text.
+- **Inline notifications and warnings are remapped by literal.** The detail dialogs and module JS emit light notice bars with inline colours. The dark layer remaps each literal actually present — info (`#f8fcff`, `#e8f4fd`), warning (`#fff8e1`, `#fff3cd`, `#fffaf0`, `#fffaf2`, `#fff4e5`), success (`#e8f5e9`, `#d4edda`) and danger (`#fdecea`, `#fdf2f2`, `#fdf6f6`, `#f8d7da`) — plus white inline surfaces and the grey `#ccc`/`#e2f0fb`/`#d0dbe5` input borders. This is what themes the rejected-PR note ("kept as closed history"), the no-IAR-yet warning, the pending-approval notes and the Serviceable/Unserviceable selects. A new inline notice colour must be added to this remap list, or it ships as a light slab.
+- **JS-assigned state colours use tokens, not literals.** `pr_logic.js` (locked quantity/category fields, approve/reject confirm icons) and `delivery_logic.js` (partial/complete chip) assign `var(--dk-…, <original hex>)` instead of a bare hex. A JS colour assignment serialises to `rgb(...)`, so the `[style*="background:#e9ecef"]` remaps can never catch it; the fallback keeps light mode pixel-identical.
+- **Staff-only chips are pinned by name.** The Staff dashboard renders `.card-subtitle`, `.status-available`/`.status-out` and the `.type-pill` activity labels, and its snapshot uses `.status-delivered`/`.status-returned`. The Admin sheet renders the same rows as plain text, so an Admin-only pass cannot see them; the dark layer themes each one explicitly.
+- **Charts re-colour themselves.** `dashboard_charts.js` reads the attribute (`isDark()` / `themePalette()`) and rebuilds every Chart.js instance on `cpsc:themechange`, so axis ticks, grid lines, the donut centre and the ring edge all follow the theme instead of staying dark-on-dark. Both dashboards load the same `?v=6` build.
+- **Flip it without arming a save bar.** The Appearance block sits outside every settings `<form>` (Admin: two cards; Staff: the profile card's two forms), so toggling dark mode never makes a card look dirty.
+- **Print is always ink on white.** The stylesheet's `@media print` block forces white paper, `#111` text and `color-scheme: light`, so a dark session never produces a grey printout or a black PDF.
+- **Guard:** `tests/test_dark_mode.py` (44 tests) asserts the wiring (stylesheet last, bootstrap before `<body>`, controller placement, CRLF, controller-before-sticky-table), the exclusions (print sheets and error pages never reference the layer), the toggle markup and its position outside both settings forms, that every top-level selector is scoped, the freeze-safety rules, the chart palette on both dashboards, the skeleton/auth/dialog-hover/Staff-chip rules, the inline-notification literals actually used by templates and JS, the JS `var()` tokens and cache-bust versions, and the specific modal-interior overrides — dialogs are invisible to a page-level contrast pass, so they are pinned by name.
+
+---
+
 ## Local Setup & Reset Guide
 
 ### Prerequisites
@@ -273,8 +292,9 @@ console **before** the server URL:
 **Capstone Team — BSIT 3A, CPSC | Prototype 2 (2026) | Tip: Demo the variant flow (same name, changed size → new product), the PR duplicate block (droplet modal), an invoice-price override flowing into weighted-average valuation, and the double-click approval guard live.**
 
 > **Status 2026-11-03 — fulfilment, per-module audit, CSV export, activity filter.**
-> The feature set approved on 2026-11-02 is shipped; **dark mode is the only
-> item left** and stays last (Admin pilot, per-browser). (1) **PR fulfilment is
+> The feature set approved on 2026-11-02 is shipped; the last item on that
+> list was **dark mode**, which shipped on 2026-11-06 for all 26 app sheets
+> plus the auth pages (per-browser). (1) **PR fulfilment is
 > always visible for fully approved PRs** — the View modal now renders the
 > Requested/Delivered/Outstanding/% table even when nothing has been delivered,
 > with an amber "No IAR received yet" note, so a stalled PR is obvious at a

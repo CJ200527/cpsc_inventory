@@ -1,3 +1,21 @@
+{# =========================================================================
+   FILE: _module_audit_rows.html  (shared partial)
+   USED BY: GET /audit/events (returned as an HTML fragment)
+   
+   WHAT THIS PARTIAL DOES
+     The rows of the per-module audit modal. Fixed table layout with a
+     <colgroup>; the page stylesheets carry a bare 'td { white-space: nowrap }'
+     rule, so the cells here reset wrapping explicitly.
+   
+   CHANGE HERE
+     - Column widths -> the <col> percentages.
+     - Which columns a Staff user sees -> crud_audit.get_audit_rows
+       (IP and auth.* events are dropped for Staff in the data layer).
+   
+   WATCH OUT
+     - Do not switch the table to auto layout: long Detail text will paint
+       across the IP column again.
+   ========================================================================= #}
 {% if rows %}
 <table class="audit-table">
     <colgroup>

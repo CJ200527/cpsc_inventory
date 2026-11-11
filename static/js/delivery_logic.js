@@ -1,4 +1,37 @@
-        /* delivery_logic.js — shared delivery receive/complete/view logic (Admin + Staff). Loaded after ui_helpers.js. */
+        /* delivery_logic.js — shared IAR receive / complete / view logic (Admin + Staff).
+           Loaded after ui_helpers.js on both IAR pages.
+
+           WHAT THIS FILE DOES
+             Drives the IAR (Inspection & Acceptance Report) pop-ups: pick a
+             dual-approved PR, fill the received quantities, submit, receive the
+             rest later (Complete), approve (the moment stock becomes real), and
+             view or delete one IAR.
+
+           WHO CALLS IT
+             Templates/admin_delivery.html and Templates/staff_delivery.html,
+             through the buttons rendered in those pages.
+
+           FUNCTION MAP
+             openReceiveModal ......... "Receive IAR" button
+             loadPRForDelivery ........ fill the item table from the chosen PR
+             validateReceiveForm ...... every rule that can block Receive
+             openCompleteModal ........ receive the remaining quantities
+             openViewModal ............ read-only IAR modal
+             openApproveConfirmModal .. Approve confirmation
+             openDeleteIarModal ....... Delete (Admin, Pending only)
+
+           CHANGE HERE
+             * the date guards            -> validateDeliveryDate / validatePODate
+             * the Receive blocking rules -> validateReceiveForm
+             * the Complete blocking rules-> validateCompleteForm
+
+           WATCH OUT
+             * Creating an IAR is Pending and moves NO stock. Only Approve does.
+             * Approve and Complete use native form POSTs (flash + redirect),
+               never fetch, so the success toast can display.
+             * The `name=` attributes on the quantity inputs are the POST
+               payload (received_quantity[], ordered_quantity[], ...). Frozen.
+        */
         /* Stale-guard cleanup: a freshly loaded page has no submission in flight
            from it. Keys left behind by a refresh/cancel during "Processing"
            would otherwise ghost-block every later Confirm click forever. */
@@ -35,7 +68,9 @@
         /* System toast (never native alert): client twin of server flashes.
            Falls back to alert() only if ui_helpers.js failed to load. */
         function notifyErr(msg){ if(typeof showToast==='function'){ showToast(msg,'error'); } else { alert(msg); } }
-        /* IAR Date guard: past/present only — future dates blocked (backend double-checks). */
+        /* IAR Date guard: past/present only — future dates blocked (backend double-checks).
+           CHANGE HERE: the message and the "no future" rule both live in the
+           next few lines; validatePODate holds the P.O. Date twin. */
         function validateDeliveryDate(input){
             if(!input) return true;
             if(!input.max) input.max=todayLocal();
@@ -166,6 +201,9 @@
                 if(!tbody.children.length && ph) ph.style.display='';
             }).catch(()=>{ tbody.innerHTML='<tr><td colspan="7" style="text-align:center;color:#c62828;">Failed to load PR items.</td></tr>'; });
         }
+        /* Receive rules. CHANGE HERE: these messages are what the user sees.
+           Blank or 0 units is allowed on a row (a partial shipment); at least
+           one row must be above 0. The server validates the same rules again. */
         function validateReceiveForm(){
             // A PR must be picked from the smart dropdown first.
             const prHidden=document.getElementById('pr-id-hidden');
@@ -353,9 +391,13 @@
             const statusEl = document.getElementById('approve-partial-text');
             const isPartialFlag = parseInt(isPartial) === 1;
             statusEl.innerText = isPartialFlag ? 'Partial IAR — remaining qty can be completed afterwards' : 'Complete IAR — all ordered quantities received';
-            statusEl.style.background = isPartialFlag ? '#e2e3ff' : '#d4edda';
-            statusEl.style.color = isPartialFlag ? '#383d8a' : '#155724';
-            statusEl.style.borderColor = isPartialFlag ? '#c5cae9' : '#c3e6cb';
+            /* The fallbacks are the exact light tints this used to hard-code. */
+            statusEl.style.background = isPartialFlag
+                ? 'var(--dk-chip-partial-bg, #e2e3ff)' : 'var(--dk-chip-ok-bg, #d4edda)';
+            statusEl.style.color = isPartialFlag
+                ? 'var(--dk-chip-partial-fg, #383d8a)' : 'var(--dk-chip-ok-fg, #155724)';
+            statusEl.style.borderColor = isPartialFlag
+                ? 'var(--dk-chip-partial-bd, #c5cae9)' : 'var(--dk-chip-ok-bd, #c3e6cb)';
             document.getElementById('approve-confirm-modal').classList.remove('hidden');
         }
         function closeApproveConfirmModal(){

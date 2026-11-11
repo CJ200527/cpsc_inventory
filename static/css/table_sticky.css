@@ -17,6 +17,15 @@
    Modal item tables need no wrapper: their modal body is already the scroll
    container, so `thead th { top: 0 }` pins the header inside it. */
 
+/* ---------------------------------------------------------------------------
+   STUDY NOTES — pinned record headers + the ONE horizontal scrollbar above every table.
+   Linked by: the 13 module list pages (plus the registers via reports_extra.css)
+   CHANGE HERE: the mirror height/gap and the sticky top offset variables.
+                The table card must stay 'overflow: visible' and the host 'overflow-x: clip'.
+   WATCH OUT:   Making either one auto/hidden turns it into the sticky ancestor and buries
+                the header - that was the original bug this contract exists to prevent.
+   --------------------------------------------------------------------------- */
+
 .table-card.table-scroll-card { overflow: visible; }
 
 .table-scroll-host {

@@ -1,8 +1,46 @@
+{# =========================================================================
+   FILE: admin_reports_record.html
+   ROUTE: GET /reports/record?q=...  (record dossier - Admin view)
+   
+   WHAT THIS PAGE DOES
+     One page that gathers everything about a single record: the PR (or IAR,
+     RIS, Return), its line items, its related records (PR <-> IAR,
+     Withdrawal <-> Return) and - for PRs - the fulfilment table
+     (requested / delivered / outstanding / %).
+     A short number like PR-049 can match cross-day twins, so the route lists
+     EVERY candidate instead of guessing.
+   
+   BUTTONS
+     Print -> the record's OWN official print sheet (there is no fifth sheet)
+     Open  -> the module list with ?open=<id>, which auto-opens the View modal
+   
+   LOADS: css/admin_reports.css  ·  css/reports_extra.css
+          js/reports_table_scroll.js
+   
+   CHANGE HERE
+     - Which related records are collected -> crud_reports.get_related_records.
+     - How a typed number is resolved -> crud_reports.resolve_record().
+   
+   WATCH OUT
+     - cpscOpenFromUrl() only works on the four module LIST routes. A link
+       pointing anywhere else silently does nothing.
+   ========================================================================= #}
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Dark mode: applied before first paint so a stored preference never
+         flashes the light UI. Per-browser (localStorage); Admin sheets only. -->
+    <script>
+        (function () {
+            try {
+                if (localStorage.getItem('cpsc.theme') === 'dark') {
+                    document.documentElement.setAttribute('data-theme', 'dark');
+                }
+            } catch (e) { /* storage blocked: stay light */ }
+        })();
+    </script>
     <title>CPSC Inventory - Record Dossier</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/input_box_enlargement.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/action-icons.css') }}">
@@ -15,6 +53,8 @@
     <script src="{{ url_for('static', filename='js/action-icons.js') }}?v=5"></script>
     <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
     <script src="{{ url_for('static', filename='js/kpi-icons.js') }}"></script>
+    <!-- DARK MODE (Admin only; inert unless html[data-theme="dark"]) -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dark-theme.css') }}?v=12">
 </head>
 <body>
     <div id="toast-container" class="toast-container">
@@ -287,5 +327,6 @@
     <script src="{{ url_for('static', filename='js/ui_helpers.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/filter-panel.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/reports_table_scroll.js') }}?v=2"></script>
+    <script src="{{ url_for('static', filename='js/theme.js') }}?v=1"></script>
 </body>
 </html>

@@ -1,8 +1,36 @@
+{# =========================================================================
+   FILE: staff_reports_hub.html
+   ROUTE: GET /reports  (Reports menu - Staff view)
+   
+   WHAT THIS PAGE DOES
+     The same grouped card menu and Record Lookup as Admin, on the Staff
+     shell. /reports normally redirects to your last report; ?menu=1 shows
+     this menu and clears that memory.
+   
+   LOADS: css/staff_reports.css  ·  css/reports_extra.css  ·  js/kpi-icons.js
+   
+   CHANGE HERE
+     - Card list -> HUB_GROUPS in core/report_specs.py (shared by both roles).
+   
+   WATCH OUT
+     - Every card glyph must exist in kpi-icons.js or it renders blank.
+   ========================================================================= #}
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Dark mode: applied before first paint so a stored preference never
+         flashes the light UI. Per-browser (localStorage). -->
+    <script>
+        (function () {
+            try {
+                if (localStorage.getItem('cpsc.theme') === 'dark') {
+                    document.documentElement.setAttribute('data-theme', 'dark');
+                }
+            } catch (e) { /* storage blocked: stay light */ }
+        })();
+    </script>
     <title>CPSC Inventory - Reports</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/input_box_enlargement.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/action-icons.css') }}">
@@ -15,6 +43,8 @@
     <script src="{{ url_for('static', filename='js/action-icons.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
     <script src="{{ url_for('static', filename='js/kpi-icons.js') }}"></script>
+    <!-- DARK MODE (inert unless html[data-theme="dark"]) -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dark-theme.css') }}?v=12">
 </head>
 <body>
     <div id="toast-container" class="toast-container">
@@ -160,5 +190,6 @@
 
     <script src="{{ url_for('static', filename='js/ui_helpers.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/filter-panel.js') }}?v=4"></script>
+    <script src="{{ url_for('static', filename='js/theme.js') }}?v=1"></script>
 </body>
 </html>

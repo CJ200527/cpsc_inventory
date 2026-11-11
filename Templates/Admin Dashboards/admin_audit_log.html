@@ -1,8 +1,47 @@
+{# =========================================================================
+   FILE: admin_audit_log.html
+   ROUTE: GET /admin/audit  (Admin only - Staff never get this page)
+   
+   WHAT THIS PAGE DOES
+     Read-only viewer for the append-only audit_log table. It never writes.
+     Every approval, save, delete and login is recorded by the app; this page
+     is where you read that trail. It is the ONLY page with the full log -
+     each module page opens a smaller modal of just its own events.
+   
+   PAGE ORDER
+     1. .top-header .......... title, live clock, bell, avatar
+     2. .report-kpi-grid ..... 4 KPI cards (total, today, this week, users)
+     3. .filter-controls ..... period + category filters (allowlisted server-side)
+     4. record table ......... the paged event table
+     5. #audit-detail-modal .. opens when a row is clicked
+   
+   LOADS: css/user_management.css  ·  js/audit_logic.js
+   
+   CHANGE HERE
+     - Which periods exist -> crud_audit.PERIODS (Python, not this file).
+     - Which categories exist -> crud_audit.CATEGORIES (Python).
+     - Rows per page -> core/pagination.py defaults (25/50/100/All).
+   
+   WATCH OUT
+     - This table is the paper trail of the whole system. Never add an edit
+       or delete control here; the log is append-only by design.
+   ========================================================================= #}
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Dark mode: applied before first paint so a stored preference never
+         flashes the light UI. Per-browser (localStorage); Admin sheets only. -->
+    <script>
+        (function () {
+            try {
+                if (localStorage.getItem('cpsc.theme') === 'dark') {
+                    document.documentElement.setAttribute('data-theme', 'dark');
+                }
+            } catch (e) { /* storage blocked: stay light */ }
+        })();
+    </script>
     <title>CPSC Inventory - Audit Log</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/action-icons.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/modals.css') }}">
@@ -14,6 +53,8 @@
     <script src="{{ url_for('static', filename='js/action-icons.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
     <script src="{{ url_for('static', filename='js/kpi-icons.js') }}"></script>
+    <!-- DARK MODE (Admin only; inert unless html[data-theme="dark"]) -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dark-theme.css') }}?v=12">
 </head>
 <body>
     <div id="toast-container" class="toast-container">
@@ -302,6 +343,7 @@
     <script src="{{ url_for('static', filename='js/filter-panel.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/audit_logic.js') }}?v=1"></script>
 
+    <script src="{{ url_for('static', filename='js/theme.js') }}?v=1"></script>
     <script src="{{ url_for('static', filename='js/table_sticky_scroll.js') }}?v=1"></script>
 </body>
 </html>

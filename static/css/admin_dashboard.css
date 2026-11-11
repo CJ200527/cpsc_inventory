@@ -1,5 +1,15 @@
 /* admin_dashboard.css — extracted from Templates/Admin Dashboards/admin_dashboard.html (verbatim, zero visual change). */
 
+/* ---------------------------------------------------------------------------
+   STUDY NOTES — the Admin dashboard: KPI strip, chart cards, grids and scroll panels.
+   Linked by: admin_dashboard.html and admin_settings.html
+   CHANGE HERE: the analytics grid columns (.analytics-70-30 / -50-50) and the .metric-card
+                sizes near the top. Keep every grid track wrapped in minmax(0, ...) or a wide
+   WATCH OUT:   canvas will blow the card (and the page) out sideways.
+                This file also defines .hidden, .modal-overlay and .modal-box. The Settings
+                sheet relies on that copy - do not delete them here.
+   --------------------------------------------------------------------------- */
+
         * {
             box-sizing: border-box;
             margin: 0;

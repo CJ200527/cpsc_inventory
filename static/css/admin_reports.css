@@ -3,6 +3,15 @@
    data table, badges, refresh icon button. Report-only additions:
    .fulfill-* fulfillment bar. No modals, no row actions. */
 
+/* ---------------------------------------------------------------------------
+   STUDY NOTES — every Admin Reports surface: hub, registers, dossier and comparative.
+   Linked by: the four admin_reports_*.html templates
+   CHANGE HERE: the compare-modal block at the bottom and 'table { min-width: 1100px }'.
+                Narrowing min-width makes registers stop scrolling but crush long columns.
+   WATCH OUT:   The .compare-modal rules live HERE because report pages do not load
+                admin_dashboard.css and the Admin shell has no other modal-overlay copy.
+   --------------------------------------------------------------------------- */
+
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: sans-serif; }
         body { background-color: #eaf3f8; display: flex; height: 100vh; overflow: hidden; }
         .hidden { display: none !important; }

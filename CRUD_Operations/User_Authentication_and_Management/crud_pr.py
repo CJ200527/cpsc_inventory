@@ -1,13 +1,67 @@
-"""crud_pr.py — Purchase Request Workflow (PR-to-Delivery, finalized schema)
-create_purchase_request(): inserts header + pr_items in transaction, generates PR-YYYY-MM-DD-XXX (daily).
-get_all_purchase_requests() supports search + status/date filters, joined with users.
-update_pr_status() for Admin approve/reject.
-get_approved_prs_without_delivery(): approved PRs eligible for direct delivery.
+"""crud_pr.py — Purchase Request data layer (the "PR module" database work).
 
-Finalized schema (DO NOT modify — no DDL here):
-- purchase_requests(pr_id, user_id, pr_number, fund_source, date_requested, status, total_price)
-- pr_items(pr_item_id, pr_id, user_id, product_id, item_name, category, unit, details, size, price, quantity, total_price)
-- No supplier_id, no has_po, no purchase_orders / po_items.
+WHAT THIS FILE DOES
+    Every database read/write behind the Purchase Request screens. The Flask
+    routes in App.py call these functions; nothing here renders HTML and
+    nothing here knows about the logged-in session or roles.
+
+WHO CALLS IT
+    App.py routes: /pr, /pr/create, /pr/edit/<id>, /admin/pr/approve/<id>,
+    /admin/pr/reject/<id>, /admin/pr/po-status/<id>, /pr/delete/<id>,
+    /delivery (the IAR receiver reads its PR dropdown from here), and
+    CRUD_Operations/.../crud_pr_import.py for imported PRs.
+
+FUNCTION MAP (read in this order)
+    1. generate_pr_number ......... next PR-YYYY-MM-DD-NNN number
+    2. create_purchase_request .... NEW PR: header + line items, one transaction
+    3. get_all_purchase_requests .. list screen (search + status + date filters)
+    4. get_approved_prs_for_delivery .. PR dropdown on the IAR screen
+    5. get_pr_details ............. one PR's header + its lines (view modal/print)
+    6. update_purchase_request .... edit a PENDING PR only
+    7. update_pr_status ........... director approve/reject (Pending only)
+    8. set_po_status .............. procurement approve/reject (2nd stage)
+    9. delete_purchase_request .... delete a PENDING PR (+ orphan draft cleanup)
+
+NUMBER OF A PR
+    `pr_number` is stored as PR-<year>-<month>-<day>-<sequence>, e.g.
+    PR-2026-11-09-007. The sequence is GLOBAL and never resets, so the short
+    display "PR-007" is unique. Two PRs on different days keep different full
+    numbers but can never share the same short number.
+
+CHANGE HERE (values you are most likely to want to change)
+    * Number format/prefix .......... generate_pr_number(), the "PR-%Y-%m-%d"
+                                      strftime template.
+    * Default fund label ............ create_purchase_request(fund_source=...)
+                                      and update_purchase_request(fund_source=...).
+                                      It is a fallback only: real funds come from
+                                      each item row.
+    * How many filters/presets ...... get_all_purchase_requests(): the date_filter
+                                      branches ("Today", "Last Month", "Last Year",
+                                      "Custom") and the status strings.
+    * Order of the list ............. the "ORDER BY pr.pr_id DESC" line in each
+                                      read function (newest first).
+
+WATCH OUT (rules that must not be broken)
+    * status/po_status are TWO separate approval stages:
+      - status      = director decision  (Pending -> Approved / Rejected)
+      - po_status   = procurement decision on a director-approved PR
+      Only a PR with BOTH Approved is deliverable (see crud_delivery.py).
+    * update_pr_status() and delete_purchase_request() refuse anything that is
+      not Pending. Approved/Rejected PRs are immutable history. The UPDATE in
+      update_pr_status() carries "AND status = 'Pending'" on purpose: it makes
+      a replayed or crafted POST a no-op instead of a history rewrite.
+    * The stock/catalog price is NOT set by PR approval. Actual unit cost enters
+      the product catalog at IAR (delivery) approval as a weighted average.
+    * Draft products (is_active = 0) belong to the PR that proposed them. When a
+      PR edit/delete leaves one with zero references anywhere, it is garbage
+      collected; established products are never touched.
+    * No DDL here. Tables are:
+        purchase_requests(pr_id, user_id, pr_number, fund_source,
+                          date_requested, status, po_status, total_price, source)
+        pr_items(pr_item_id, pr_id, user_id, product_id, item_name,
+                 fund_source, category, unit, details, size, price, quantity,
+                 total_price)
+      There is no supplier table and no purchase order table.
 """
 
 from core.db import get_db_connection
@@ -26,6 +80,10 @@ def generate_pr_number():
     try:
         conn = get_db_connection()
         cursor = conn.cursor()
+        # CHANGE HERE: the visible shape of every PR number.
+        # %Y year, %m month, %d day; the "-%03d" suffix is added after the
+        # MAX(...)+1 lookup. Changing this string changes NEW numbers only —
+        # existing rows keep the numbers they were saved with.
         prefix = datetime.now().strftime("PR-%Y-%m-%d")
         cursor.execute(
             "SELECT MAX(CAST(SUBSTRING_INDEX(pr_number, '-', -1) AS UNSIGNED)) "
@@ -179,6 +237,9 @@ def find_duplicate_pr_item(items_list):
     return None
 
 
+# CHANGE HERE: "Fund 05" below is only a fallback label. Real funds are typed
+# per line item (pr_items.fund_source) and the header stores their distinct
+# values joined. Change the default only if your office has a standard fund.
 def create_purchase_request(user_id, items_list, fund_source="Fund 05", date_requested=None, source="Encoded"):
     """
     Inserts a purchase_requests header and pr_items line items in a single transaction.
@@ -249,6 +310,9 @@ def create_purchase_request(user_id, items_list, fund_source="Fund 05", date_req
             """
             sql_args = lambda pn: (user_id, pn, fund_source, grand_total, origin)
         pr_id = None
+        # CHANGE HERE: range(3) = one save may re-try the number 3 times.
+        # This only matters when two people save a PR at the same instant and
+        # the database rejects the second number as a duplicate.
         for _attempt in range(3):
             try:
                 cursor.execute(sql_pr, sql_args(pr_number))
@@ -348,7 +412,6 @@ def get_all_purchase_requests(search_query="", status_filter="All", date_filter=
         if po_status_filter != "All":
             sql += " AND COALESCE(pr.po_status, 'Pending') = %s"
             params.append(po_status_filter)
-
         if search_query:
             pattern = f"%{search_query}%"
             sql += """ AND (
@@ -359,6 +422,9 @@ def get_all_purchase_requests(search_query="", status_filter="All", date_filter=
             )"""
             params.extend([pattern] * 4)
 
+        # CHANGE HERE: the quick date presets. Each branch is a SQL date rule;
+        # the strings on the left ("Today", "Last Month", ...) must match the
+        # options the template sends. An explicit From/To range wins over them.
         if date_from and date_to:
             sql += " AND DATE(pr.date_requested) BETWEEN %s AND %s"
             params.extend([date_from, date_to])

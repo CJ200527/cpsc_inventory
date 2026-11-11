@@ -27,21 +27,32 @@ import sys
 from logging.handlers import RotatingFileHandler
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# CHANGE HERE: where log files are written. `logs/` is gitignored, and an
+# unwritable directory does NOT stop the app — the console handler keeps
+# working (see the OSError branch below).
 LOG_DIR = os.path.join(PROJECT_ROOT, "logs")
 LOG_FILE = os.path.join(LOG_DIR, "app.log")
+# CHANGE HERE: each line's shape. %(asctime)s=when, %(levelname)s=severity,
+# %(name)s=which logger, %(process)d=PID, %(message)s=the text.
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s [%(process)d]: %(message)s"
 
 
 def configure_logging():
     """Idempotent root-logger setup. Safe to call twice (tests, wsgi import)."""
     root = logging.getLogger()
+    # The flag prevents duplicate handlers when App.py is imported twice by
+    # the test suite — without it every log line would print twice.
     if getattr(root, "_cpsc_configured", False):
         return root
 
+    # CHANGE HERE: default verbosity. LOG_LEVEL=DEBUG in the environment adds
+    # DEBUG/INFO lines; WARNING quiets the terminal during a demo.
     level_name = (os.environ.get("LOG_LEVEL") or "INFO").strip().upper()
     level = getattr(logging, level_name, logging.INFO)
     formatter = logging.Formatter(LOG_FORMAT)
 
+    # Console handler: keep the terminal useful (and keep Werkzeug's
+    # "Running on http://..." banner visible — see the module docstring).
     console_handler = logging.StreamHandler(sys.stderr)
     console_handler.setFormatter(formatter)
     console_handler.setLevel(level)
@@ -49,6 +60,9 @@ def configure_logging():
 
     try:
         os.makedirs(LOG_DIR, exist_ok=True)
+        # CHANGE HERE: log rotation. 2 MB per file, 5 old files kept, so the
+        # app can never fill the disk with logs. Raising maxBytes keeps more
+        # history per file; raising backupCount keeps more files.
         file_handler = RotatingFileHandler(
             LOG_FILE, maxBytes=2 * 1024 * 1024, backupCount=5, encoding="utf-8"
         )

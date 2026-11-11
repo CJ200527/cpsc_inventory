@@ -1,8 +1,41 @@
-﻿<!DOCTYPE html>
+﻿{# =========================================================================
+   FILE: staff_dashboard.html
+   ROUTE: GET /staff_dashboard  (Staff only)
+   
+   WHAT THIS PAGE DOES
+     The Staff landing page: team-wide KPI cards (shared workspace - these
+     are NOT 'my' numbers), the analytics charts and a snapshot panel whose
+     rows link straight into the modules.
+     Personal scoping appears only in 'My Recent Activity'.
+   
+   LOADS: css/staff_dashboard.css  ·  js/chart.umd.min.js  ·
+          js/dashboard_charts.js  ·  js/filter-panel.js
+   
+   CHANGE HERE
+     - KPI cards and their links -> the .metric-card <a>s in this file.
+     - Chart colours -> dashboard_charts.js (shared with the Admin sheet).
+   
+   WATCH OUT
+     - The header filter cluster here is the OLD pattern (the Admin sheet
+       moved its funnels into the cards). Both are supported by filter-panel.js,
+       so do not delete either path.
+   ========================================================================= #}
+<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Dark mode: applied before first paint so a stored preference never
+         flashes the light UI. Per-browser (localStorage). -->
+    <script>
+        (function () {
+            try {
+                if (localStorage.getItem('cpsc.theme') === 'dark') {
+                    document.documentElement.setAttribute('data-theme', 'dark');
+                }
+            } catch (e) { /* storage blocked: stay light */ }
+        })();
+    </script>
     <title>CPSC Inventory - Staff Portal</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/action-icons.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/modals.css') }}">
@@ -13,6 +46,8 @@
     <script src="{{ url_for('static', filename='js/action-icons.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
     <script src="{{ url_for('static', filename='js/kpi-icons.js') }}"></script>
+    <!-- DARK MODE (inert unless html[data-theme="dark"]) -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dark-theme.css') }}?v=12">
 </head>
 <body>
 {% macro filter_panel(scope, sc, other, year_options) %}
@@ -180,6 +215,7 @@
     <div class="main-wrapper">
         
         <!-- ===== TOP HEADER (Live clock #live-clock + session user profile) ===== -->
+        {# ---- PAGE HEADER: page title, live clock, notification bell, avatar ---- #}
         <div class="top-header">
             <div class="header-title-box">
                 <h1>CPSC Production Inventory Management</h1>
@@ -208,6 +244,7 @@
                 </div>
         </div>
 
+        {# ---- PAGE BODY: everything below sits in this scroll container ---- #}
         <div class="dashboard-container">
 
             <!-- ROW 1: Team KPI Cards (5-Column Grid, shared workspace counts) -->
@@ -272,6 +309,8 @@
 
             <!-- ROW 2: Withdraw + Return Analytics -->
             <section class="dashboard-card-container transparent-section">
+                {# ---- ANALYTICS: charts are drawn from the JSON bridge near the bottom of
+                     this file; each chart card owns its own filter funnel ---- #}
                 <div class="analytics-grid staff-analytics">
                     <div class="chart-box">
                         <div class="card-header">
@@ -432,13 +471,14 @@
               "color": "rgba(46, 125, 50, 0.55)", "border": "#2e7d32" }
         ] }
     </script>
-    <script src="{{ url_for('static', filename='js/dashboard_charts.js') }}?v=5"></script>
+    <script src="{{ url_for('static', filename='js/dashboard_charts.js') }}?v=6"></script>
     <script src="{{ url_for('static', filename='js/filter-panel.js') }}?v=4"></script>
 
     {{ filter_panel('wd', wd_scope, rt_scope, year_options) }}
     {{ filter_panel('rt', rt_scope, wd_scope, year_options) }}
 
 
+    <script src="{{ url_for('static', filename='js/theme.js') }}?v=1"></script>
 </body>
 </html>
 

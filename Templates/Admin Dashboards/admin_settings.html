@@ -1,18 +1,60 @@
-﻿<!DOCTYPE html>
+﻿{# =========================================================================
+   FILE: admin_settings.html
+   ROUTE: GET /admin/settings  (Admin only - Staff use staff_settings.html)
+   
+   WHAT THIS PAGE DOES
+     Two cards, side by side:
+       LEFT  User Profile .... name, contact, photo, Change Password
+       RIGHT System Settings . 4 reorder thresholds + auto-approve switch
+     Plus the Appearance switch (Dark Mode), which sits OUTSIDE both <form>s.
+   
+   THREE WRITE ENDPOINTS - never merge them
+     /admin/settings ................ settings card only
+     /admin/settings/profile ........ text fields
+     /admin/settings/profile/photo .. the image only
+   
+   LOADS: css/admin_dashboard.css  ·  css/admin_settings.css
+          js/settings_logic.js
+   
+   CHANGE HERE
+     - Which keys may be saved -> _SETTINGS_WRITABLE_KEYS in App.py.
+     - Avatar size limit -> AVATAR_MAX_BYTES in App.py, AND the two
+       'up to 10 MB' hint texts here, AND the 413 flash message.
+   
+   WATCH OUT
+     - Each card owns its own hide-until-dirty save bar. Do not share one.
+     - The Dark Mode switch must stay outside both forms, or flipping it
+       marks a form dirty.
+     - The role box is a locked read-out, never an editable input.
+   ========================================================================= #}
+<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Dark mode: applied before first paint so a stored preference never
+         flashes the light UI. Per-browser (localStorage); Admin sheets only. -->
+    <script>
+        (function () {
+            try {
+                if (localStorage.getItem('cpsc.theme') === 'dark') {
+                    document.documentElement.setAttribute('data-theme', 'dark');
+                }
+            } catch (e) { /* storage blocked: stay light */ }
+        })();
+    </script>
     <title>CPSC Inventory - System and Profile Settings</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/action-icons.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/modals.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_dashboard.css') }}?v=4">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_settings.css') }}?v=2">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_settings.css') }}?v=3">
     <!-- GLASS THEME (remove this line to revert to the flat theme) -->
     <link rel="preload" as="image" href="{{ url_for('static', filename='cpsc_bg.jpg') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/glass-theme.css') }}?v=3">
-    <script src="{{ url_for('static', filename='js/action-icons.js') }}?v=4"></script>
+    <script src="{{ url_for('static', filename='js/action-icons.js') }}?v=7"></script>
     <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
+    <!-- DARK MODE (Admin only; inert unless html[data-theme="dark"]) -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dark-theme.css') }}?v=12">
 </head>
 <body>
     <div class="sidebar">
@@ -208,11 +250,27 @@
                                 </div>
                             </div>
 
-                            <div class="settings-save-bar" id="settings-save-bar">
-                                <button type="button" class="btn-modal-cancel" id="settings-cancel">Cancel</button>
-                                <button type="submit" class="btn-modal-save btn-confirm-go"><svg class="act-icon" aria-hidden="true"><use href="#i-check"/></svg> Save Settings</button>
-                            </div>
                         </form>
+
+                        <!-- Appearance: a per-browser preference, not a
+                             server setting. Deliberately OUTSIDE
+                             #settings-form so flipping it never arms the
+                             dirty Save bar. -->
+                        <div class="settings-group">
+                            <div class="settings-group-title">Appearance</div>
+                            <div class="theme-row">
+                                <div class="theme-copy">
+                                    <span class="theme-label">Dark Mode</span>
+                                    <span class="theme-hint">Applies to this browser, including the login page.</span>
+                                </div>
+                                <button type="button" class="theme-toggle" id="theme-toggle" role="switch" aria-checked="false" aria-label="Dark mode off" title="Switch to dark mode">
+                                    <span class="theme-toggle-knob">
+                                        <svg class="act-icon theme-icon-moon" aria-hidden="true"><use href="#i-moon"/></svg>
+                                        <svg class="act-icon theme-icon-sun" aria-hidden="true"><use href="#i-sun"/></svg>
+                                    </span>
+                                </button>
+                            </div>
+                        </div>
                     </section>
 
                 </div>
@@ -247,6 +305,7 @@
     <script src="{{ url_for('static', filename='js/ui_helpers.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/filter-panel.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/settings_logic.js') }}?v=2"></script>
+    <script src="{{ url_for('static', filename='js/theme.js') }}?v=1"></script>
 </body>
 </html>
 

@@ -1,5 +1,13 @@
 /* admin_inventory.css — extracted from Templates/Admin Dashboards/admin_inventory_dashboard.html (verbatim, zero visual change). */
 
+/* ---------------------------------------------------------------------------
+   STUDY NOTES — the Admin Inventory Ledger: stock table, value columns and status badges.
+   Linked by: admin_inventory_dashboard.html
+   CHANGE HERE: the .status-in-stock / -low-stock / -out-of-stock colours. Reorder LIMITS are
+                not set here - they come from the Settings page at request time.
+   WATCH OUT:   Money/stock values are server-formatted; do not try to reformat them in CSS.
+   --------------------------------------------------------------------------- */
+
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: sans-serif; }
         body { background-color: #eaf3f8; display: flex; height: 100vh; overflow: hidden; }
         .hidden { display: none !important; }

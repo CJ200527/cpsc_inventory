@@ -1,5 +1,12 @@
 /* staff_delivery.css — extracted from Templates/Staff Dashboards/staff_delivery_dashboard.html (verbatim, zero visual change). */
 
+/* ---------------------------------------------------------------------------
+   STUDY NOTES — the Staff IAR page (layout only; the flow matches Admin minus approvals).
+   Linked by: staff_delivery_dashboard.html
+   CHANGE HERE: KPI badge sizing and the modal body scroll height.
+   WATCH OUT:   Staff cannot approve an IAR, so no approve-button styling belongs here.
+   --------------------------------------------------------------------------- */
+
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: sans-serif; }
         body { background-color: #eaf3f8; display: flex; height: 100vh; overflow: hidden; }
         .hidden { display: none !important; }

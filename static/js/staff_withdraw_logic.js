@@ -1,4 +1,23 @@
-/* staff_withdraw_logic.js — withdraw modal logic. Loaded after ui_helpers.js. */
+/* staff_withdraw_logic.js — Staff withdraw modal logic. Loaded after ui_helpers.js.
+
+   WHAT THIS FILE DOES
+     The Staff side of the Withdrawal (RIS) pop-ups: pick products, calculate
+     the subtotal, validate, submit, and view one slip. Staff cannot approve,
+     reject or delete — those buttons exist only on the Admin page.
+
+   PAIR FILE
+     admin_withdraw_logic.js is the Admin twin. Keep the shared rules in step
+     (quantity > 0, no duplicate product, stock must be enough).
+
+   CHANGE HERE
+     * the blocking messages -> validateWithdrawForm()
+     * the product search    -> filterWithdrawHits()
+
+   WATCH OUT
+     * `product_id[]` / `quantity[]` input names are the POST payload. Frozen.
+     * Creating a withdrawal only records a Pending request; stock moves when
+       an Admin approves it.
+*/
 
         
         let availableProducts = [];

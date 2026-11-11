@@ -16,6 +16,15 @@
  * Dark mode later rides these same tokens via [data-theme="dark"].
  */
 
+/* ---------------------------------------------------------------------------
+   STUDY NOTES — the glass look: blurred photo backdrop, floating sidebar, frosted cards.
+   Linked by: all app sheets that link the glass layer (both roles)
+   CHANGE HERE: the backdrop photo reference (cpsc_bg.jpg), the veil opacity and the sidebar
+                radius/gap. Rollback of the whole look = delete its <link> from the sheets.
+   WATCH OUT:   Never put backdrop-filter on .sidebar and never gate/slow body::before:
+                both snap badly in view-transition snapshots (measured white flashes).
+   --------------------------------------------------------------------------- */
+
 :root {
     --glass-bg-hi: #f4fafd;          /* gradient zenith (near-white sky) */
     --glass-bg-mid: #BCD1DF;        /* morph-transition backdrop: the ACTUAL

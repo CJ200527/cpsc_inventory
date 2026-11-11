@@ -1,16 +1,40 @@
 """crud_notifications.py — header bell counts (single shared source).
 
-Returns pending-action rows for the notification bell on every dashboard:
-each item carries label + count + filtered-list URL. Only rows with
-count > 0 are returned. Admin alone sees the user-approval row; every
-other row reflects the shared workspace (identical for both roles).
-No DDL — SELECT COUNT(*) only.
+WHAT THIS FILE DOES
+    Produces the rows inside the notification bell in the page header: one row
+    per pending queue ("Purchase Requests pending director action", "Items
+    needing attention", …) with a count and a link to that filtered list.
+    Rows with a count of 0 are skipped, so an empty bell really means "nothing
+    to do".
 
-The result is cached per role for `NOTIF_CACHE_SECONDS` (default 10s) because
-`_inject_notif` runs on EVERY authenticated render and the low-stock row scans
-the whole products table. Any state-changing request clears the cache
-(App.py's after_request), so a saved record is reflected on the next page
-without waiting for the TTL. Set NOTIF_CACHE_SECONDS=0 to disable.
+WHO CALLS IT
+    * App.py `_inject_notif()` — a context processor, so it runs on EVERY
+      authenticated page render and the bell is available everywhere.
+    * App.py's `after_request` — calls `clear_notification_cache()` so a saved
+      record shows up in the bell on the very next page, without waiting.
+
+FUNCTION MAP
+    get_notification_counts()  -> the public entry point: (items, total)
+    clear_notification_cache() -> empties the per-role cache after any write
+    _cache_ttl()               -> reads NOTIF_CACHE_SECONDS, default 10 seconds
+    _compute_counts()          -> the actual SELECT COUNT(*) work
+
+CHANGE HERE
+    * which queues appear / their wording / their destination
+      -> the `items.append({...})` calls inside `_compute_counts`
+    * how long a count may be stale -> `DEFAULT_CACHE_SECONDS`, or the
+      `NOTIF_CACHE_SECONDS` environment variable (0 turns the cache off)
+    * the admin-only row -> the `if role == "Admin":` block
+
+WATCH OUT
+    * Only Admin sees the user-approval row. Every other row is team-wide, so
+      both roles see the same numbers (shared workspace doctrine).
+    * A database failure returns None and is NEVER cached — a one-off blip must
+      not stick to the bell for the rest of the TTL.
+    * Callers receive COPIES of the cached rows. Do not hand out the cached
+      dicts themselves; a template could mutate them and poison the cache.
+    * The low-stock count uses the read-time Settings thresholds
+      (`effective_reorder_for`). It never writes `products.reorder_level`.
 """
 
 import os
@@ -21,6 +45,8 @@ from core.db import get_db_connection
 
 _CACHE = {}
 _CACHE_LOCK = threading.Lock()
+# CHANGE HERE: how many seconds a bell count may be reused before re-querying.
+# Raise it if the bell feels slow; lower it if counts feel stale. 0 = no cache.
 DEFAULT_CACHE_SECONDS = 10.0
 
 
@@ -79,6 +105,8 @@ def _compute_counts(role="Staff"):
                 return 0
 
         if role == "Admin":
+            # CHANGE HERE: admin-only bell row. Staff must never be told about
+            # accounts waiting for approval — they cannot act on them anyway.
             n = one("SELECT COUNT(*) FROM users WHERE Approved_By = 0 OR Approved_By IS NULL")
             if n > 0:
                 items.append({"label": "User accounts pending approval", "count": n,

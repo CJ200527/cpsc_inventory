@@ -1,8 +1,46 @@
-﻿<!DOCTYPE html>
+﻿{# =========================================================================
+   FILE: user_management.html
+   ROUTE: GET /admin/users  (Admin only)
+   
+   WHAT THIS PAGE DOES
+     Approves, rejects, edits and deletes accounts. New sign-ups cannot log in
+     until an Admin approves them.
+     Approved_By carries the state: 1 = active, 0/NULL = pending, 2 = rejected.
+   
+   PAGE ORDER
+     1. KPI row .............. Total / Active / Pending / Rejected
+     2. Toolbar .............. search + date filter
+     3. Record table
+     4. Modals ............... edit, delete, password-confirm
+   
+   LOADS: css/user_management.css  ·  js/user_logic.js
+   
+   CHANGE HERE
+     - Who can self-register -> /register in App.py (currently open; the
+       Admin approval gate is the control).
+     - Editable profile fields -> update_user_info() in crud_users.py.
+   
+   WATCH OUT
+     - This page has NO audit modal on purpose (owner call 2026-11-03).
+     - A user with any records cannot be deleted; deleting yourself is
+       blocked too.
+   ========================================================================= #}
+<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Dark mode: applied before first paint so a stored preference never
+         flashes the light UI. Per-browser (localStorage); Admin sheets only. -->
+    <script>
+        (function () {
+            try {
+                if (localStorage.getItem('cpsc.theme') === 'dark') {
+                    document.documentElement.setAttribute('data-theme', 'dark');
+                }
+            } catch (e) { /* storage blocked: stay light */ }
+        })();
+    </script>
     <title>CPSC Inventory - User Management</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/action-icons.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/modals.css') }}">
@@ -14,6 +52,8 @@
     <script src="{{ url_for('static', filename='js/action-icons.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
     <script src="{{ url_for('static', filename='js/kpi-icons.js') }}"></script>
+    <!-- DARK MODE (Admin only; inert unless html[data-theme="dark"]) -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dark-theme.css') }}?v=12">
 </head>
 <body>
     <div id="toast-container" class="toast-container">
@@ -410,6 +450,7 @@
     <script src="{{ url_for('static', filename='js/ui_helpers.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/filter-panel.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/user_logic.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/theme.js') }}?v=1"></script>
     <script src="{{ url_for('static', filename='js/table_sticky_scroll.js') }}?v=1"></script>
 </body>
 </html>

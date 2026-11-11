@@ -1,14 +1,70 @@
-"""crud_inventory.py — Live Inventory Ledger (finalized schema)
-Reads products.current_stock (live ledger, not static quantity). Provides get_inventory_summary() and get_inventory_items().
-No DDL in this module — schema is finalized (products, no supplier table).
+"""crud_inventory.py — Inventory Ledger reads (stock on hand and its value).
+
+WHAT THIS FILE DOES
+    Everything the Inventory page displays. It only READS: stock changes happen
+    in crud_delivery.approve_delivery (adding), crud_withdrawal (taking out) and
+    crud_returns (putting back). Here we only count and value what is there.
+
+WHO CALLS IT
+    App.py: /inventory and /admin/inventory (Admin and Staff), /inventory/print,
+    the dashboards' Inventory Snapshot card, and the Reports inventory register.
+
+FUNCTION MAP
+    1. _stock_expr() .............. the ONE definition of "current stock"
+    2. get_inventory_summary() .... the four KPI cards (unique, asset value,
+                                    low, out of stock)
+    3. get_inventory_items() ...... the table rows (search/category/status)
+    4. get_inventory_categories() . category dropdown options
+
+WHY "CURRENT STOCK" COMES FROM A FUNCTION
+    products has two quantity columns: `quantity` (legacy, set when a product
+    was first encoded) and `current_stock` (the real ledger maintained by every
+    stock movement). `_stock_expr()` returns "COALESCE(current_stock, quantity, 0)",
+    i.e. prefer the ledger, fall back to the old column, never NULL.
+    Change it in ONE place and every screen follows.
+
+REORDER = "WHEN DO I BUY MORE?"
+    The threshold is NOT read from products.reorder_level alone. It comes from
+    Settings (Global, or a category override) through
+    crud_settings.effective_reorder_for(). products.reorder_level is only the
+    last-resort fallback. That is why changing a threshold on the Settings page
+    instantly changes Low Stock here and in the bell — nothing is written to
+    the products table.
+
+CHANGE HERE
+    * Fallback reorder number ....... the `or 10` / `COALESCE(p.reorder_level, 10)`
+                                      below (used only when Settings cannot be read).
+    * What counts as Low Stock ...... `0 < stock <= reorder` in
+                                      get_inventory_items()/get_inventory_summary().
+    * What "Needs Attention" means .. its branch in the stock_status filter.
+    * List order .................... "ORDER BY p.product_id DESC".
+
+WATCH OUT
+    * Only `is_active = 1` products are listed. A PR-proposed draft
+      (is_active = 0) stays hidden until an IAR approval wakes it.
+    * Asset value is stock x unit price, computed per row. It is a snapshot,
+      not history.
+    * Functions never raise: a database problem returns zeros / an empty list
+      so the page still renders.
 """
 
 from core.db import get_db_connection
 
 def _stock_expr():
+    """The single definition of "stock on hand" used by every query here."""
+    # CHANGE HERE: fallback order for the stock number. current_stock is the
+    # real ledger; quantity is the legacy column; 0 means "never counted".
     return "COALESCE(p.current_stock, p.quantity, 0)"
 
 def get_inventory_summary():
+    """The Inventory KPI cards as a dict.
+
+    total_unique ....... active products in the catalog
+    total_asset_value .. sum of (stock x unit price)
+    low_stock_count .... 0 < stock <= effective reorder threshold
+    out_of_stock_count . stock == 0
+    in_stock_count ..... stock > 0 (the other KPI card)
+    """
     conn=None; cur=None
     try:
         conn=get_db_connection()
@@ -43,6 +99,7 @@ def get_inventory_summary():
                 reorder = int(r['reorder_lvl'] or 10)
             price = float(r['price'] or 0)
             asset += stock * price
+            # CHANGE HERE: the Low/Out boundaries used by the KPI cards.
             if stock == 0:
                 out+=1
             elif 0 < stock <= reorder:
@@ -68,6 +125,13 @@ def get_inventory_summary():
             except: pass
 
 def get_inventory_items(search_query="", category_filter="All", stock_status="All"):
+    """Table rows for the Inventory page (and the print sheet).
+
+    Every row carries: product identity, current_stock, reorder_level (already
+    resolved from Settings), price, total_value and a derived stock_status
+    ("In Stock" / "Low Stock" / "Out of Stock") used by the status badges
+    and by the Reports inventory register.
+    """
     conn=None; cur=None
     try:
         conn=get_db_connection()
@@ -110,6 +174,7 @@ def get_inventory_items(search_query="", category_filter="All", stock_status="Al
             def effective_reorder_for(category, thresholds=None):
                 return 10
         # Apply stock_status filter in Python (safer, avoids complex HAVING)
+        # CHANGE HERE: the four filter buckets offered by the Inventory page.
         if stock_status != "All":
             filtered=[]
             for r in rows:

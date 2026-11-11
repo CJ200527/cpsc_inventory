@@ -1,8 +1,43 @@
+{# =========================================================================
+   FILE: staff_settings.html
+   ROUTE: GET /staff/settings  (Staff only)
+   
+   WHAT THIS PAGE DOES
+     The Staff settings sheet: ONE card (User Profile) plus the Appearance
+     switch for Dark Mode. System Settings is Admin-only and does not exist
+     here.
+     It is presentation-only: the forms post to the SAME three admin
+     endpoints, so there is exactly one write path.
+   
+   LOADS: css/staff_dashboard.css  ·  css/admin_settings.css
+          js/settings_logic.js
+   
+   CHANGE HERE
+     - Nothing settings-related is defined here; see admin_settings.html.
+     - Avatar limit -> AVATAR_MAX_BYTES in App.py + the hint text here.
+   
+   WATCH OUT
+     - Never add /staff/settings/profile* routes. Two write paths would let
+       the two sheets validate differently.
+     - The Dark Mode switch must stay outside the profile forms.
+     - After a save you must land back on /staff/settings (_settings_home).
+   ========================================================================= #}
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Dark mode: applied before first paint so a stored preference never
+         flashes the light UI. Per-browser (localStorage). -->
+    <script>
+        (function () {
+            try {
+                if (localStorage.getItem('cpsc.theme') === 'dark') {
+                    document.documentElement.setAttribute('data-theme', 'dark');
+                }
+            } catch (e) { /* storage blocked: stay light */ }
+        })();
+    </script>
     <title>CPSC Inventory - Profile Settings</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/action-icons.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/modals.css') }}">
@@ -13,6 +48,8 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/glass-theme.css') }}?v=3">
     <script src="{{ url_for('static', filename='js/action-icons.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
+    <!-- DARK MODE (inert unless html[data-theme="dark"]) -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dark-theme.css') }}?v=12">
 </head>
 <body>
     <div id="toast-container" class="toast-container">
@@ -173,6 +210,25 @@
                             <button type="submit" class="btn-modal-save btn-confirm-go"><svg class="act-icon" aria-hidden="true"><use href="#i-check"/></svg> Save Profile</button>
                         </div>
                     </form>
+
+                        <!-- Appearance: a per-browser preference, not a
+                             server setting. Deliberately OUTSIDE the profile
+                             form so flipping it never arms the save bar. -->
+                        <div class="settings-group">
+                            <div class="settings-group-title">Appearance</div>
+                            <div class="theme-row">
+                                <div class="theme-copy">
+                                    <span class="theme-label">Dark Mode</span>
+                                    <span class="theme-hint">Applies to this browser, including the login page.</span>
+                                </div>
+                                <button type="button" class="theme-toggle" id="theme-toggle" role="switch" aria-checked="false" aria-label="Dark mode off" title="Switch to dark mode">
+                                    <span class="theme-toggle-knob">
+                                        <svg class="act-icon theme-icon-moon" aria-hidden="true"><use href="#i-moon"/></svg>
+                                        <svg class="act-icon theme-icon-sun" aria-hidden="true"><use href="#i-sun"/></svg>
+                                    </span>
+                                </button>
+                            </div>
+                        </div>
                 </section>
 
             </div>
@@ -207,5 +263,6 @@
     <script src="{{ url_for('static', filename='js/ui_helpers.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/filter-panel.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/settings_logic.js') }}?v=2"></script>
+    <script src="{{ url_for('static', filename='js/theme.js') }}?v=1"></script>
 </body>
 </html>

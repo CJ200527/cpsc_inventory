@@ -1,12 +1,40 @@
-"""crud_pr_import.py — Excel PR import parser (read-only, no DDL, no writes).
+"""crud_pr_import.py — Excel PR import parser (read-only, no writes).
 
-Parses the office paper-mirror template (sheet PR_Items):
-    Source | Item | Qty | Unit | Price | Category | Size | Details
-plus sensible aliases (Qu/Quantity, Fund/Fund Source, ...). All validation
-happens here BEFORE any insert: callers must refuse the whole file when
-`errors` is non-empty (zero-writes rule). Clean groups feed straight into
-`create_purchase_request()` (duplicate composite-key + variant rules apply
-there too), one PR per fund Source.
+WHAT THIS FILE DOES
+    Reads an uploaded `.xlsx` PR file, checks EVERY row first, and only then
+    hands clean groups to `crud_pr.create_purchase_request()`. It also builds
+    the downloadable blank template in memory.
+
+WHO CALLS IT
+    App.py's PR import routes (`pr_import`, the validate-preview POST and the
+    confirm POST). Nothing else.
+
+FUNCTION MAP
+    build_pr_template_bytes() -> the sample .xlsx the user downloads
+    parse_pr_workbook()       -> uploaded file -> (groups, errors)
+    _clean_money()            -> "Php 1,200.50" -> 1200.50
+    _clean_qty()              -> "1,000" -> 1000 (whole units only)
+
+THE ZERO-WRITES RULE
+    Validation happens entirely here, before anything is saved. If `errors`
+    comes back non-empty the caller MUST refuse the whole file — not a single
+    row is inserted. A half-imported PR is worse than a refused one.
+
+CHANGE HERE
+    * the template's example rows   -> `TEMPLATE_SAMPLES`
+    * the column titles / widths   -> `TEMPLATE_HEADERS`, `TEMPLATE_WIDTHS`
+    * the accepted spreadsheet headings -> `HEADER_ALIASES` (e.g. add "amount"
+      if your office paper says Amount instead of Price)
+    * the product categories       -> `CATEGORIES`
+
+WATCH OUT
+    * One PR is created per fund Source, in first-seen order. Rows sharing a
+      fund are grouped together.
+    * The duplicate scan uses the same composite key as a typed PR: fund +
+      item + category + unit + size + details. The same product on a different
+      fund is NOT a duplicate.
+    * Never move validation into the confirm step. The preview exists so the
+      user can fix the file before anything is written.
 """
 
 import io
@@ -14,9 +42,14 @@ import io
 from openpyxl import load_workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
+# CHANGE HERE: the only product categories an imported row may use. This must
+# match the categories your data layer and Settings page understand.
 CATEGORIES = ("Consumables", "Tools", "Equipment")
 _CATEGORY_MAP = {c.lower(): c for c in CATEGORIES}
 
+# CHANGE HERE: the alternative spreadsheet headings accepted for each column.
+# Matching ignores case and extra spaces. Add a spelling here if the office
+# changes its paper form (e.g. add "amount" under "price").
 HEADER_ALIASES = {
     "source": {"source", "fund", "fund source", "fund_source"},
     "item_name": {"item", "item name", "item_name"},
@@ -30,6 +63,9 @@ HEADER_ALIASES = {
 }
 
 
+# CHANGE HERE: the blank template the user downloads. `TEMPLATE_WIDTHS` are
+# Excel column widths in characters; `TEMPLATE_SAMPLES` are the example rows
+# (they are never imported — they only show the expected format).
 TEMPLATE_HEADERS = ["Source", "Item", "Qty", "Unit", "Price",
                     "Category", "Size", "Details"]
 TEMPLATE_WIDTHS = [14, 52, 8, 10, 12, 14, 14, 34]
@@ -191,6 +227,8 @@ def parse_pr_workbook(stream):
     if errors:
         return [], errors
     # Per-fund duplicate scan (same guard as typed PRs, but row-aware).
+    # CHANGE HERE: what counts as "the same item" inside one fund. Adding a
+    # field below makes near-identical rows stricter; removing one allows more.
     seen = {}
     for it in items:
         key = (it["_fund"].lower(),

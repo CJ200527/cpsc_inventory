@@ -1,8 +1,30 @@
-"""
-Legacy IAR wrapper — now delegates to PR-direct crud_delivery.
-Maintained for backwards compatibility with App.py imports.
-Do NOT use iar_deliveries/iar_items or purchase_orders tables; use deliveries/delivery_items per finalized schema.
-No DDL in this module.
+"""crud_iar.py — LEGACY IAR wrapper (kept so old imports do not break).
+
+WHAT THIS FILE DOES
+    Does almost nothing itself. It translates the OLD IAR function names and
+    argument shapes into calls to `crud_delivery`, which is the real
+    PR-direct implementation. Think of it as an adapter plug.
+
+WHO CALLS IT
+    Only older code paths in App.py that still import `crud_iar`. New code
+    should import `crud_delivery` directly.
+
+FUNCTION MAP
+    create_iar_record() -> old-style create -> `crud_delivery.create_delivery`
+    get_iar_by_po()     -> deliveries for one PR (the name says PO, the
+                           argument is now a PR id)
+    get_iar_by_pr()     -> same thing with the modern name
+
+CHANGE HERE
+    * the throwaway delivery number format -> the `f"DEL-{pr_id}-..."` line
+    * the "N/A" placeholders                -> the `or "N/A"` fallbacks below
+
+WATCH OUT
+    * There are NO `iar_deliveries` / `purchase_orders` tables in the final
+      schema. Everything reads and writes `deliveries` / `delivery_items` /
+      `iar` / `iar_items` through `crud_delivery`.
+    * If `crud_delivery` ever changes its `create_delivery` signature, this
+      adapter must be updated too or old imports break silently.
 """
 from core.db import get_db_connection
 from datetime import datetime
@@ -38,10 +60,14 @@ def create_iar_record(pr_id, iar_number, iar_date, is_partial, inspected_by, sup
     Now delegates to PR-direct Pending workflow.
     received_items: [{'product_id':1,'received_quantity':5}, ...]
     """
+    # CHANGE HERE: the disposable delivery_number format. It is only a unique
+    # label for the old callers; the real IAR number arrives in `iar_number`.
     delivery_number = delivery_number or f"DEL-{pr_id}-{datetime.now().strftime('%Y%m%d%H%M%S')}"
     # Try to derive user_id if not supplied
     fallback_user = user_id
     if not fallback_user:
+        # CHANGE HERE: the last-resort "who did this" user when an old caller
+        # passes no user_id. Currently the first account in the table.
         conn = None
         cur = None
         try:

@@ -1,5 +1,13 @@
 /* admin_delivery.css — extracted from Templates/Admin Dashboards/admin_delivery_dashboard.html (verbatim, zero visual change). */
 
+/* ---------------------------------------------------------------------------
+   STUDY NOTES — the Admin IAR (Receive IAR) page: KPI badges, item tables, receive/complete modals.
+   Linked by: admin_delivery_dashboard.html
+   CHANGE HERE: the KPI badge colours/sizes and the .delivery-modal-body scroll height.
+                The receive/complete item tables pin their <thead> inside .delivery-modal-body.
+   WATCH OUT:   If a new modal does not use that body, its header will not stick.
+   --------------------------------------------------------------------------- */
+
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: sans-serif; }
         body { background-color: #eaf3f8; display: flex; height: 100vh; overflow: hidden; }
         .hidden { display: none !important; }

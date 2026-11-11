@@ -1,3 +1,22 @@
+{# =========================================================================
+   FILE: _pager.html  (shared partial)
+   USED BY: every module list page and every report register
+   
+   WHAT THIS PARTIAL DOES
+     Renders Size (25/50/100/All) + Previous/Next + a page window + the true
+     total ('N records'). It only affects what the SCREEN shows; KPI cards and
+     totals always use the full filtered set.
+   
+   HOW TO USE IT
+     The route unpacks (rows, pager) = paginate(...) and passes pager=pager.
+     Rebuild pager links from request.path + all current args so filters
+     survive paging.
+   
+   CHANGE HERE
+     - Allowed sizes / default -> core/pagination.py.
+     - The badge total pattern -> {% if pager and pager.total %} - keep it,
+       because rows is only the current page.
+   ========================================================================= #}
 {% if pager and pager.total %}
 <div class="pager-bar" data-pager>
     <span class="pager-summary">Showing <strong>{{ pager.start }}–{{ pager.end }}</strong> of <strong>{{ pager.total }}</strong></span>

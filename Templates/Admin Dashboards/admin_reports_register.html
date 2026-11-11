@@ -1,8 +1,48 @@
+{# =========================================================================
+   FILE: admin_reports_register.html
+   ROUTE: GET /reports/<kind>  (one register: pr, iar, withdraw, return,
+          inventory, stock-movement - Admin view)
+   
+   WHAT THIS PAGE DOES
+     A filterable, printable list of one record type. The SAME template
+     renders all six kinds; the columns, totals, filters and empty text all
+     come from core/report_specs.py. The screen, the print sheet and the CSV
+     export are all built from ONE context, so they cannot disagree.
+   
+   PAGE ORDER (frozen system order)
+     1. Header  2. KPI strip (.report-kpi-grid)  3. Toolbar  4. Table
+     5. .rpt-scroll-mirror above the table = the horizontal scrollbar
+   
+   LOADS: css/admin_reports.css  ·  css/reports_extra.css
+          js/reports_filters.js  ·  js/reports_table_scroll.js
+   
+   CHANGE HERE
+     - Columns / totals / summary cards / filters -> core/report_specs.py
+       (edit the spec, NOT this template - it renders whatever the spec says).
+     - Default period -> report_specs.DEFAULT_RANGE ('this_year').
+   
+   WATCH OUT
+     - The pager only affects the SCREEN. Totals and KPI cards always use the
+       full filtered set, so never push LIMIT into the query.
+     - Custom range date boxes are disabled unless range=custom; the server
+       ignores date_from/date_to in every other mode.
+   ========================================================================= #}
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Dark mode: applied before first paint so a stored preference never
+         flashes the light UI. Per-browser (localStorage); Admin sheets only. -->
+    <script>
+        (function () {
+            try {
+                if (localStorage.getItem('cpsc.theme') === 'dark') {
+                    document.documentElement.setAttribute('data-theme', 'dark');
+                }
+            } catch (e) { /* storage blocked: stay light */ }
+        })();
+    </script>
     <title>CPSC Inventory - {{ spec.title }}</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/input_box_enlargement.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/action-icons.css') }}">
@@ -16,6 +56,8 @@
     <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
     <script src="{{ url_for('static', filename='js/kpi-icons.js') }}"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/module_audit.css') }}?v=4">
+    <!-- DARK MODE (Admin only; inert unless html[data-theme="dark"]) -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dark-theme.css') }}?v=12">
 </head>
 <body>
     <div id="toast-container" class="toast-container">
@@ -346,5 +388,6 @@
     {% include "_module_audit_modal.html" %}
     <script src="{{ url_for('static', filename='js/module_audit.js') }}?v=1"></script>
     <script src="{{ url_for('static', filename='js/reports_table_scroll.js') }}?v=2"></script>
+    <script src="{{ url_for('static', filename='js/theme.js') }}?v=1"></script>
 </body>
 </html>

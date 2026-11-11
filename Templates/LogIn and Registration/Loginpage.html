@@ -1,15 +1,55 @@
+{# =========================================================================
+   FILE: Loginpage.html
+   ROUTE: GET /  and  GET/POST /login
+   
+   WHAT THIS PAGE DOES
+     Username + password sign-in for both roles. A rejected or still-pending
+     account is refused with the same generic message, so the page never
+     reveals which part was wrong.
+   
+   NOTES FOR LEARNERS
+     - The form POSTs to /login (native submit, no fetch).
+     - The password eye is togglePwVisibility() from ui_helpers.js.
+     - After a successful login the server redirects with ?welcome=1, which
+       arms the skeleton overlay for about 1.2 s.
+   
+   LOADS: css/login.css  ·  js/auth.js  ·  the dark layer (last in head)
+   
+   CHANGE HERE
+     - Background photo -> the cpsc_bg.jpg reference in css/login.css.
+     - Which roles may log in -> login_user() in crud_users.py.
+     - Login throttle (5 failures / 5 min) -> _THROTTLE_RULES in App.py.
+   
+   WATCH OUT
+     - Demo logins are admin / Staff / Cj with password 123.
+     - The dark-mode bootstrap must stay before first paint, or the page
+       flashes light before turning dark.
+   ========================================================================= #}
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Dark mode: applied before first paint so a stored preference never
+         flashes the light UI. Per-browser (localStorage). -->
+    <script>
+        (function () {
+            try {
+                if (localStorage.getItem('cpsc.theme') === 'dark') {
+                    document.documentElement.setAttribute('data-theme', 'dark');
+                }
+            } catch (e) { /* storage blocked: stay light */ }
+        })();
+    </script>
     <title>CPSC Inventory - Access Portal</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/action-icons.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/modals.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/login.css') }}">
     <script src="{{ url_for('static', filename='js/action-icons.js') }}?v=4"></script>
+    <!-- DARK MODE (inert unless html[data-theme="dark"]) -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dark-theme.css') }}?v=12">
 </head>
-<body>
+<body class="auth-page">
     <div id="toast-container" class="toast-container">
     {% with messages = get_flashed_messages(with_categories=true) %}
         {% if messages %}
@@ -175,6 +215,7 @@
     
     <script src="{{ url_for('static', filename='js/ui_helpers.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/auth.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/theme.js') }}?v=1"></script>
 
 
 </body>

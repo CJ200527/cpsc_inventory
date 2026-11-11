@@ -1,9 +1,59 @@
-"""crud_users.py — User Auth & RBAC (Study Guide)
-Handles users (BINARY case-sensitive username, 09 contact). register_user() checks duplicates, login_user() checks Approved_By, update_user_info() guards duplicate BINARY username/contact for edits.
-Passwords are stored as Werkzeug hashes (scrypt). Legacy plaintext rows still
-authenticate and are upgraded to a hash on their next successful login;
-migrate_plaintext_passwords() does the same in bulk at startup.
-Used by /login, /register, /admin/users, /forgot_password.
+"""crud_users.py — User accounts, login and self-service profile data layer.
+
+WHAT THIS FILE DOES
+    Every database read/write about a USER: signing up, logging in, resetting a
+    password, the Admin Users page, the profile card on both Settings pages and
+    the avatar filename stored on the row.
+
+WHO CALLS IT
+    App.py: /login, /logout, /register, /forgot_password, /admin/users/*,
+    /admin/settings/profile, /admin/settings/profile/photo,
+    /settings/change-password, and the header/bell context processor.
+
+FUNCTION MAP (read in this order)
+    Passwords:  _is_password_hash, _hash_password, _password_matches
+    Accounts:   register_user, login_user, reset_password_verified
+    Admin list: get_all_users_filtered
+    Decisions:  approve_user, reject_user, delete_user
+    Editing:    update_user_info, verify_user_password
+    Startup:    ensure_user_profile_columns, ensure_password_column_capacity,
+                migrate_plaintext_passwords
+    Profile:    get_user_profile, update_own_profile, set_profile_picture
+
+THE Approved_By CODE (the single most important field here)
+    1  = Approved  -> the ONLY value that can log in
+    0  = Pending   (also NULL) -> registered but not approved yet
+    2  = Rejected  -> denied; re-approving (set back to 1) restores access
+    A new registration always starts at 0, so self-registered Admins/Staff
+    still wait for an existing Admin to approve them.
+
+USERNAME AND PASSWORD RULES
+    * Username lookup uses BINARY, i.e. it is CASE-SENSITIVE: "Admin" and
+      "admin" are two different accounts. A UNIQUE index (uq_users_username)
+      backs this up in the database.
+    * Passwords are stored as Werkzeug hashes (scrypt). A row written before
+      hashing existed still holds plaintext: _password_matches() accepts it
+      once and login_user() immediately rewrites it as a hash.
+    * Never write plaintext for a new password - always go through
+      _hash_password().
+
+CHANGE HERE
+    * Default role on sign-up .......... register_user(role="Staff").
+    * Contact-number uniqueness ........ the Contact_Number check in
+                                          register_user (households can share a
+                                          number, so this is a policy choice).
+    * Username case sensitivity ........ every "BINARY username" occurrence.
+    * Login gate ....................... `int(user.get('Approved_By', 0)) != 1`
+                                          in login_user.
+    * Profile column names ............. ensure_user_profile_columns().
+
+WATCH OUT
+    * A role is NEVER accepted from a profile form. update_own_profile() has no
+      Role column in its UPDATE, so a crafted role field is a no-op.
+    * delete_user() blocks deleting yourself and blocks accounts that own
+      transaction history (the FK would break). Deactivate, do not delete.
+    * Passwords are compared in constant time (hmac.compare_digest) for the
+      legacy path - do not replace that with ==.
 """
 
 import hmac
@@ -38,6 +88,9 @@ def _password_matches(stored, password):
     return hmac.compare_digest(str(stored), str(password))
 
 # --- 1. CREATE: Register New User ---
+# CHANGE HERE: role="Staff" is what a self-registered account gets. Change it
+# only if a new sign-up should default to something else; an Admin still has
+# to approve the account before it can log in.
 def register_user(first_name, middle_initial, last_name, username, password, role="Staff", contact_number=""):
     """Inserts a new user record (Approved_By = 0 by default). Case-sensitive username & unique contact check."""
     conn = get_db_connection()
@@ -108,6 +161,8 @@ def login_user(username, password):
     cursor.close()
     conn.close()
 
+    # CHANGE HERE: the login gate. Only Approved_By == 1 gets a session.
+    # Anything missing/blank counts as 0 (Pending) and is refused.
     if not user or int(user.get('Approved_By', 0) or 0) != 1:
         return None
 
@@ -190,6 +245,8 @@ def get_all_users_filtered(search_query="", date_filter="All", custom_date="", d
         params.append(custom_date)
 
     # C. Approval + Role Filters (Approved_By: 1 approved, 0/NULL pending, 2 rejected)
+    # CHANGE HERE: the three decision buckets used by the Users page KPI cards
+    # and its Approval filter.
     if approval_filter == "Approved":
         sql += " AND Approved_By = 1"
     elif approval_filter == "Pending":

@@ -1,9 +1,24 @@
 """Report registry for the Reports module.
 
+WHAT THIS FILE DOES
+-------------------
 One table definition per report, plus the period resolver every register and
 its print sheet share. Keeping the specs out of App.py means the screens, the
-print sheet and the tests all read the same description of a report, so a
-column cannot exist on paper and be missing on screen.
+print sheet, the CSV export and the tests all read the same description of a
+report, so a column cannot exist on paper and be missing on screen.
+
+HOW TO READ A SPEC
+------------------
+Each entry in REPORT_SPECS answers:
+  title / print_title  -> headings on screen and paper
+  date_field           -> which column the period filter applies to
+                          (None = snapshot report, no date range)
+  filters              -> dropdowns shown in the filter panel
+  columns              -> table columns in order (key = row dict key)
+  totals               -> tfoot values (summed over the FULL filtered set)
+  summary_lead/summary -> KPI cards above the table
+  empty                -> text shown when nothing matches
+  row_link             -> optional click-through to the record
 
 Nothing here touches the database and nothing is formatted for display: the
 templates own rendering, this module owns *what* a report contains and *which
@@ -13,13 +28,18 @@ period* it covers.
 from calendar import monthrange
 from datetime import date, datetime
 
-# Bounded but wide: a register that opened on an empty current month would read
-# as broken, and an unbounded first load is a render/print hazard. This Year
-# keeps both ends honest and every narrower window is one click away.
+# CHANGE HERE: the window a register opens with when the URL has no period.
+# Must be one of RANGES below. "this_year" keeps first load bounded but wide
+# enough that an empty current month does not look like a broken report.
 DEFAULT_RANGE = "this_year"
 
+# Every accepted period keyword. Adding a new one also needs (a) a label in
+# RANGE_CHOICES and (b) a branch in resolve_range(); otherwise URLs carrying
+# it silently fall back to DEFAULT_RANGE.
 RANGES = ("this_month", "last_month", "this_year", "custom", "all")
 
+# CHANGE HERE: the dropdown choices, in display order. The left value is the
+# URL parameter; the right value is what the user reads.
 RANGE_CHOICES = (
     ("this_month", "This Month"),
     ("last_month", "Last Month"),
@@ -69,12 +89,17 @@ def resolve_range(range_key, date_from="", date_to="", today=None):
     today = today or date.today()
     key = (range_key or "").strip().lower()
     if key not in RANGES:
-        key = DEFAULT_RANGE
+        key = DEFAULT_RANGE          # unknown/hand-typed value: safe default
 
+    # "All time" is unbounded. No start/end means range_params() returns "",
+    # "" and the crud query adds no date predicate.
     if key == "all":
         return {"key": "all", "start": None, "end": None,
                 "label": f"All time (through {_fmt_day(today)})", "error": None}
 
+    # Custom is the ONLY literal window. Both dates must parse, must not be
+    # in the future, and must be in the right order. On failure we return the
+    # default window PLUS an error so the route can flash the reason.
     if key == "custom":
         start = _parse(date_from)
         end = _parse(date_to)
@@ -92,7 +117,10 @@ def resolve_range(range_key, date_from="", date_to="", today=None):
         return {"key": "custom", "start": start, "end": end,
                 "label": _span(start, end), "error": None}
 
+    # Named periods span their FULL calendar extent — including days that
+    # have not happened yet — so "this month" always shows every day.
     if key == "last_month":
+        # January needs the year rolled back to December of last year.
         year, month = (today.year - 1, 12) if today.month == 1 else (today.year, today.month - 1)
         start, end = _month_bounds(year, month)
     elif key == "this_year":
@@ -147,7 +175,16 @@ def build_summary(rows, spec):
     return cards
 
 
+# ── THE REPORT REGISTRY ────────────────────────────────────────────────────
+# CHANGE HERE to add/remove a column, label, total, KPI card or filter.
+# A column is {"key": <row dict key>, "label": <header>, "fmt": <format>}.
+#   fmt values understood by the template/CSV: ref, ref_plain, text,
+#   text_strong, strong, fund, money, int, qty_signed, date, datetime,
+#   partial, status, stock.
+# The register template loops over these lists — never hand-list columns in a
+# template. The print sheet, CSV export and tests all read this same dict.
 REPORT_SPECS = {
+    # PR register — source: purchase_requests (+ joined requester).
     "pr": {
         "title": "PR Register",
         "print_title": "PURCHASE REQUEST REGISTER",
@@ -179,6 +216,7 @@ REPORT_SPECS = {
         "row_link": {"kind": "pr", "number_key": "pr_number", "id_key": "pr_id",
                      "print_endpoint": "pr_print_view", "print_arg": "pr_id"},
     },
+    # IAR register — source: iar (+ joined PR), one row per received delivery.
     "iar": {
         "title": "IAR Register",
         "print_title": "INSPECTION AND ACCEPTANCE REPORT REGISTER",
@@ -220,6 +258,7 @@ REPORT_SPECS = {
         "row_link": {"kind": "iar", "number_key": "iar_number", "id_key": "iar_id",
                      "print_endpoint": "delivery_print_view", "print_arg": "delivery_id"},
     },
+    # Withdrawal register — source: withdrawals (RIS) + their line items.
     "withdraw": {
         "title": "Withdrawal Register",
         "print_title": "REQUISITION AND ISSUE SLIP REGISTER",
@@ -259,6 +298,7 @@ REPORT_SPECS = {
         "row_link": {"kind": "withdraw", "number_key": "ris_number", "id_key": "withdraw_id",
                      "print_endpoint": "withdraw_print_view", "print_arg": "withdraw_id"},
     },
+    # Return register — source: returns + line items, linked to a withdrawal.
     "return": {
         "title": "Return Register",
         "print_title": "RETURN SLIP REGISTER",
@@ -298,6 +338,8 @@ REPORT_SPECS = {
         "row_link": {"kind": "return", "number_key": "return_number", "id_key": "return_id",
                      "print_endpoint": "return_print_view", "print_arg": "return_id"},
     },
+    # Inventory snapshot — NOT date-filtered (date_field None). Values are
+    # computed from the CURRENT stock, so the period selector is hidden.
     "inventory": {
         "title": "Inventory Snapshot",
         "print_title": "STOCK INVENTORY REPORT",
@@ -326,6 +368,9 @@ REPORT_SPECS = {
         "empty": "No items match these filters.",
         "row_link": None,
     },
+    # Stock movement ledger — every row of stock_movements joined back to its
+    # source document. "Balance" is a running per-product figure: it is shown,
+    # never summed (totals are In / Out / Net only).
     "stock-movement": {
         "title": "Stock Movement Ledger",
         "print_title": "STOCK MOVEMENT LEDGER",
@@ -371,6 +416,10 @@ REPORT_SPECS = {
     },
 }
 
+# Hub cards shown on /reports. CHANGE HERE to add a report card. `kind` must
+# exist in REPORT_SPECS and `icon` must exist in one of the three sprites
+# (kpi-icons.js / action-icons.js / nav-icons.js), otherwise the card paints
+# an empty icon slot.
 HUB_GROUPS = (
     {
         "label": "Transaction Registers",

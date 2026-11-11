@@ -1,19 +1,56 @@
 """crud_audit.py — append-only audit trail (M5).
 
-One row per security-relevant event. Two sources feed it:
+WHAT THIS FILE DOES
+    Writes one row per security-relevant event into the `audit_log` table, and
+    reads that table back for the two audit screens (the Admin `/admin/audit`
+    page and the per-module "Activity" modal that every working page can open).
 
-  * `record_event()` called explicitly for authentication events (login
-    success/failure, logout) where the request outcome alone is ambiguous;
-  * App.py's `after_request` hook, which records every other state-changing
-    request with the endpoint name, path, status, user and client address.
+WHO CALLS IT
+    * App.py's `after_request` hook  -> generic rows for every POST/PUT/PATCH/DELETE
+    * App.py's login / logout routes -> `auth.login.success`, `auth.login.failed`,
+                                        `auth.login.throttled`, `auth.logout`
+    * the `/admin/audit` route       -> `get_audit_rows` / `get_audit_count` /
+                                        `get_audit_summary`
+    * the `/audit/events` JSON route -> the same readers, filtered by `area`
 
-The trail is BEST-EFFORT by contract: `record_event()` never raises, because a
-logging failure must not turn a successful approval into a 500. `ensure_audit_table()`
-runs once at startup and is idempotent.
+FUNCTION MAP (top to bottom)
+    ensure_audit_table()  -> creates `audit_log` once at startup (safe to re-run)
+    record_event()        -> appends ONE row; never raises
+    _action_label()       -> "admin_approve_user_action" -> "Admin approve user"
+    _entity_label()       -> "pr_id" -> "Purchase request"
+    _clip()               -> trims a value to the column width before INSERT
+    _audit_where()        -> builds the shared WHERE clause for every read
+    get_audit_rows()      -> newest-first rows (with friendly labels added)
+    get_audit_count()     -> COUNT(*) for the same filter
+    get_audit_summary()   -> the four KPI numbers on /admin/audit
+
+CHANGE HERE
+    * the column widths / indexes of the table  -> `AUDIT_DDL` below
+    * the wording on the viewer                 -> `_AUDIT_ACTION_LABELS` and
+                                                   `_AUDIT_ENTITY_LABELS`
+    * how long a "recent" period is             -> `_audit_where()`
+    * which paths belong to which module's modal -> `AUDIT_AREAS`
+    * how many rows a module modal shows        -> `_MODULE_AUDIT_LIMIT` in App.py
+
+WATCH OUT
+    * `record_event()` MUST never raise. A failed log write must never turn a
+      successful approval into a 500 error — every path in it catches and prints.
+    * The audit trail is append-only: nothing in this file issues UPDATE or
+      DELETE. Keep it that way, the history is evidence.
+    * `AUDIT_AREAS` deliberately has NO `users` entry. The Users page has no
+      audit button, and the `/audit/events` endpoint answers 400 for an unknown
+      area, so Staff cannot read admin user-management events by editing the URL.
+    * `get_audit_rows()` must keep its `" LIMIT %s"` + `int(limit)` shape: a
+      test pins it, and the module modal relies on a capped newest-first slice.
 """
 
 from core.db import get_db_connection
 
+# CHANGE HERE: the shape of the audit table itself. The VARCHAR widths here are
+# mirrored by the `_clip(...)` calls in `record_event` below — if you widen a
+# column, widen the matching `_clip` limit too, or long text is still cut short.
+# `IF NOT EXISTS` means editing this string never alters an existing table; a
+# real schema change needs a separate migration script.
 AUDIT_DDL = """
 CREATE TABLE IF NOT EXISTS audit_log (
     log_id BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -35,8 +72,9 @@ CREATE TABLE IF NOT EXISTS audit_log (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
 """
 
-# Friendly captions for the viewer. Anything not listed falls back to a
-# de-underscored endpoint name, so a new route is readable without an edit.
+# CHANGE HERE: the friendly wording shown in the viewer's Action column.
+# Anything not listed is auto-prettified from the action name, so this list only
+# needs the events you want to phrase yourself.
 _AUDIT_ACTION_LABELS = {
     "auth.login.success": "Signed in",
     "auth.login.failed": "Sign-in failed",
@@ -157,7 +195,12 @@ def record_event(action, user_id=None, username=None, role=None, entity=None,
                 pass
 
 
+# CHANGE HERE: the period buttons offered on the audit screens. Add a new
+# short name here AND a matching `elif period == ...` branch in `_audit_where`
+# below, otherwise the new button silently behaves like "all".
 PERIODS = ("all", "today", "7d", "30d")
+# CHANGE HERE: the category tabs offered on /admin/audit. Same rule — add the
+# name here and a branch in `_audit_where`.
 CATEGORIES = ("all", "auth", "data")
 
 # One entry per working module. `paths` are matched as `path = X OR path LIKE
@@ -165,6 +208,10 @@ CATEGORIES = ("all", "auth", "data")
 # capture `/products`. `actions` exists for Stock Inventory, whose stock truth
 # is written by the IAR / withdrawal / return approvals rather than by a route
 # under `/inventory` (the inventory screens themselves only read).
+# CHANGE HERE: to give a NEW page its own Activity button, add an entry here
+# (a short key, a display label, and the URL prefixes it should collect), then
+# wire the button in that template and pass the same key through `audit_area`.
+# `users` is deliberately missing — see WATCH OUT in the file header.
 AUDIT_AREAS = {
     "pr": {"label": "Purchase Requests",
            "paths": ("/pr", "/admin/pr", "/po", "/admin/po", "/reports/pr")},
@@ -200,6 +247,8 @@ def _audit_where(search="", period="all", category="all", area="", hide_auth=Fal
     category = category if category in CATEGORIES else "all"
     where = []
     params = []
+    # CHANGE HERE: how far back "Last 7 days" / "Last 30 days" really reach.
+    # INTERVAL 6 DAY counts today as one of the seven, so do not change it to 7.
     if period == "today":
         where.append("created_at >= CURDATE()")
     elif period == "7d":

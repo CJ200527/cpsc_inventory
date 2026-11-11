@@ -1,8 +1,45 @@
+{# =========================================================================
+   FILE: admin_reports_hub.html
+   ROUTE: GET /reports  (the Reports menu - Admin view)
+   
+   WHAT THIS PAGE DOES
+     The Reports landing menu: grouped cards for the six registers plus the
+     performance report, and a Record Lookup box (type PR-001 / IAR-... /
+     RIS-... / RET-... to jump to that record's dossier).
+   
+   IMPORTANT: /reports normally REDIRECTS to the last report you opened.
+     You only see this menu when you arrive via /reports?menu=1, which is what
+     the 'Back to Reports Menu' button on every report page uses.
+   
+   LOADS: css/admin_reports.css  ·  css/reports_extra.css
+          js/kpi-icons.js (the card glyphs live in that sprite)
+   
+   CHANGE HERE
+     - Which groups/cards exist -> HUB_GROUPS in core/report_specs.py.
+     - A card glyph -> its 'icon' value must exist in kpi-icons.js or the
+       card renders as a blank square.
+   
+   WATCH OUT
+     - Adding a card for a report kind that does not exist fails the tests.
+     - Do not re-point the sidebar's Reports link at a register; the resume
+       behaviour lives in the hub route on purpose.
+   ========================================================================= #}
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Dark mode: applied before first paint so a stored preference never
+         flashes the light UI. Per-browser (localStorage); Admin sheets only. -->
+    <script>
+        (function () {
+            try {
+                if (localStorage.getItem('cpsc.theme') === 'dark') {
+                    document.documentElement.setAttribute('data-theme', 'dark');
+                }
+            } catch (e) { /* storage blocked: stay light */ }
+        })();
+    </script>
     <title>CPSC Inventory - Reports</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/input_box_enlargement.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/action-icons.css') }}">
@@ -15,6 +52,8 @@
     <script src="{{ url_for('static', filename='js/action-icons.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
     <script src="{{ url_for('static', filename='js/kpi-icons.js') }}"></script>
+    <!-- DARK MODE (Admin only; inert unless html[data-theme="dark"]) -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dark-theme.css') }}?v=12">
 </head>
 <body>
     <div id="toast-container" class="toast-container">
@@ -162,5 +201,6 @@
 
     <script src="{{ url_for('static', filename='js/ui_helpers.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/filter-panel.js') }}?v=4"></script>
+    <script src="{{ url_for('static', filename='js/theme.js') }}?v=1"></script>
 </body>
 </html>

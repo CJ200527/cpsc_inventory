@@ -21,6 +21,21 @@
  * Palette note: the PR stack reuses the exact status colours the PR KPI badges
  * already teach (amber / sky / green / red), so a chart can never contradict a
  * card. The users donut uses soft green + soft grey per the owner's call.
+ * --------------------------------------------------------------------------
+ * FILE MAP (search these names to jump):
+ *   isDark() / themePalette() ... dark-mode ink colours for the canvas.
+ *   readBridge() ................ read the JSON the page embedded.
+ *   renderYAxisRail() ........... the HTML y-axis drawn BESIDE the scroll box.
+ *   drawPr() / drawUsers() / drawWithdraw() ... one chart each.
+ *   settleCharts() .............. resize + repaint after the page settles.
+ *   applyScrollWidth() .......... add the horizontal scroll when > 13 buckets.
+ *
+ * CHANGE HERE (the values most likely to be tuned):
+ *   STAGE_COLORS below ......... the four PR stage colours.
+ *   USER_ACTIVE / USER_PENDING / USER_REJECTED ... donut ring colours.
+ *   SCROLL_BUCKET_PX ........... how wide each month/period gets before the
+ *                                chart starts scrolling sideways (44 px).
+ *   `tension: 0` in drawWithdraw ... the area line is deliberately straight.
  */
 
 (function () {
@@ -29,7 +44,10 @@
     var BRIDGE_ID = 'dash-chart-data';
     var FONT = '11.5px system-ui, -apple-system, Segoe UI, sans-serif';
 
-    /* PR workflow stages, in stack order, with their fixed colours. */
+    /* PR workflow stages, in stack order, with their fixed colours.
+       CHANGE HERE: `fill` is the bar colour, `edge` the border. Keep these in
+       step with the PR KPI badge colours (kpi-icons / pr page) or a chart will
+       disagree with the card above it. */
     var STAGE_COLORS = {
         'Pending': { fill: 'rgba(255, 179, 0, 0.80)', edge: '#F57C00' },
         'Director Approved': { fill: 'rgba(83, 197, 241, 0.78)', edge: '#0277BD' },
@@ -37,14 +55,35 @@
         'Rejected': { fill: 'rgba(229, 57, 53, 0.76)', edge: '#C62828' }
     };
 
+    /* CHANGE HERE: the users-donut ring. USER_GHOST is the faint full circle
+       painted behind the real ring, so 100% active still reads as a slice. */
     var USER_ACTIVE = '#66BB6A';   /* soft green   */
     var USER_PENDING = '#FFB300';  /* amber - same as the PR Pending stage */
     var USER_REJECTED = '#E53935'; /* red    - same as the PR Rejected stage */
     var USER_GHOST = 'rgba(176, 190, 197, 0.30)'; /* faint track behind a full ring */
-    var AREA_EDGE = '#0277BD';
     var AREA_FILL_TOP = 'rgba(83, 197, 241, 0.55)';
-    var INK = '#0D233A';
-    var GRID = 'rgba(13, 71, 161, 0.07)';
+
+    /* --- theme-aware ink --------------------------------------------------
+       A canvas cannot inherit CSS variables, so dark mode has to be answered
+       here. `themePalette()` is read at draw time, and the `cpsc:themechange`
+       listener at the bottom rebuilds every chart when the switch flips.
+       The light values are the exact ones this module shipped with. */
+    function isDark() {
+        return document.documentElement.getAttribute('data-theme') === 'dark';
+    }
+
+    function themePalette() {
+        var dark = isDark();
+        return {
+            ink: dark ? '#F2F7FB' : '#0D233A',
+            tick: dark ? '#A9C0D1' : '#5A6B7B',
+            grid: dark ? 'rgba(126, 190, 230, 0.14)' : 'rgba(13, 71, 161, 0.07)',
+            ringEdge: dark ? '#12222F' : '#FFFFFF',
+            areaEdge: dark ? '#53C5F1' : '#0277BD',
+            hoverPoint: dark ? '#0F2030' : '#FFFFFF',
+            fallbackEdge: dark ? '#53C5F1' : '#0D233A'
+        };
+    }
 
     function readBridge() {
         var el = document.getElementById(BRIDGE_ID);
@@ -107,17 +146,18 @@
     /* Gridlines fade to almost nothing so the data reads first — this is what
        keeps the area chart from looking like a spreadsheet. */
     function quietScales(showX, pinY) {
+        var pal = themePalette();
         return {
             x: {
                 stacked: true,
                 grid: { display: false },
                 border: { display: false },
-                ticks: { font: FONT, color: '#5A6B7B', display: showX !== false }
+                ticks: { font: FONT, color: pal.tick, display: showX !== false }
             },
             y: {
                 stacked: true,
                 beginAtZero: true,
-                grid: { color: GRID, drawTicks: false },
+                grid: { color: pal.grid, drawTicks: false },
                 border: { display: false },
                 /* Pinned charts draw their y ticks into the non-scrolling rail
                    instead (owner call 2026-10-17). `scale.width = 0` is the
@@ -129,7 +169,7 @@
                 },
                 ticks: {
                     font: FONT,
-                    color: '#5A6B7B',
+                    color: pal.tick,
                     precision: 0,
                     display: pinY ? false : true
                 }
@@ -192,6 +232,10 @@
        Only charts marked `data-chart-scroll` opt in - the donut is never
        wrapped, so it keeps resizing normally. Below the threshold nothing is
        touched, so the common case is byte-identical to before. */
+    /* CHANGE HERE: when the chart starts scrolling sideways.
+       > SCROLL_MIN_BUCKETS (13) buckets → scroll. Each bucket gets
+       SCROLL_BUCKET_PX (44) px of width; the +64 is padding for the axis.
+       Raising the threshold keeps short ranges squashed instead of scrolling. */
     var SCROLL_MIN_BUCKETS = 13;
     var SCROLL_BUCKET_PX = 44;
 
@@ -251,10 +295,11 @@
         var series = (cfg.series || []).filter(function (s) { return s && s.data; });
         if (!series.length) return;
         applyScrollWidth('dashPrChart', cfg.labels.length);
+        var pal = themePalette();
 
         /* The legend is HTML, not canvas - see `renderHtmlLegend`. */
         renderHtmlLegend('dashPrChart', series.map(function (s) {
-            var tone = STAGE_COLORS[s.name] || { fill: 'rgba(13,71,161,0.7)', edge: INK };
+            var tone = STAGE_COLORS[s.name] || { fill: 'rgba(13,71,161,0.7)', edge: pal.fallbackEdge };
             return { label: s.name, fill: tone.fill, edge: tone.edge };
         }));
 
@@ -263,7 +308,7 @@
             data: {
                 labels: cfg.labels,
                 datasets: series.map(function (s) {
-                    var tone = STAGE_COLORS[s.name] || { fill: 'rgba(13,71,161,0.7)', edge: INK };
+                    var tone = STAGE_COLORS[s.name] || { fill: 'rgba(13,71,161,0.7)', edge: pal.fallbackEdge };
                     return {
                         label: s.name,
                         data: s.data,
@@ -330,7 +375,7 @@
             ctx.save();
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillStyle = INK;
+            ctx.fillStyle = themePalette().ink;
             ctx.font = '700 26px system-ui, -apple-system, Segoe UI, sans-serif';
             ctx.fillText(String(cfg.value), x, y - 6);
             ctx.fillStyle = cfg.tint || '#6B7C8D';
@@ -355,6 +400,7 @@
     function drawUsers(cfg) {
         var el = canvasOf('dashUsersChart');
         if (!el || !cfg) return;
+        var pal = themePalette();
         var states = [
             { key: 'active', label: 'Active', color: USER_ACTIVE, count: Number(cfg.active) || 0 },
             { key: 'pending', label: 'Pending', color: USER_PENDING, count: Number(cfg.pending) || 0 },
@@ -382,7 +428,7 @@
                     backgroundColor: states.map(function (s, i) {
                         return ghosted[i] ? USER_GHOST : s.color;
                     }),
-                    borderColor: '#FFFFFF',
+                    borderColor: pal.ringEdge,
                     borderWidth: 2,
                     hoverOffset: 6
                 }]
@@ -427,7 +473,7 @@
                             boxHeight: 9,
                             padding: 14,
                             font: FONT,
-                            color: INK
+                            color: pal.ink
                         }
                     },
                     dashDonutCentre: {
@@ -466,6 +512,7 @@
         var el = canvasOf('dashWithdrawChart');
         if (!el || !cfg || !cfg.labels || !cfg.labels.length) return;
         applyScrollWidth('dashWithdrawChart', cfg.labels.length);
+        var pal = themePalette();
 
         /* Chart.js scriptable context: re-evaluate the gradient per draw so it
            always matches the canvas height after a resize. */
@@ -483,7 +530,7 @@
             chart.ctx.shadowColor = 'rgba(2, 119, 189, 0.35)';
             chart.ctx.shadowBlur = 12;
             chart.ctx.shadowOffsetY = 3;
-            var stroke = chart.ctx.strokeStyle = AREA_EDGE;
+            var stroke = chart.ctx.strokeStyle = pal.areaEdge;
             return stroke;
         };
 
@@ -504,8 +551,8 @@
                     borderJoinStyle: 'miter',
                     pointRadius: 0,
                     pointHoverRadius: 5,
-                    pointHoverBackgroundColor: '#FFFFFF',
-                    pointHoverBorderColor: AREA_EDGE,
+                    pointHoverBackgroundColor: pal.hoverPoint,
+                    pointHoverBorderColor: pal.areaEdge,
                     pointHoverBorderWidth: 2.5
                 }]
             },
@@ -529,17 +576,17 @@
                     x: {
                         grid: { display: false },
                         border: { display: false },
-                        ticks: { font: FONT, color: '#5A6B7B' }
+                        ticks: { font: FONT, color: pal.tick }
                     },
                     y: {
                         beginAtZero: true,
-                        grid: { color: GRID, drawTicks: false },
+                        grid: { color: pal.grid, drawTicks: false },
                         border: { display: false },
                         /* Pinned rail - see quietScales(). */
                         afterFit: function (scale) { scale.width = 0; },
                         ticks: {
                             font: FONT,
-                            color: '#5A6B7B',
+                            color: pal.tick,
                             precision: 0,
                             display: false
                         }
@@ -572,6 +619,7 @@
         var el = document.getElementById(cfg.id);
         if (!el) return;
         applyScrollWidth(cfg.id, cfg.labels.length);
+        var pal = themePalette();
 
         register(new Chart(el, {
             type: 'bar',
@@ -581,7 +629,7 @@
                     label: cfg.label || 'Value',
                     data: cfg.values || [],
                     backgroundColor: cfg.color || 'rgba(83, 197, 241, 0.65)',
-                    borderColor: cfg.border || '#0277bd',
+                    borderColor: cfg.border || pal.areaEdge,
                     borderWidth: 1,
                     borderRadius: 6,
                     maxBarThickness: 46
@@ -639,6 +687,22 @@
             if (!document.hidden) once();
         });
     }
+
+    /* ---- theme switching (Admin dark mode, 2026-11-05) ----
+       Canvas colours cannot inherit CSS variables, so flipping the toggle has
+       to rebuild the charts from the bridge with the new palette. Destroying
+       first keeps the registry clean - Chart.js would otherwise hold stale
+       instances bound to the same canvas. */
+    function rebuildForTheme() {
+        liveCharts.forEach(function (chart) {
+            try { chart.destroy(); } catch (err) { /* already gone */ }
+        });
+        liveCharts = [];
+        boot();
+        setTimeout(settleCharts, 60);
+    }
+
+    document.addEventListener('cpsc:themechange', rebuildForTheme);
 
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', boot);

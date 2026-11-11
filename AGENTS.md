@@ -4,9 +4,152 @@
 > and hard-won lesson so context is never lost. Plan mode = read-only
 > (no edits, no shell writes); build mode = edits allowed with verification.
 
+> **START HERE (2026-11-06 — dark mode SHIPPED, all app sheets + auth pages).**
+> Owner decisions: the toggle lives on the Settings page (Admin and Staff), the
+> backdrop is the same CPSC photo under a dark veil, sky blue `#53c5f1` stays
+> the accent. Scope is **26 app sheets (14 Admin + 12 Staff) + the
+> login/sign-up page + forgot-password**; the Staff rollout shipped on the
+> same day, so both roles and the auth pages share one per-browser
+> preference. Only the print sheets and the error pages stay light.
+> - **One switch per settings sheet:** `/admin/settings` and
+>   `/staff/settings` → Appearance → Dark Mode, a real `role="switch"` button.
+>   On the Admin sheet it sits **outside both settings `<form>`s**; on the
+>   Staff sheet it sits **outside `profile-form` and `profile-photo-form`** —
+>   so flipping it never arms a dirty save bar on either page. There is no
+>   server-side setting — dark mode is per browser.
+> - **Preference = `localStorage["cpsc.theme"]` (`"dark"` | `"light"`).** A tiny
+>   inline bootstrap **in `<head>` (before first paint)** on every app and auth
+>   template sets `data-theme="dark"` on `<html>` only when the stored value is
+>   dark, so a fresh browser paints light with the attribute absent and no
+>   flash. `theme.js` writes a literal `"light"` when the switch is turned off;
+>   that value is inert because every dark rule is scoped to
+>   `html[data-theme="dark"]`. Never add a second reader of the key — the
+>   bootstrap and `theme.js` are the pair, and `theme.js` is the only writer.
+> - **`static/css/dark-theme.css` is the whole layer, linked LAST in `<head>` of
+>   all 26 app sheets AND the two auth pages** (`Loginpage.html`,
+>   `forgot_password.html`), every one at `?v=12`. Every top-level selector is
+>   scoped to `html[data-theme="dark"]`, so the file is inert when the attribute
+>   is absent. It redefines the glass tokens (`--glass-*`,
+>   `--glass-bg-mid: #0b1a27`, `--glass-header`) and introduces a `--dk-*`
+>   vocabulary (`--dk-text`, `--dk-strong`, `--dk-muted`, `--dk-faint`,
+>   `--dk-surface`, `--dk-surface-2`, `--dk-border`, `--dk-border-soft`,
+>   `--dk-hover`, `--dk-sky` `#53c5f1`, `--dk-sky-text`, `--dk-green`,
+>   `--dk-amber`, `--dk-red`, plus the JS-state tokens `--dk-lock-bg`,
+>   `--dk-chip-ok-*`, `--dk-chip-partial-*`, `--dk-icon-ok-*`,
+>   `--dk-icon-bad-*`). The six print sheets and the error pages **never link
+>   it** — print stays ink on white and the error pages stay light, so do not
+>   add the link there.
+> - **Freeze-safety is unchanged:** `body::before` stays a plain always-painted
+>   image (no filter, no opacity gate, no `bg-ready` class); only the `body::after`
+>   veil darkens. `--glass-bg-mid` must equal the **actually rendered** backdrop
+>   because the browser paints it behind the view-transition snapshots.
+> - **`static/js/theme.js` is the only controller** (all 26 app sheets + the two
+>   auth pages, where it loads after `auth.js`). It owns apply/persist, both
+>   toggles' `aria-checked` and label, cross-tab sync via the `storage` event,
+>   and the `cpsc:themechange` CustomEvent. On module sheets it is loaded
+>   **immediately before `table_sticky_scroll.js`**, so the sticky table script
+>   stays literally last before `</body>`. Never add a second place that writes
+>   `localStorage["cpsc.theme"]`.
+> - **Auth pages are themed by a scoped `.auth-page` section.** `body` carries
+>   `class="auth-page"`; the rules darken `body`, `.container`/`.card`,
+>   `.input-wrapper`/`.input-box`/`.fx21-field > input`, labels, hints,
+>   `.forgot-pass`, `.back-link`, `.pw-meter` and the two alert bars (including
+>   a `-webkit-autofill` inset so autofilled fields do not flash yellow). The
+>   focused label uses `--dk-sky-text`, mirroring the page sheet's navy
+>   `:focus-within`. `.info-section` and `.btn-primary` are deliberately NOT
+>   themed — the sky banner/button is the approved accent. The page's own
+>   `login.css`/`forgot_password.css` are untouched, so light mode is
+>   byte-identical.
+> - **The login skeleton has a dark variant.** `#skeleton-overlay`
+>   (`--glass-bg-mid`), `.skeleton-sidebar`, `.skeleton-header` and the
+>   `.skeleton-block` shimmer gradient are themed; the markup's inline
+>   `background: #cbd5e1` blocks are already remapped to `#24384a` by the
+>   attribute rule. The skeleton is server-armed by `?welcome=1` and removed
+>   after 1200 ms — measure it with a cloned overlay or a network-throttled load,
+>   not by hoping to catch it.
+> - **Creation dialogs hover with the dashboard tint.** The page sheets carry a
+>   bare `tr:hover td { background:#f8fcff }` that painted a white slab over the
+>   row (hiding dark text) inside every add-record modal. The dark layer pins
+>   `--dk-hover` on `html[data-theme="dark"] .modal-box tbody tr:hover td`,
+>   `.compare-modal-body tbody tr:hover td` and `.item-table tbody tr:hover td`
+>   (plus `.candidate-row:hover`). It outranks the bare rule by specificity
+>   (0,4,2 vs 0,1,2); do not "simplify" it to a class-only selector.
+> - **JS-assigned state colours must use `var(--dk-…, <light hex>)`.** A JS
+>   `style.backgroundColor = '#e9ecef'` serialises to `rgb(233, 236, 239)`, so
+>   the `[style*="background:#e9ecef"]` remaps can never match it. `pr_logic.js`
+>   (`?v=6`: locked quantity/category fields, approve/reject confirm icon) and
+>   `delivery_logic.js` (`?v=5`: partial/complete chip) now consume the tokens
+>   with the original hex as fallback — dark updates live and light mode stays
+>   pixel-identical. The same pattern applies to any future JS colour.
+> - **Staff-only chips are pinned by name.** The Staff dashboard renders
+>   `.card-subtitle`, `.status-available`, `.status-out`, `.status-delivered`,
+>   `.status-returned` and `.type-pill`, which the Admin sheets never emit. All
+>   six have explicit dark overrides in the layer (the neutral pills reuse the
+>   dark chip tint, the status chips reuse the green/sky/red groups). A probe
+>   across both dashboards found these were the last light slabs — a new
+>   Staff-only chip class must be added to the sheet or it ships light.
+> - **Charts follow the theme.** `dashboard_charts.js` (`?v=6` on BOTH
+>   dashboards) exposes `isDark()` / `themePalette()` and destroys + rebuilds
+>   every Chart.js instance on `cpsc:themechange`, so ticks, gridlines, the
+>   donut centre and its ring edge re-colour instead of staying dark-on-dark.
+> - **Print is always ink on white.** `dark-theme.css` ends with an `@media
+>   print` block forcing white paper, `#111` text and `color-scheme: light`, so
+>   a dark session never yields a grey printout or black PDF.
+> - **Specificity traps, all fixed — re-read before touching the layer.**
+>   (1) A base rule scoped by an **ID** beats any `html[data-theme="dark"]`
+>   class rule: `#view-modal-content .fulfill-pct` is (1,1,0), so the dark
+>   override must repeat the ID. (2) The page sheets carry a bare
+>   `td { color:#333 }` (`admin_pr.css:205`), which beats a dark rule that does
+>   not set `color` — `.item-table td` and `.audit-table td` must set `color`
+>   explicitly, not just borders. (3) `.filter-group` inside the already-dark
+>   filter panel paints its own `#fbfdfe` slab, so it needs its own override.
+>   **Modal interiors are invisible to a page-level contrast sweep** — the
+>   `.form-section-card` variants, `.custom-dropdown-list`/`-item`,
+>   `.footer-total-display`, `.delivery-row-total`, `.stock-*`, `.audit-*`
+>   and `.sm-*` interiors are pinned by name in the sheet and in tests.
+> - **Inline notifications/warnings are remapped literal-by-literal.** The
+>   detail dialogs and module JS emit light notice bars with inline colours.
+>   The remap block covers info (`#f8fcff`, `#e8f4fd`), warning (`#fff8e1`,
+>   `#fff3cd`, `#fffaf0`, `#fffaf2`, `#fff4e5`), success (`#e8f5e9`,
+>   `#d4edda`) and danger (`#fdecea`, `#fdf2f2`, `#fdf6f6`, `#f8d7da`), and
+>   each group sets background + border + `color !important`. White inline
+>   surfaces (the Serviceable/Unserviceable selects) and `#ccc` input borders
+>   are remapped too. **`#fdf6f6` (rejected PR) and `#fffaf0` (no IAR yet)
+>   were the 2026-11-06 misses** — a new inline notice colour must be added
+>   here or it ships as a light slab. The test
+>   `test_every_literal_found_in_templates_and_js_is_remapped` pins the
+>   literals currently in use.
+> - **Guard:** `tests/test_dark_mode.py` (44 tests) asserts the wiring on all 26
+>   app sheets (stylesheet last, bootstrap in `<head>`, controller placement,
+>   controller before `table_sticky_scroll.js`, CRLF), the exclusions (print
+>   sheets and error pages never reference it; auth pages DO), the toggle
+>   markup on both Settings sheets and its position outside every form, that
+>   every top-level selector is scoped, the freeze-safety rules, the chart
+>   palette on both dashboards, the auth surfaces, the skeleton variant, the
+>   dialog-hover rules, the Staff-only chips, the JS `var()` tokens + script
+>   cache-busts, the modal-interior overrides and a single `?v=12` across all
+>   28 templates that load the layer.
+> - **Verified 2026-11-06:** `python -m unittest discover -s tests` → **260
+>   tests OK**; `VERIFY_Reports` 164/164, `VERIFY_Inventory_Movements` 57/57,
+>   `VERIFY_Settings_Profile` 52/52 (DB row + avatar bytes restored). Live:
+>   dark persists across reload (`data-theme="dark"`, `aria-checked=true`),
+>   toggling back sets `localStorage="light"` and the layer goes inert, and
+>   neither settings save bar moves. Both roles share one preference: a dark
+>   Staff session opens `/login`, `/forgot_password` and the Admin sheets dark,
+>   and vice versa. The full Staff surface was probed for light slabs —
+>   dashboard, PR/IAR/Withdraw/Return lists plus their creation and detail
+>   modals, inventory plus the stock-movements modal, products, Staff settings,
+>   the reports hub/registers/filter panel/audit modal/dossier/comparative and
+>   the login skeleton — and returned 0 unintended light surfaces; the login
+>   and forgot-password pages resolved dark (card `#12222f`, inputs `#0f2030`,
+>   muted labels `#9fb4c4`, focus label `#7fd3f5`, sky banner/button still
+>   `#53c5f1`) with `dark-theme.css?v=12` last; the skeleton probe resolved
+>   overlay `#0b1a27`, dark glass sidebar/header and the dark shimmer gradient;
+>   the creation modals contained no non-accent light surfaces, and the CSSOM
+>   confirmed the dark dialog hover rule wins.
+
 > **START HERE (2026-11-03 feature pass — fulfilment, audit viewer, CSV,
-> activity filter).** Everything the owner approved on 2026-11-02 is shipped
-> except dark mode, which remains the LAST item (Admin pilot, per-browser).
+> activity filter).** Everything the owner approved on 2026-11-02 is shipped.
 > - **Per-PR fulfilment is always on for fully approved PRs.** The View modal
 >   renders the Requested/Delivered/Outstanding/% table whenever
 >   `status = Approved` AND `po_status = Approved`, even at zero delivered
@@ -59,7 +202,9 @@
 >   (BOM, filename, rows) for Admin and Staff, every activity-filter state
 >   (default today, 7d, 30d, all, per type, bogus → defaults, filtered empty
 >   state), and the per-module audit modal on both roles (see the block below).
-> - **Dark mode is still NOT implemented.** Ask before starting it.
+> - **Dark mode was the last item and shipped on 2026-11-06** (all 26 app
+>   sheets + login/sign-up/forgot-password; the Staff rollout followed the
+>   Admin pass the same day; see the top START HERE block).
 
 > **START HERE (2026-11-03, per-module audit modal).** The audit trail is now
 > readable **inside every working module**, for BOTH roles, without leaving
@@ -524,8 +669,9 @@
 >   pagination shipped with H3. Approved and in build: always-on PR
 >   fulfilment for fully approved PRs, the read-only Admin Audit Log viewer,
 >   CSV export on the six registers, the dashboard activity filters and the
->   product save wording; **dark mode is last**, Admin pilot first, persisted
->   per browser. Nothing else is approved — ask before starting anything new.
+>   product save wording; **dark mode shipped 2026-11-06** (all 26 app sheets
+>   + auth pages, per-browser `localStorage`; Staff rollout completed the same
+>   day). Nothing else is approved — ask before starting anything new.
 
 ## 1. Environment
 - **Working dir:** `C:\Users\user\OneDrive\Desktop\BSIT 3A 1ST SEM\IM 103 - ADVANCE DATABASE SYSTEM 2\CPSC INVENTORY FRESH`
@@ -1684,7 +1830,7 @@
   div open/close balance on every touched template · live render via
   `test_client` (login admin/123) for new routes · `Ctrl+Shift+R` after CSS.
 - **Run `python -m unittest discover -s tests` after ANY change here**
-  (stdlib `unittest`, no pytest — the demo machine is offline). **216 tests.**
+  (stdlib `unittest`, no pytest — the demo machine is offline). **260 tests.**
   The major groups: 32 dashboard tests (`tests/test_analytics_filters.py`:
   period resolution, week bucketing, multi-year labels, the per-scope split,
   Top-10 period binding, and the Recent Activity period/type resolver + card
@@ -1715,7 +1861,14 @@
   4 header-chrome tests (`tests/test_header_nav.py`: the avatar link on all 25
   sheets pointing at the role's Settings page, exactly one per sheet, CRLF,
   and that every template rendering `notif-bell` also loads
-  `js/filter-panel.js`). The connection diagnostics add 4 tests (1045 names
+  `js/filter-panel.js`), 44 dark-mode tests (`tests/test_dark_mode.py`: layer
+  wiring + version parity across all 26 app sheets and 2 auth pages, the
+  print/error exclusions, the toggle on both Settings sheets and its position
+  outside every form, every selector scoped, freeze-safety, the auth surfaces,
+  the skeleton variant, the creation-dialog hover rules, the Staff-only chips,
+  the JS `var()` state tokens and script cache-busts, the chart palette on both
+  dashboards and the modal-interior overrides). The
+  connection diagnostics add 4 tests (1045 names
   the setup script, 2003 names XAMPP, `check_connection()` never raises, and
   the login remedy is in `App.py`). The remainder are medium-hardening tests.
   Add a test before changing `_admin_scope_period`, `_admin_period_counts`,
@@ -1881,6 +2034,7 @@
   CSV export on the six
   registers, dashboard activity filters and product-save wording. **Per-module
   audit modal DONE 2026-11-03** (see the START HERE block). **Dark mode
-  is the last item** (Admin pilot, per-browser persistence). **Removed by the
-  owner — never build:** scheduled reports, charts inside reports, and moving
-  Import out of the PR module.
+  DONE 2026-11-06** (all 26 app sheets + auth pages, per-browser persistence;
+  the Staff rollout shipped the same day). **Removed by
+  the owner — never build:** scheduled reports, charts inside reports, and
+  moving Import out of the PR module.

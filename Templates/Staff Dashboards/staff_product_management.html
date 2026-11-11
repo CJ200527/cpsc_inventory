@@ -1,8 +1,38 @@
-﻿<!DOCTYPE html>
+﻿{# =========================================================================
+   FILE: staff_product_management.html
+   ROUTE: GET /staff/products  (Product catalog - Staff view)
+   
+   WHAT THIS PAGE DOES
+     Staff can browse, add and edit the catalog. Delete controls are
+     Admin-only and the server refuses a staff delete regardless.
+   
+   LOADS: css/product_catalog.css  ·  js/product_logic.js
+   
+   CHANGE HERE
+     - Category options -> the add/edit modal <select>.
+     - Delete permission -> the route guard in App.py (role is re-checked
+       server-side; hiding a button is not security).
+   
+   WATCH OUT
+     - Stock is never edited on this page - only the IAR/Withdraw/Return
+       approvals move it.
+   ========================================================================= #}
+<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Dark mode: applied before first paint so a stored preference never
+         flashes the light UI. Per-browser (localStorage). -->
+    <script>
+        (function () {
+            try {
+                if (localStorage.getItem('cpsc.theme') === 'dark') {
+                    document.documentElement.setAttribute('data-theme', 'dark');
+                }
+            } catch (e) { /* storage blocked: stay light */ }
+        })();
+    </script>
     <title>CPSC Inventory - Staff Product Management</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/action-icons.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/modals.css') }}">
@@ -16,6 +46,8 @@
     <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
     <script src="{{ url_for('static', filename='js/kpi-icons.js') }}"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/module_audit.css') }}?v=4">
+    <!-- DARK MODE (inert unless html[data-theme="dark"]) -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dark-theme.css') }}?v=12">
 </head>
 <body>
     <div id="toast-container" class="toast-container">
@@ -317,6 +349,7 @@
 
     {% include "_module_audit_modal.html" %}
     <script src="{{ url_for('static', filename='js/module_audit.js') }}?v=1"></script>
+    <script src="{{ url_for('static', filename='js/theme.js') }}?v=1"></script>
     <script src="{{ url_for('static', filename='js/table_sticky_scroll.js') }}?v=1"></script>
 </body>
 </html>

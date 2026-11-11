@@ -1,5 +1,14 @@
 /* login.css — extracted from Templates/LogIn and Registration/Loginpage.html (verbatim, zero visual change). */
 
+/* ---------------------------------------------------------------------------
+   STUDY NOTES — the sign-in page: split card, sky banner, floating labels, password meter.
+   Linked by: Loginpage.html
+   CHANGE HERE: the background photo (cpsc_bg.jpg) and the card width. Dark mode overrides
+                live in dark-theme.css (.auth-page), not here, so light mode stays byte-identical.
+   WATCH OUT:   The .info-section banner and the primary button stay sky even in dark mode;
+                that is the approved accent, not a miss.
+   --------------------------------------------------------------------------- */
+
         * {
             box-sizing: border-box;
             margin: 0;

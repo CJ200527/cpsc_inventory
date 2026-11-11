@@ -1,8 +1,38 @@
+{# =========================================================================
+   FILE: staff_reports_comparative.html
+   ROUTE: GET /reports/comparative  (Staff view)
+   
+   WHAT THIS PAGE DOES
+     Same merged comparison as the Admin sheet, on the Staff shell.
+     Compare Selected opens the modal; a bookmarked ?ids= URL still renders
+     the table inline.
+   
+   LOADS: css/staff_reports.css  ·  css/reports_extra.css
+          js/reports_compare.js  ·  js/reports_table_scroll.js
+   
+   CHANGE HERE
+     - Merged columns -> crud_reports.get_merged_comparison().
+   
+   WATCH OUT
+     - The modal block lives in staff_reports.css as well: the Staff shell
+       defines no .modal-overlay of its own.
+   ========================================================================= #}
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Dark mode: applied before first paint so a stored preference never
+         flashes the light UI. Per-browser (localStorage). -->
+    <script>
+        (function () {
+            try {
+                if (localStorage.getItem('cpsc.theme') === 'dark') {
+                    document.documentElement.setAttribute('data-theme', 'dark');
+                }
+            } catch (e) { /* storage blocked: stay light */ }
+        })();
+    </script>
     <title>CPSC Inventory - Comparative Report</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/input_box_enlargement.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/action-icons.css') }}">
@@ -14,6 +44,8 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/glass-theme.css') }}?v=3">
     <script src="{{ url_for('static', filename='js/action-icons.js') }}?v=5"></script>
     <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
+    <!-- DARK MODE (inert unless html[data-theme="dark"]) -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dark-theme.css') }}?v=12">
 </head>
 <body>
     <div id="toast-container" class="toast-container">
@@ -236,5 +268,6 @@
     <script src="{{ url_for('static', filename='js/reports_compare.js') }}?v=2"></script>
     <script src="{{ url_for('static', filename='js/reports_table_scroll.js') }}?v=2"></script>
 
+    <script src="{{ url_for('static', filename='js/theme.js') }}?v=1"></script>
 </body>
 </html>

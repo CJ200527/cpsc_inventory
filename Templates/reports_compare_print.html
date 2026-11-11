@@ -1,3 +1,17 @@
+{# =========================================================================
+   FILE: reports_compare_print.html  (standalone print sheet)
+   ROUTE: GET /reports/comparative/print?ids=...
+   
+   WHAT THIS PAGE DOES
+     Prints the merged comparison table (the same body the modal shows).
+   
+   CHANGE HERE
+     - Table body -> the shared compare body partial it includes.
+     - @page margins -> the <style> block.
+   
+   WATCH OUT
+     - Paper only: no sprites, no dark theme.
+   ========================================================================= #}
 <!DOCTYPE html>
 {% set donut_pct = totals.fulfillment_pct if totals and totals.fulfillment_pct else 0 %}
 <html lang="en">

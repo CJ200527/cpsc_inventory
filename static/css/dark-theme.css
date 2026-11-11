@@ -1,0 +1,1543 @@
+/* dark-theme.css — DARK MODE (all app sheets + auth pages; print stays light).
+ *
+ * Additive layer, linked AFTER glass-theme.css, and scoped to
+ * html[data-theme="dark"] so it is completely inert when the attribute is
+ * absent. Rollback = delete the one <link> on the app templates.
+ *
+ * Load-bearing rules:
+ *   1. The glass layer already routes every shared surface through --glass-*,
+ *      so redefining those tokens here re-skins sidebar, header, KPI cards,
+ *      chart boxes, toolbelt and table frames without touching layout.
+ *   2. --glass-bg-mid must be the ACTUAL rendered dark backdrop (photo + new
+ *      veil), because the browser paints it behind the view-transition
+ *      snapshots. A brighter value shows a pale pulse on every navigation.
+ *   3. body::before keeps a plain, always-painted image: no filter, no
+ *      backdrop-filter, no opacity gate. Only the veil (body::after) changes.
+ *   4. Sky blue #53c5f1 remains the accent and every table header colour.
+ *      Stage colours (blue/green/amber/red/purple) keep their hue, with
+ *      dark-tinted chips and brighter text for contrast.
+ *   5. Several templates carry inline light colours (inputs, info panels,
+ *      warnings). They are remapped by attribute selectors at the bottom of
+ *      this file so the markup never had to be rewritten.
+ */
+
+/* ---------------------------------------------------------------------------
+   STUDY NOTES — the complete dark-mode layer, loaded LAST on every app sheet and auth page.
+   Linked by: all 26 app sheets + the 2 auth pages (print sheets and error pages deliberately never load it)
+   CHANGE HERE: the --dk-* token block at the top: --dk-sky is the accent, --dk-surface the
+                card fill, --dk-text the ink. Changing one token re-colours the whole app.
+   WATCH OUT:   EVERY top-level selector must be scoped to html[data-theme="dark"], or the
+                file would change light mode too. Add a new inline colour only after adding
+                its literal to the remap block, or that notice ships as a light slab.
+   --------------------------------------------------------------------------- */
+
+/* --- tokens ------------------------------------------------------------- */
+html[data-theme="dark"] {
+    color-scheme: dark;
+
+    /* Dark backdrop + glass surfaces. Everything the glass layer paints reads
+       these, so one block re-skins the whole shell. */
+    --glass-bg-hi: #0a1520;
+    --glass-bg-mid: #0b1a27;          /* morph backdrop (photo + dark veil) */
+    --glass-bg-lo: #0e1d2c;
+    --glass-panel: rgba(19, 33, 48, .78);
+    --glass-panel-strong: rgba(17, 30, 44, .92);
+    --glass-sidebar: rgba(13, 25, 38, .88);
+    /* The header is sticky over the page, and a light chart or a table row
+       showing through a 62%-opaque panel read as a rendering fault on dark
+       (it was invisible on the light sky). Opaque enough to hide content,
+       still tinted so it reads as glass. */
+    --glass-header: rgba(13, 36, 57, .92);
+    --glass-border: rgba(126, 190, 230, .20);
+    --glass-edge: #22415a;
+    --glass-shadow: 0 8px 24px rgba(0, 0, 0, .45);
+    --glass-nav-fill: #53c5f1;
+
+    /* Local vocabulary for the surfaces the glass layer does not reach. */
+    --dk-text: #dbe6ef;
+    --dk-strong: #f2f7fb;
+    --dk-muted: #9fb4c4;
+    --dk-faint: #7f95a7;
+    --dk-surface: #12222f;
+    --dk-surface-2: #17293a;
+    --dk-surface-3: #0f2030;
+    --dk-border: #24425a;
+    --dk-border-soft: #1d3448;
+    --dk-hover: rgba(83, 197, 241, .10);
+    --dk-sky: #53c5f1;
+    --dk-sky-text: #7fd3f5;
+    --dk-green: #7ee2a8;
+    --dk-red: #ff9a9a;
+    --dk-amber: #ffd166;
+
+    /* State colours the module JS writes inline. Each consumer carries the
+       light value as a var() fallback, so light mode never needs this file
+       (and Staff sheets, which do not load it, resolve to the same values). */
+    --dk-lock-bg: #1b2b39;
+    --dk-chip-ok-bg: #12331f;
+    --dk-chip-ok-fg: #7ee2a8;
+    --dk-chip-ok-bd: #1f5334;
+    --dk-chip-partial-bg: #1b2350;
+    --dk-chip-partial-fg: #b9c3ff;
+    --dk-chip-partial-bd: #33407a;
+    --dk-icon-ok-bg: #12331f;
+    --dk-icon-ok-fg: #7ee2a8;
+    --dk-icon-ok-bd: #1f5334;
+    --dk-icon-bad-bg: #3b1a1d;
+    --dk-icon-bad-fg: #ff9a9a;
+    --dk-icon-bad-bd: #5c2b30;
+}
+
+/* --- backdrop: same CPSC photo, dark veil --------------------------------
+   The photo layer is untouched (opacity unchanged, no filter, no gate); the
+   veil is simply a dark gradient instead of the light wash. The photo stays
+   faintly visible under the glass, which is the approved look. */
+html[data-theme="dark"] body {
+    background: linear-gradient(180deg, #0a1520 0%, #0b1a27 45%, #0e1d2c 100%);
+    color: var(--dk-text);
+}
+
+html[data-theme="dark"] body::after {
+    background: linear-gradient(180deg, rgba(8, 17, 26, .80) 0%, rgba(9, 20, 31, .84) 45%, rgba(10, 24, 37, .88) 100%);
+}
+
+/* ::view-transition reads var(--glass-bg-mid) from the root, so the token
+   override above is what keeps the morph backdrop dark. No separate rule is
+   needed (and a descendant selector would not match the root pseudo). */
+
+/* --- sidebar ------------------------------------------------------------ */
+html[data-theme="dark"] .sidebar {
+    background: var(--glass-sidebar);
+    border-color: var(--glass-border);
+    box-shadow: 2px 0 16px rgba(0, 0, 0, .38);
+}
+
+html[data-theme="dark"] .sidebar .nav-btn,
+html[data-theme="dark"] .sidebar .nav-btn .nav-icon {
+    color: #cfe0ec;
+}
+
+html[data-theme="dark"] .sidebar .school-title {
+    color: var(--dk-strong);
+}
+
+html[data-theme="dark"] .sidebar .school-subtitle,
+html[data-theme="dark"] .sidebar-footer,
+html[data-theme="dark"] .sidebar .nav-group-label {
+    color: var(--dk-muted);
+}
+
+/* Section captions are small caps on a hairline rule; the rule reads as
+   noise at this contrast, so it is dimmed with the text. */
+html[data-theme="dark"] .sidebar .nav-group-label::after {
+    background: var(--dk-border-soft);
+}
+
+html[data-theme="dark"] .sidebar .logout-btn,
+html[data-theme="dark"] .sidebar .logout-btn .nav-icon {
+    color: #ff8a8a;
+}
+
+/* Active/hover keep the sky fill exactly as approved. Restated so no base
+   text rule above can win by source order. */
+html[data-theme="dark"] .sidebar .nav-btn:not(.logout-btn):hover,
+html[data-theme="dark"] .sidebar .nav-btn:not(.logout-btn).active {
+    background: var(--glass-nav-fill);
+    border-color: var(--glass-nav-fill);
+    color: #ffffff;
+}
+
+html[data-theme="dark"] .sidebar .nav-btn:not(.logout-btn):hover .nav-icon,
+html[data-theme="dark"] .sidebar .nav-btn:not(.logout-btn).active .nav-icon {
+    color: #ffffff;
+}
+
+/* --- header ------------------------------------------------------------- */
+html[data-theme="dark"] .top-header {
+    background: var(--glass-header);
+    border-color: var(--glass-border);
+}
+
+html[data-theme="dark"] .header-title-box h1,
+html[data-theme="dark"] .user-welcome {
+    color: var(--dk-strong);
+}
+
+html[data-theme="dark"] .date-time-box,
+html[data-theme="dark"] .header-title-box .date-time-box {
+    color: var(--dk-muted);
+}
+
+/* The role chip is a solid light-sky pill on the light sheet; on dark it
+   keeps the sky hue as a tint so it stops reading as a white block. */
+html[data-theme="dark"] .user-pill {
+    background: rgba(83, 197, 241, .16);
+    border-color: rgba(83, 197, 241, .38);
+    color: var(--dk-sky-text);
+}
+
+html[data-theme="dark"] .notif-bell {
+    background: rgba(19, 33, 48, .85);
+    border-color: var(--dk-border);
+    color: var(--dk-text);
+}
+
+html[data-theme="dark"] .notif-bell:hover,
+html[data-theme="dark"] .notif-bell.open {
+    background: rgba(83, 197, 241, .16);
+    border-color: var(--dk-sky);
+    color: var(--dk-sky-text);
+}
+
+/* --- page containers & card chrome -------------------------------------- */
+html[data-theme="dark"] .dashboard-card-container,
+html[data-theme="dark"] .settings-card,
+html[data-theme="dark"] .control-card,
+html[data-theme="dark"] .toolbelt-container,
+html[data-theme="dark"] .table-card,
+html[data-theme="dark"] .chart-box,
+html[data-theme="dark"] .metric-card {
+    background: var(--glass-panel-strong);
+    border-color: var(--glass-border);
+    box-shadow: var(--glass-shadow);
+}
+
+html[data-theme="dark"] .dashboard-card-container.settings-card,
+html[data-theme="dark"] .metric-card,
+html[data-theme="dark"] .chart-box {
+    background: var(--glass-panel);
+}
+
+html[data-theme="dark"] .card-header,
+html[data-theme="dark"] .table-card-header,
+html[data-theme="dark"] .settings-group-title,
+html[data-theme="dark"] .settings-save-bar,
+html[data-theme="dark"] .profile-photo-row,
+html[data-theme="dark"] .modal-header,
+html[data-theme="dark"] .modal-buttons,
+html[data-theme="dark"] .delivery-modal-header {
+    border-color: var(--dk-border-soft);
+}
+
+html[data-theme="dark"] .card-header h3,
+html[data-theme="dark"] .table-card-header h3,
+html[data-theme="dark"] .settings-group-title,
+html[data-theme="dark"] .modal-header h3,
+html[data-theme="dark"] .compare-modal-head h3,
+html[data-theme="dark"] .sm-modal-head h3,
+html[data-theme="dark"] .audit-modal-head h3 {
+    color: var(--dk-strong);
+}
+
+/* --- typography --------------------------------------------------------- */
+html[data-theme="dark"] .metric-title,
+html[data-theme="dark"] .settings-field-label,
+html[data-theme="dark"] .form-field label,
+html[data-theme="dark"] .form-group label,
+html[data-theme="dark"] .modal-form label,
+html[data-theme="dark"] .filter-field label,
+html[data-theme="dark"] .toolbelt-right label {
+    color: var(--dk-text);
+}
+
+html[data-theme="dark"] .metric-value,
+html[data-theme="dark"] .profile-name,
+html[data-theme="dark"] .leader-name,
+html[data-theme="dark"] .snap-name,
+html[data-theme="dark"] .tp-name,
+html[data-theme="dark"] .ref-cell,
+html[data-theme="dark"] .fulfill-pct,
+html[data-theme="dark"] .card-count {
+    color: var(--dk-strong);
+}
+
+/* The 1320px view box scopes its bar to an ID, so the shorthand above loses
+   to `#view-modal-content .fulfill-pct` however late it loads. */
+html[data-theme="dark"] #view-modal-content .fulfill-pct {
+    color: var(--dk-strong);
+}
+
+html[data-theme="dark"] .metric-sub,
+html[data-theme="dark"] .profile-hint,
+html[data-theme="dark"] .modal-sub,
+html[data-theme="dark"] .compare-modal-sub,
+html[data-theme="dark"] .compare-modal-note,
+html[data-theme="dark"] .sm-modal-sub,
+html[data-theme="dark"] .audit-modal-sub,
+html[data-theme="dark"] .tp-qty,
+html[data-theme="dark"] .snap-spec,
+html[data-theme="dark"] .act-time,
+html[data-theme="dark"] .empty-hint,
+html[data-theme="dark"] .chart-placeholder,
+html[data-theme="dark"] .chart-empty,
+html[data-theme="dark"] .table-empty,
+html[data-theme="dark"] .notif-empty {
+    color: var(--dk-muted);
+}
+
+html[data-theme="dark"] .card-link,
+html[data-theme="dark"] .leader-qty,
+html[data-theme="dark"] .profile-role-line,
+html[data-theme="dark"] .ref-link,
+html[data-theme="dark"] .tp-rank {
+    color: var(--dk-sky-text);
+}
+
+html[data-theme="dark"] .tp-rank {
+    background: rgba(83, 197, 241, .16);
+    border-color: var(--dk-sky);
+}
+
+html[data-theme="dark"] .tp-rank-return {
+    background: rgba(126, 226, 168, .14);
+    border-color: #3f9d67;
+    color: var(--dk-green);
+}
+
+html[data-theme="dark"] .card-count,
+html[data-theme="dark"] .card-subtitle,
+html[data-theme="dark"] .count-pill {
+    background: rgba(19, 33, 48, .9);
+    border-color: var(--dk-border);
+    color: var(--dk-muted);
+}
+
+/* --- tables ------------------------------------------------------------- */
+html[data-theme="dark"] .data-table thead th {
+    background: var(--dk-surface-2);
+    color: #cfe4f2;
+}
+
+html[data-theme="dark"] .data-table tbody td,
+html[data-theme="dark"] .table-card td,
+html[data-theme="dark"] .dossier-table td,
+html[data-theme="dark"] .sm-table td,
+html[data-theme="dark"] .audit-table td {
+    color: var(--dk-text);
+    border-bottom-color: var(--dk-border-soft);
+}
+
+html[data-theme="dark"] .data-table tbody tr:hover,
+html[data-theme="dark"] .table-card tbody tr:hover td,
+html[data-theme="dark"] .activity-row:hover,
+html[data-theme="dark"] .sm-table tbody tr:hover td,
+html[data-theme="dark"] .audit-table tbody tr:hover td,
+html[data-theme="dark"] .candidate-row:hover {
+    background: var(--dk-hover);
+}
+
+/* Every row inside a dialog. The page sheets carry a bare
+   `tr:hover td { background:#f8fcff }`, which painted a white slab over the
+   dark row and hid the light text — that is the reported creation-modal hover.
+   Only the modal shells are re-tinted; page tables keep the rule above. */
+html[data-theme="dark"] .modal-box tbody tr:hover td,
+html[data-theme="dark"] .compare-modal-body tbody tr:hover td,
+html[data-theme="dark"] .item-table tbody tr:hover td {
+    background: var(--dk-hover);
+}
+
+html[data-theme="dark"] .activity-row:hover .ref-cell {
+    color: var(--dk-sky-text);
+}
+
+html[data-theme="dark"] .scroll-panel {
+    border-color: var(--dk-border-soft);
+}
+
+html[data-theme="dark"] .scroll-panel .data-table thead th {
+    box-shadow: 0 1px 0 var(--dk-border);
+}
+
+html[data-theme="dark"] .leader-row,
+html[data-theme="dark"] .related-row,
+html[data-theme="dark"] .candidate-row {
+    border-bottom-color: var(--dk-border-soft);
+}
+
+html[data-theme="dark"] .leader-dots {
+    background-image: radial-gradient(circle, #35566f 1px, transparent 1px);
+}
+
+html[data-theme="dark"] .cat-chip {
+    background: rgba(83, 197, 241, .10);
+    border-color: var(--dk-border);
+    color: #a9c9dd;
+}
+
+/* Toolbar + modal line-item tables. The main record tables keep the sky
+   header; only the inner item tables were pale. */
+html[data-theme="dark"] .item-table th {
+    background: var(--dk-surface-2);
+    color: #cfe4f2;
+}
+
+/* The page sheets carry a bare `td { color:#333 }` (admin_pr and friends), so
+   a cell that is not `.data-table` inherits near-black and all but vanishes.
+   Colour must be set here, not left to the modal box's inherited ink. */
+html[data-theme="dark"] .item-table td {
+    color: var(--dk-text);
+    border-bottom-color: var(--dk-border-soft);
+}
+
+html[data-theme="dark"] .readonly-cell,
+html[data-theme="dark"] .form-control.delivery-unit-price {
+    background: var(--dk-surface-3);
+    color: var(--dk-muted);
+}
+
+/* Report registers print their totals on a tinted footer. */
+html[data-theme="dark"] tfoot td {
+    background: var(--dk-surface-2);
+    color: var(--dk-strong);
+    border-top-color: var(--dk-sky);
+}
+
+/* --- form controls ------------------------------------------------------ */
+html[data-theme="dark"] input[type="text"],
+html[data-theme="dark"] input[type="number"],
+html[data-theme="dark"] input[type="password"],
+html[data-theme="dark"] input[type="search"],
+html[data-theme="dark"] input[type="date"],
+html[data-theme="dark"] input[type="email"],
+html[data-theme="dark"] input[type="tel"],
+html[data-theme="dark"] input:not([type]),
+html[data-theme="dark"] textarea,
+html[data-theme="dark"] select,
+html[data-theme="dark"] .modal-input,
+html[data-theme="dark"] .form-control {
+    background: var(--dk-surface-3);
+    border-color: var(--dk-border);
+    color: var(--dk-text);
+}
+
+html[data-theme="dark"] input::placeholder,
+html[data-theme="dark"] textarea::placeholder {
+    color: var(--dk-faint);
+}
+
+html[data-theme="dark"] select option {
+    background: var(--dk-surface);
+    color: var(--dk-text);
+}
+
+/* Chrome's yellow autofill wash is unreadable on dark. */
+html[data-theme="dark"] input:-webkit-autofill,
+html[data-theme="dark"] input:-webkit-autofill:hover,
+html[data-theme="dark"] input:-webkit-autofill:focus {
+    -webkit-box-shadow: 0 0 0 100px var(--dk-surface-3) inset;
+    -webkit-text-fill-color: var(--dk-text);
+    caret-color: var(--dk-text);
+}
+
+html[data-theme="dark"] .search-input-box,
+html[data-theme="dark"] .search-input-box:focus-within {
+    background: var(--dk-surface-3);
+    border-color: var(--dk-border);
+    color: var(--dk-text);
+}
+
+html[data-theme="dark"] .search-input-box input {
+    background: transparent;
+    color: var(--dk-text);
+}
+
+html[data-theme="dark"] .filter-select,
+html[data-theme="dark"] .date-picker,
+html[data-theme="dark"] .icon-btn,
+html[data-theme="dark"] .btn-refresh,
+html[data-theme="dark"] .filter-dropdown-btn {
+    background: var(--dk-surface);
+    border-color: var(--dk-border);
+    color: var(--dk-text);
+}
+
+html[data-theme="dark"] .filter-select option {
+    background: var(--dk-surface);
+    color: var(--dk-text);
+}
+
+html[data-theme="dark"] .icon-btn:hover,
+html[data-theme="dark"] .btn-refresh:hover {
+    background: rgba(83, 197, 241, .16);
+    border-color: var(--dk-sky);
+    color: var(--dk-sky-text);
+}
+
+/* fx21 settings fields (inline styled in settings; page sheets in modules). */
+html[data-theme="dark"] .settings-card .effect-21,
+html[data-theme="dark"] .effect-21 {
+    background: var(--dk-surface-3);
+    border-color: var(--dk-border);
+    color: var(--dk-text);
+}
+
+html[data-theme="dark"] .fx21-field > label {
+    color: var(--dk-muted);
+    background: transparent;
+}
+
+html[data-theme="dark"] .profile-readonly,
+html[data-theme="dark"] .profile-readonly:focus {
+    background: #1b2b39 !important;
+    border-color: #2b4a63 !important;
+    color: var(--dk-muted) !important;
+}
+
+html[data-theme="dark"] .settings-group-title {
+    color: var(--dk-sky-text);
+}
+
+/* Appearance switch (Admin Settings only). Its checked state uses the sky
+   accent so the control reads as part of the system, not a generic toggle. */
+html[data-theme="dark"] .theme-label {
+    color: var(--dk-text);
+}
+
+html[data-theme="dark"] .theme-hint {
+    color: var(--dk-muted);
+}
+
+html[data-theme="dark"] .theme-toggle {
+    background: var(--dk-surface-3);
+    border-color: var(--dk-border);
+}
+
+html[data-theme="dark"] .theme-toggle-knob {
+    background: #cfe0ec;
+    color: #0d233a;
+}
+
+html[data-theme="dark"] .theme-toggle[aria-checked="true"] {
+    background: var(--dk-sky);
+    border-color: var(--dk-sky);
+}
+
+html[data-theme="dark"] .theme-toggle[aria-checked="true"] .theme-toggle-knob {
+    background: #0d233a;
+    color: var(--dk-amber);
+}
+
+/* Password gate / auth box inside decision modals. */
+html[data-theme="dark"] .auth-box {
+    background-color: var(--dk-surface-3);
+    border-color: var(--dk-border);
+}
+
+html[data-theme="dark"] .auth-box:hover {
+    background-color: var(--dk-surface-2);
+    border-color: var(--dk-border);
+}
+
+html[data-theme="dark"] .auth-box:focus-within {
+    background-color: var(--dk-surface);
+    border-color: var(--dk-sky);
+}
+
+html[data-theme="dark"] .auth-box > input.effect-21 {
+    background: transparent;
+    color: var(--dk-text);
+}
+
+html[data-theme="dark"] .auth-box > input.effect-21:-webkit-autofill,
+html[data-theme="dark"] .auth-box > input.effect-21:-webkit-autofill:hover,
+html[data-theme="dark"] .auth-box > input.effect-21:-webkit-autofill:focus {
+    -webkit-box-shadow: 0 0 0 100px var(--dk-surface-3) inset;
+    -webkit-text-fill-color: var(--dk-text);
+}
+
+html[data-theme="dark"] .pw-toggle {
+    color: var(--dk-muted);
+}
+
+html[data-theme="dark"] .pw-toggle:hover {
+    color: var(--dk-sky-text);
+}
+
+/* --- action buttons -----------------------------------------------------
+   Base is already a transparent chip; only the light hover tints need dark
+   equivalents. Colours keep their meaning (view/sky, edit/purple,
+   approve/green, reject/red, print/slate). */
+html[data-theme="dark"] .btn-action {
+    color: #a9c0d1;
+    border-color: var(--dk-border);
+}
+
+html[data-theme="dark"] .btn-action.btn-view:hover,
+html[data-theme="dark"] .btn-refresh-icon:hover {
+    background: rgba(83, 197, 241, .18);
+    border-color: var(--dk-sky);
+    color: var(--dk-sky-text);
+}
+
+html[data-theme="dark"] .btn-edit:hover {
+    background: rgba(211, 164, 238, .16);
+    border-color: #8e5bb0;
+    color: #d3a4ee;
+}
+
+html[data-theme="dark"] .btn-approve:hover {
+    background: rgba(126, 226, 168, .16);
+    border-color: #3f9d67;
+    color: var(--dk-green);
+}
+
+html[data-theme="dark"] .btn-complete:hover {
+    background: rgba(255, 209, 102, .14);
+    border-color: #a8842f;
+    color: var(--dk-amber);
+}
+
+html[data-theme="dark"] .btn-reject:hover,
+html[data-theme="dark"] .btn-delete:hover,
+html[data-theme="dark"] .btn-remove-row:hover {
+    background: rgba(255, 154, 154, .14);
+    border-color: #b4555b;
+    color: var(--dk-red);
+}
+
+html[data-theme="dark"] .btn-print:hover {
+    background: rgba(169, 192, 209, .14);
+    border-color: #6f8ba1;
+    color: #cfe0ec;
+}
+
+html[data-theme="dark"] .btn-delete {
+    background: rgba(255, 154, 154, .12);
+    color: var(--dk-red);
+}
+
+html[data-theme="dark"] .btn-remove-row {
+    color: #a9c0d1;
+    border-color: var(--dk-border);
+}
+
+html[data-theme="dark"] .btn-modal-cancel,
+html[data-theme="dark"] .btn-modal-cancel:not(:hover) {
+    background: #24313c;
+    color: var(--dk-text);
+}
+
+html[data-theme="dark"] .btn-modal-delete {
+    background: #b23b3b;
+    color: #ffffff;
+}
+
+html[data-theme="dark"] .btn-photo-pick,
+html[data-theme="dark"] .profile-pw-btn {
+    background: rgba(83, 197, 241, .14);
+    border-color: var(--dk-border);
+    color: var(--dk-sky-text);
+}
+
+html[data-theme="dark"] .btn-photo-pick:hover,
+html[data-theme="dark"] .profile-pw-btn:hover {
+    background: rgba(83, 197, 241, .24);
+    color: #ffffff;
+}
+
+/* Destructive text links (Remove photo) stay red, but at a dark-legible
+   value — the light #c62828 lands at 2.9:1 on a dark card. */
+html[data-theme="dark"] .btn-photo-remove,
+html[data-theme="dark"] .link-danger,
+html[data-theme="dark"] a.clear-link {
+    color: var(--dk-red);
+}
+
+/* --- badges & status chips ----------------------------------------------
+   Same hue families, dark tints, brighter text. */
+html[data-theme="dark"] .badge-pending,
+html[data-theme="dark"] .status-pending,
+html[data-theme="dark"] .status-incomplete,
+html[data-theme="dark"] .badge-low,
+html[data-theme="dark"] .status-low-stock {
+    background: #3a2f10;
+    border-color: #6b5520;
+    color: var(--dk-amber);
+}
+
+html[data-theme="dark"] .badge-approved,
+html[data-theme="dark"] .badge-received,
+html[data-theme="dark"] .badge-complete,
+html[data-theme="dark"] .status-approved,
+html[data-theme="dark"] .status-available,
+html[data-theme="dark"] .status-completed,
+html[data-theme="dark"] .status-received,
+html[data-theme="dark"] .badge-instock,
+html[data-theme="dark"] .status-in-stock,
+html[data-theme="dark"] .chip-complete {
+    background: #12331f;
+    border-color: #1f5334;
+    color: var(--dk-green);
+}
+
+html[data-theme="dark"] .badge-rejected,
+html[data-theme="dark"] .status-rejected,
+html[data-theme="dark"] .status-out,
+html[data-theme="dark"] .badge-out,
+html[data-theme="dark"] .status-out-of-stock {
+    background: #3b1a1d;
+    border-color: #5c2b30;
+    color: var(--dk-red);
+}
+
+/* Staff dashboard's Recent Activity pills. The Admin sheet renders the same
+   rows as plain text, so these only ever appear on a Staff sheet. */
+html[data-theme="dark"] .status-delivered,
+html[data-theme="dark"] .status-returned {
+    background: #10293c;
+    border-color: #1d4f73;
+    color: var(--dk-sky-text);
+}
+
+html[data-theme="dark"] .type-pill {
+    background: rgba(19, 33, 48, .9);
+    border-color: var(--dk-border);
+    color: var(--dk-text);
+}
+
+html[data-theme="dark"] .badge-partial,
+html[data-theme="dark"] .badge-incomplete,
+html[data-theme="dark"] .chip-partial {
+    background: #3a2612;
+    border-color: #6b4520;
+    color: #ffb87a;
+}
+
+html[data-theme="dark"] .badge-issued,
+html[data-theme="dark"] .status-issued,
+html[data-theme="dark"] .badge-imported {
+    background: #10293c;
+    border-color: #1d4f73;
+    color: var(--dk-sky-text);
+}
+
+html[data-theme="dark"] .price-badge {
+    background: rgba(126, 226, 168, .14);
+    color: var(--dk-green);
+}
+
+html[data-theme="dark"] .fund-tag {
+    background: rgba(83, 197, 241, .14);
+    border-color: #1d4f73;
+    color: var(--dk-sky-text);
+}
+
+/* KPI badge boxes: keep the five stage tints, darkened. */
+html[data-theme="dark"] .metric-badge.badge-blue {
+    background: #10293c;
+    border-color: #1d4f73;
+    color: var(--dk-sky-text);
+}
+
+html[data-theme="dark"] .metric-badge.badge-purple {
+    background: #2a1836;
+    border-color: #4d2a63;
+    color: #d3a4ee;
+}
+
+html[data-theme="dark"] .metric-badge.badge-orange {
+    background: #3a2013;
+    border-color: #6b3a1d;
+    color: #ffb07a;
+}
+
+html[data-theme="dark"] .metric-badge.badge-red {
+    background: #3a1618;
+    border-color: #6b2a2e;
+    color: var(--dk-red);
+}
+
+html[data-theme="dark"] .metric-badge.badge-amber {
+    background: #3a2f10;
+    border-color: #6b5520;
+    color: var(--dk-amber);
+}
+
+html[data-theme="dark"] .metric-badge.badge-green {
+    background: #12331f;
+    border-color: #1f5334;
+    color: var(--dk-green);
+}
+
+/* --- alerts ------------------------------------------------------------- */
+html[data-theme="dark"] .alert-success {
+    background: #12331f;
+    color: var(--dk-green);
+}
+
+html[data-theme="dark"] .alert-error {
+    background: #3b1a1d;
+    color: var(--dk-red);
+}
+
+html[data-theme="dark"] .alert-info {
+    background: #10293c;
+    color: var(--dk-sky-text);
+}
+
+html[data-theme="dark"] .approval-notice {
+    background: #3a2f10;
+    border-color: #6b5520;
+    color: var(--dk-amber);
+}
+
+/* --- modals ------------------------------------------------------------- */
+html[data-theme="dark"] .modal-overlay {
+    background: rgba(3, 9, 16, .68);
+}
+
+html[data-theme="dark"] .modal-box,
+html[data-theme="dark"] .compare-modal-box,
+html[data-theme="dark"] .sm-modal-box,
+html[data-theme="dark"] .audit-modal-box {
+    background: var(--dk-surface);
+    border: 1px solid var(--dk-border);
+    box-shadow: 0 18px 45px rgba(0, 0, 0, .55);
+}
+
+html[data-theme="dark"] .pr-modal-header {
+    background: var(--dk-surface);
+}
+
+html[data-theme="dark"] .close-btn,
+html[data-theme="dark"] .modal-box .close-btn {
+    color: var(--dk-muted);
+}
+
+html[data-theme="dark"] .modal-error,
+html[data-theme="dark"] .modal-error-box {
+    color: var(--dk-red);
+}
+
+/* Modal interiors. These only exist while a dialog is open, so the page-level
+   contrast pass never reaches them — they are covered here instead. */
+html[data-theme="dark"] .form-section-card,
+html[data-theme="dark"] .form-section-card.section-1,
+html[data-theme="dark"] .form-section-card.section-2 {
+    background: var(--dk-surface-2);
+    border-color: var(--dk-border);
+}
+
+html[data-theme="dark"] .form-section-card > h4,
+html[data-theme="dark"] .form-section-card.section-1 > h4,
+html[data-theme="dark"] .form-section-card.section-2 > h4 {
+    color: var(--dk-strong);
+    border-color: var(--dk-border-soft);
+}
+
+html[data-theme="dark"] .modal-footer {
+    border-color: var(--dk-border);
+}
+
+html[data-theme="dark"] .footer-total-display,
+html[data-theme="dark"] .delivery-row-total {
+    color: var(--dk-strong);
+}
+
+html[data-theme="dark"] .footer-total-display span {
+    color: var(--dk-green);
+}
+
+/* The product picker hangs off a modal input; left alone it stayed a white
+   slab, which read as a hole punched through the dialog. */
+html[data-theme="dark"] .custom-dropdown-list {
+    background: var(--dk-surface);
+    border-color: var(--dk-sky);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, .5);
+}
+
+html[data-theme="dark"] .custom-dropdown-item {
+    border-bottom-color: var(--dk-border-soft);
+}
+
+html[data-theme="dark"] .custom-dropdown-item:hover {
+    background: var(--dk-hover);
+}
+
+html[data-theme="dark"] .custom-dropdown-item .cd-name {
+    color: var(--dk-strong);
+}
+
+html[data-theme="dark"] .custom-dropdown-item .cd-specs,
+html[data-theme="dark"] .custom-dropdown-empty {
+    color: var(--dk-faint);
+}
+
+html[data-theme="dark"] .custom-dropdown-item .cd-price {
+    background: rgba(126, 226, 168, .14);
+    border-color: #1d4f73;
+    color: var(--dk-green);
+}
+
+html[data-theme="dark"] .cd-stock {
+    background: rgba(83, 197, 241, .14);
+    border-color: #1d4f73;
+    color: var(--dk-sky-text);
+}
+
+html[data-theme="dark"] .stock-info,
+html[data-theme="dark"] .audit-modal-tools,
+html[data-theme="dark"] .audit-empty,
+html[data-theme="dark"] .audit-note {
+    color: var(--dk-muted);
+}
+
+html[data-theme="dark"] .stock-ok {
+    color: var(--dk-green);
+}
+
+html[data-theme="dark"] .stock-low {
+    color: var(--dk-amber);
+}
+
+html[data-theme="dark"] .stock-out,
+html[data-theme="dark"] .audit-note.is-error,
+html[data-theme="dark"] .sm-modal-note.is-error,
+html[data-theme="dark"] .compare-modal-note.is-error {
+    color: var(--dk-red);
+}
+
+html[data-theme="dark"] .audit-full-link {
+    color: var(--dk-sky-text);
+}
+
+html[data-theme="dark"] .audit-table .audit-role {
+    color: var(--dk-faint);
+}
+
+/* --- filter + notification panels --------------------------------------- */
+html[data-theme="dark"] .filter-panel,
+html[data-theme="dark"] .notif-panel {
+    background: var(--dk-surface);
+    border-color: var(--dk-border);
+    box-shadow: 0 18px 50px rgba(0, 0, 0, .55);
+}
+
+html[data-theme="dark"] .filter-panel-title,
+html[data-theme="dark"] .filter-group-label,
+html[data-theme="dark"] .filter-group-title {
+    color: var(--dk-sky-text);
+}
+
+/* The dashboard wraps its defaults in a tinted group box inside the panel. */
+html[data-theme="dark"] .filter-group {
+    background: var(--dk-surface-2);
+    border-color: var(--dk-border-soft);
+}
+
+html[data-theme="dark"] .filter-field input,
+html[data-theme="dark"] .filter-field select {
+    background: var(--dk-surface-3);
+    border-color: var(--dk-border);
+    color: var(--dk-text);
+}
+
+html[data-theme="dark"] .filter-field.is-disabled {
+    opacity: .55;
+}
+
+html[data-theme="dark"] .notif-row {
+    color: var(--dk-text);
+}
+
+html[data-theme="dark"] .notif-row:hover {
+    background: var(--dk-hover);
+}
+
+html[data-theme="dark"] .notif-row strong {
+    color: var(--dk-sky-text);
+}
+
+html[data-theme="dark"] .filter-dropdown-btn {
+    color: var(--dk-text);
+}
+
+/* --- toasts ------------------------------------------------------------- */
+html[data-theme="dark"] #toast-container .toast-card,
+html[data-theme="dark"] .toast-card {
+    background: #16283a;
+    border-color: var(--dk-border);
+    color: var(--dk-text);
+}
+
+html[data-theme="dark"] .toast-card.toast-success,
+html[data-theme="dark"] #toast-container .toast-card.toast-success {
+    background: #12331f;
+    border-color: #1f5334;
+    color: var(--dk-green);
+}
+
+html[data-theme="dark"] .toast-card.toast-error,
+html[data-theme="dark"] .toast-card.toast-danger,
+html[data-theme="dark"] #toast-container .toast-card.toast-error,
+html[data-theme="dark"] #toast-container .toast-card.toast-danger {
+    background: #3b1a1d;
+    border-color: #5c2b30;
+    color: var(--dk-red);
+}
+
+html[data-theme="dark"] .toast-card.toast-info,
+html[data-theme="dark"] #toast-container .toast-card.toast-info {
+    background: #10293c;
+    border-color: #1d4f73;
+    color: var(--dk-sky-text);
+}
+
+html[data-theme="dark"] .toast-close {
+    color: inherit;
+}
+
+html[data-theme="dark"] #toast-container svg.toast-ico-success {
+    background: rgba(126, 226, 168, .16);
+    color: var(--dk-green);
+}
+
+html[data-theme="dark"] #toast-container svg.toast-ico-error {
+    background: rgba(255, 154, 154, .16);
+    color: var(--dk-red);
+}
+
+html[data-theme="dark"] #toast-container svg.toast-ico-info {
+    background: rgba(83, 197, 241, .16);
+    color: var(--dk-sky-text);
+}
+
+/* --- reports module ----------------------------------------------------- */
+html[data-theme="dark"] .report-card,
+html[data-theme="dark"] .lookup-card,
+html[data-theme="dark"] .dossier-head,
+html[data-theme="dark"] .dossier-card {
+    background: var(--glass-panel-strong);
+    border-color: var(--glass-border);
+    box-shadow: var(--glass-shadow);
+}
+
+html[data-theme="dark"] .report-card:hover {
+    border-color: var(--dk-sky);
+    box-shadow: 0 10px 24px rgba(83, 197, 241, .18);
+}
+
+html[data-theme="dark"] .report-card-icon,
+html[data-theme="dark"] .dossier-head .dossier-icon {
+    background: rgba(83, 197, 241, .14);
+    border-color: #1d4f73;
+    color: var(--dk-sky-text);
+}
+
+html[data-theme="dark"] .report-card-body strong,
+html[data-theme="dark"] .lookup-card h2,
+html[data-theme="dark"] .dossier-head h2,
+html[data-theme="dark"] .dossier-card h3 {
+    color: var(--dk-strong);
+}
+
+html[data-theme="dark"] .report-card-body span,
+html[data-theme="dark"] .lookup-card p,
+html[data-theme="dark"] .dossier-head .dossier-date {
+    color: var(--dk-muted);
+}
+
+html[data-theme="dark"] .report-group-title,
+html[data-theme="dark"] .dossier-head .dossier-kind {
+    color: var(--dk-faint);
+}
+
+html[data-theme="dark"] .dossier-meta .meta-label {
+    color: var(--dk-faint);
+}
+
+html[data-theme="dark"] .dossier-meta .meta-value {
+    color: var(--dk-text);
+}
+
+html[data-theme="dark"] .dossier-table tfoot td {
+    background: var(--dk-surface-2);
+    color: var(--dk-strong);
+}
+
+html[data-theme="dark"] .fulfill-bar,
+html[data-theme="dark"] .tp-bar,
+html[data-theme="dark"] #view-modal-content .fulfill-bar {
+    background: var(--dk-border-soft);
+}
+
+html[data-theme="dark"] .related-row .related-number,
+html[data-theme="dark"] .candidate-row .candidate-number {
+    color: var(--dk-sky-text);
+}
+
+html[data-theme="dark"] .related-row .related-relation,
+html[data-theme="dark"] .candidate-row .candidate-kind,
+html[data-theme="dark"] .candidate-row .candidate-date {
+    color: var(--dk-muted);
+}
+
+html[data-theme="dark"] .qty-in,
+html[data-theme="dark"] .sm-in {
+    color: var(--dk-green);
+}
+
+html[data-theme="dark"] .qty-out,
+html[data-theme="dark"] .sm-out {
+    color: var(--dk-red);
+}
+
+html[data-theme="dark"] .empty-state {
+    color: var(--dk-muted);
+}
+
+html[data-theme="dark"] .empty-state .empty-action {
+    color: var(--dk-sky-text);
+}
+
+/* Pagers (both the module lists and the registers). */
+html[data-theme="dark"] .pager-bar {
+    border-top-color: var(--dk-border-soft);
+    color: var(--dk-muted);
+}
+
+html[data-theme="dark"] .pager-summary strong {
+    color: var(--dk-strong);
+}
+
+html[data-theme="dark"] .pager-btn {
+    background: var(--dk-surface);
+    border-color: var(--dk-border);
+    color: var(--dk-text);
+}
+
+html[data-theme="dark"] a.pager-btn:hover {
+    background: var(--dk-sky);
+    border-color: var(--dk-sky);
+    color: #ffffff;
+}
+
+html[data-theme="dark"] .pager-btn.is-current {
+    background: rgba(83, 197, 241, .18);
+    border-color: var(--dk-sky);
+    color: var(--dk-sky-text);
+}
+
+html[data-theme="dark"] .pager-size select {
+    background: var(--dk-surface);
+    border-color: var(--dk-border);
+    color: var(--dk-text);
+}
+
+/* --- audit / stock-movement / compare modals ---------------------------- */
+html[data-theme="dark"] .audit-modal {
+    background: rgba(3, 9, 16, .68);
+}
+
+html[data-theme="dark"] .sm-modal {
+    background: rgba(3, 9, 16, .68);
+}
+
+html[data-theme="dark"] .audit-modal-head,
+html[data-theme="dark"] .sm-modal-head,
+html[data-theme="dark"] .audit-modal-foot,
+html[data-theme="dark"] .sm-modal-foot {
+    border-color: var(--dk-border-soft);
+}
+
+html[data-theme="dark"] .audit-modal-count,
+html[data-theme="dark"] .sm-modal-count {
+    background: var(--dk-surface-2);
+    border-color: var(--dk-border);
+    color: var(--dk-muted);
+}
+
+html[data-theme="dark"] .sm-modal-note,
+html[data-theme="dark"] .audit-modal-note {
+    color: var(--dk-muted);
+}
+
+html[data-theme="dark"] .sm-table tfoot td {
+    background: var(--dk-surface-2);
+    color: var(--dk-strong);
+}
+
+html[data-theme="dark"] .sm-muted {
+    color: var(--dk-muted);
+}
+
+html[data-theme="dark"] .sm-none {
+    color: #5f7488;
+}
+
+html[data-theme="dark"] .sm-balance {
+    color: var(--dk-strong);
+}
+
+html[data-theme="dark"] .sm-empty {
+    color: var(--dk-muted);
+}
+
+html[data-theme="dark"] .sm-source-iar {
+    background: #12331f;
+    border-color: #1f5334;
+    color: var(--dk-green);
+}
+
+html[data-theme="dark"] .sm-source-withdrawal {
+    background: #10293c;
+    border-color: #1d4f73;
+    color: var(--dk-sky-text);
+}
+
+html[data-theme="dark"] .sm-source-return {
+    background: #3a2f10;
+    border-color: #6b5520;
+    color: var(--dk-amber);
+}
+
+html[data-theme="dark"] .sm-source-return-unserviceable {
+    background: #24313c;
+    border-color: var(--dk-border);
+    color: var(--dk-muted);
+}
+
+html[data-theme="dark"] .audit-table thead th {
+    background: var(--dk-sky);
+    color: #ffffff;
+}
+
+/* --- chart chrome -------------------------------------------------------
+   Chart.js canvases are repainted by dashboard_charts.js on
+   cpsc:themechange; these are the HTML pieces beside them. */
+html[data-theme="dark"] .y-axis-tick,
+html[data-theme="dark"] .chart-legend-item {
+    color: #a9c0d1;
+}
+
+html[data-theme="dark"] .chart-empty .empty-icon {
+    color: #5f7488;
+}
+
+/* --- scrollbars --------------------------------------------------------- */
+html[data-theme="dark"] .scroll-panel::-webkit-scrollbar-thumb,
+html[data-theme="dark"] .table-scroll-mirror::-webkit-scrollbar-thumb,
+html[data-theme="dark"] .rpt-scroll-mirror::-webkit-scrollbar-thumb {
+    background: #2b4a63;
+}
+
+html[data-theme="dark"] .scroll-panel::-webkit-scrollbar-thumb:hover,
+html[data-theme="dark"] .table-scroll-mirror::-webkit-scrollbar-thumb:hover,
+html[data-theme="dark"] .rpt-scroll-mirror::-webkit-scrollbar-thumb:hover {
+    background: #3b6485;
+}
+
+/* Scrollbar track for the page itself (Chromium). */
+html[data-theme="dark"] ::-webkit-scrollbar {
+    width: 12px;
+    height: 12px;
+}
+
+html[data-theme="dark"] ::-webkit-scrollbar-track {
+    background: #0b1a27;
+}
+
+html[data-theme="dark"] ::-webkit-scrollbar-thumb {
+    background: #2b4a63;
+    border-radius: 8px;
+}
+
+/* --- dashboard skeleton (post-login loading frame) ----------------------
+   The skeleton paints its own light surfaces and is on screen for the first
+   1.2 s after login, so leaving it light is the first thing a dark user sees.
+   The inline #cbd5e1 blocks are handled by the remap block below. */
+html[data-theme="dark"] #skeleton-overlay {
+    background: var(--glass-bg-mid);
+}
+
+html[data-theme="dark"] .skeleton-sidebar {
+    background: var(--glass-sidebar);
+    border-color: var(--glass-border);
+}
+
+html[data-theme="dark"] .skeleton-header {
+    background: var(--glass-header);
+    border-color: var(--glass-border);
+}
+
+html[data-theme="dark"] .skeleton-block {
+    background: linear-gradient(90deg, #1b2c3c 25%, #2a4257 50%, #1b2c3c 75%);
+    background-size: 200% 100%;
+}
+
+/* --- auth pages (login / sign up / reset password) ----------------------
+   Standalone pages: no glass layer and no sidebar. The sky info panel and the
+   sky primary buttons keep the approved accent; every white or pale surface
+   is re-mapped here so the sign-in screen follows the same stored preference
+   as the Admin sheets. Print is not involved (no auth page prints). */
+html[data-theme="dark"] body.auth-page {
+    background-color: #0a1520;
+}
+
+html[data-theme="dark"] .auth-page .container,
+html[data-theme="dark"] .auth-page .card {
+    background-color: var(--dk-surface);
+    border: 1px solid var(--dk-border);
+    box-shadow: 0 18px 40px rgba(0, 0, 0, .55);
+}
+
+html[data-theme="dark"] .auth-page .form-section {
+    background-color: transparent;
+}
+
+html[data-theme="dark"] .auth-page .form-container h2,
+html[data-theme="dark"] .auth-page .card h2 {
+    color: var(--dk-strong);
+}
+
+html[data-theme="dark"] .auth-page .subtitle,
+html[data-theme="dark"] .auth-page p.sub,
+html[data-theme="dark"] .auth-page .field-hint {
+    color: var(--dk-muted);
+}
+
+html[data-theme="dark"] .auth-page .input-group label {
+    color: var(--dk-muted);
+}
+
+/* The page sheets tint the focused label navy (#0277bd), which disappears on
+   a dark surface. */
+html[data-theme="dark"] .auth-page .input-group:focus-within label {
+    color: var(--dk-sky-text);
+}
+
+html[data-theme="dark"] .auth-page .input-wrapper,
+html[data-theme="dark"] .auth-page .input-box,
+html[data-theme="dark"] .auth-page .fx21-field > input {
+    background-color: var(--dk-surface-3);
+    border-color: var(--dk-border);
+    color: var(--dk-text);
+}
+
+html[data-theme="dark"] .auth-page .input-wrapper:hover,
+html[data-theme="dark"] .auth-page .input-wrapper:focus-within,
+html[data-theme="dark"] .auth-page .input-box:hover,
+html[data-theme="dark"] .auth-page .input-box:focus,
+html[data-theme="dark"] .auth-page .fx21-field > input:hover,
+html[data-theme="dark"] .auth-page .fx21-field > input:focus {
+    background-color: var(--dk-surface-2);
+    border-color: var(--dk-sky);
+}
+
+/* The sign-in field wraps its <input>: the wrapper owns the surface, so the
+   input inside it must stay transparent or the hover/focus change is hidden. */
+html[data-theme="dark"] .auth-page .input-wrapper input {
+    background: transparent;
+    color: var(--dk-text);
+}
+
+html[data-theme="dark"] .auth-page .form-container input:-webkit-autofill,
+html[data-theme="dark"] .auth-page .form-container input:-webkit-autofill:hover,
+html[data-theme="dark"] .auth-page .form-container input:-webkit-autofill:focus,
+html[data-theme="dark"] .auth-page .input-wrapper:focus-within input:-webkit-autofill {
+    -webkit-box-shadow: 0 0 0 100px var(--dk-surface-2) inset;
+    -webkit-text-fill-color: var(--dk-text);
+    caret-color: var(--dk-text);
+}
+
+html[data-theme="dark"] .auth-page .forgot-pass {
+    color: var(--dk-muted);
+}
+
+html[data-theme="dark"] .auth-page .forgot-pass:hover,
+html[data-theme="dark"] .auth-page .back-link {
+    color: var(--dk-sky-text);
+}
+
+html[data-theme="dark"] .auth-page .pw-meter {
+    background: var(--dk-surface-3);
+}
+
+/* Inline auth alerts fade in; tint them rather than leaving a pale bar. */
+html[data-theme="dark"] .auth-page .alert-message {
+    background: rgba(255, 154, 154, .12);
+    border-color: #6b3030;
+    color: #ffb4b4;
+}
+
+html[data-theme="dark"] .auth-page .alert-success {
+    background: rgba(126, 226, 168, .12);
+    border-color: #2c5a41;
+    color: var(--dk-green);
+}
+
+/* === Inline-style remaps =================================================
+   The 14 Admin templates carry inline light colours on inputs, info/warning
+   panels, detail grids and status chips. Rewriting every markup block would
+   risk the backend-binding law for no visual gain, so the dark layer remaps
+   the exact literal values instead. Attribute selectors match on the style
+   string; `!important` is required because inline styles outrank sheets. */
+html[data-theme="dark"] [style*="background:#f8fcff"],
+html[data-theme="dark"] [style*="background: #f8fcff"],
+html[data-theme="dark"] [style*="background:#e8f4fd"],
+html[data-theme="dark"] [style*="background: #e8f4fd"] {
+    background: var(--dk-surface-3) !important;
+    border-color: var(--dk-border) !important;
+    color: var(--dk-text) !important;
+}
+
+html[data-theme="dark"] [style*="background-color:#e9ecef"],
+html[data-theme="dark"] [style*="background-color: #e9ecef"] {
+    background-color: #1b2b39 !important;
+    color: var(--dk-muted) !important;
+}
+
+html[data-theme="dark"] [style*="background:#fff8e1"],
+html[data-theme="dark"] [style*="background: #fff8e1"],
+html[data-theme="dark"] [style*="background:#fff3cd"],
+html[data-theme="dark"] [style*="background: #fff3cd"],
+html[data-theme="dark"] [style*="background:#fffaf2"],
+html[data-theme="dark"] [style*="background: #fffaf2"],
+html[data-theme="dark"] [style*="background:#fffaf0"],
+html[data-theme="dark"] [style*="background: #fffaf0"],
+html[data-theme="dark"] [style*="background:#fff4e5"],
+html[data-theme="dark"] [style*="background: #fff4e5"] {
+    background: #3a2f10 !important;
+    border-color: #6b5520 !important;
+    color: var(--dk-amber) !important;
+}
+
+html[data-theme="dark"] [style*="background:#e8f5e9"],
+html[data-theme="dark"] [style*="background: #e8f5e9"],
+html[data-theme="dark"] [style*="background:#d4edda"],
+html[data-theme="dark"] [style*="background: #d4edda"] {
+    background: #12331f !important;
+    border-color: #1f5334 !important;
+    color: var(--dk-green) !important;
+}
+
+html[data-theme="dark"] [style*="background:#fdecea"],
+html[data-theme="dark"] [style*="background: #fdecea"],
+html[data-theme="dark"] [style*="background:#fdf2f2"],
+html[data-theme="dark"] [style*="background: #fdf2f2"],
+html[data-theme="dark"] [style*="background:#fdf6f6"],
+html[data-theme="dark"] [style*="background: #fdf6f6"],
+html[data-theme="dark"] [style*="background:#f8d7da"],
+html[data-theme="dark"] [style*="background: #f8d7da"] {
+    background: #3b1a1d !important;
+    border-color: #5c2b30 !important;
+    color: var(--dk-red) !important;
+}
+
+html[data-theme="dark"] [style*="background: #cbd5e1"],
+html[data-theme="dark"] [style*="background:#cbd5e1"] {
+    background: #24384a !important;
+}
+
+/* White inline surfaces: the add/edit line selects in the return dialogs. */
+html[data-theme="dark"] [style*="background:#ffffff"],
+html[data-theme="dark"] [style*="background: #ffffff"] {
+    background: var(--dk-surface-3) !important;
+    color: var(--dk-text) !important;
+}
+
+/* Inline borders that belong to the light input language. */
+html[data-theme="dark"] [style*="border:1.5px solid #d0dbe5"],
+html[data-theme="dark"] [style*="border: 1.5px solid #d0dbe5"] {
+    border-color: var(--dk-border) !important;
+}
+
+html[data-theme="dark"] [style*="border:1px solid #ccc"],
+html[data-theme="dark"] [style*="border: 1px solid #ccc"] {
+    border-color: var(--dk-border) !important;
+}
+
+html[data-theme="dark"] [style*="border:1px solid #e2f0fb"],
+html[data-theme="dark"] [style*="border: 1px solid #e2f0fb"] {
+    border-color: var(--dk-border) !important;
+}
+
+/* Inline text colours. Kept last in the remap block so a panel's semantic
+   colour (set above) is not washed back to plain text by a child span. */
+html[data-theme="dark"] [style*="color:#0d233a"],
+html[data-theme="dark"] [style*="color: #0d233a"],
+html[data-theme="dark"] [style*="color:#0d47a1"],
+html[data-theme="dark"] [style*="color: #0d47a1"] {
+    color: var(--dk-strong) !important;
+}
+
+html[data-theme="dark"] [style*="color:#333"],
+html[data-theme="dark"] [style*="color: #333"],
+html[data-theme="dark"] [style*="color:#444"],
+html[data-theme="dark"] [style*="color: #444"],
+html[data-theme="dark"] [style*="color:#555"],
+html[data-theme="dark"] [style*="color: #555"],
+html[data-theme="dark"] [style*="color:#666"],
+html[data-theme="dark"] [style*="color: #666"] {
+    color: var(--dk-text) !important;
+}
+
+html[data-theme="dark"] [style*="color:#888"],
+html[data-theme="dark"] [style*="color: #888"],
+html[data-theme="dark"] [style*="color:#6b7d8f"],
+html[data-theme="dark"] [style*="color: #6b7d8f"] {
+    color: var(--dk-muted) !important;
+}
+
+html[data-theme="dark"] [style*="color:#2e7d32"],
+html[data-theme="dark"] [style*="color: #2e7d32"] {
+    color: var(--dk-green) !important;
+}
+
+html[data-theme="dark"] [style*="color:#c62828"],
+html[data-theme="dark"] [style*="color: #c62828"] {
+    color: var(--dk-red) !important;
+}
+
+html[data-theme="dark"] [style*="color:#ef6c00"],
+html[data-theme="dark"] [style*="color: #ef6c00"] {
+    color: #ffb07a !important;
+}
+
+/* --- print safety -------------------------------------------------------
+   Every official print sheet is its own document and never loads this file.
+   This only covers Ctrl+P on an Admin screen: light paper, dark ink. */
+@media print {
+    html[data-theme="dark"] {
+        color-scheme: light;
+    }
+
+    html[data-theme="dark"] body,
+    html[data-theme="dark"] .main-wrapper,
+    html[data-theme="dark"] .dashboard-card-container,
+    html[data-theme="dark"] .control-card,
+    html[data-theme="dark"] .toolbelt-container,
+    html[data-theme="dark"] .table-card,
+    html[data-theme="dark"] .chart-box,
+    html[data-theme="dark"] .metric-card,
+    html[data-theme="dark"] .modal-box {
+        background: #ffffff !important;
+        color: #111111 !important;
+        box-shadow: none !important;
+    }
+
+    html[data-theme="dark"] body::before,
+    html[data-theme="dark"] body::after {
+        display: none !important;
+    }
+
+    html[data-theme="dark"] h1,
+    html[data-theme="dark"] h2,
+    html[data-theme="dark"] h3,
+    html[data-theme="dark"] p,
+    html[data-theme="dark"] span,
+    html[data-theme="dark"] label,
+    html[data-theme="dark"] td,
+    html[data-theme="dark"] th,
+    html[data-theme="dark"] a {
+        color: #111111 !important;
+    }
+
+    html[data-theme="dark"] input,
+    html[data-theme="dark"] select,
+    html[data-theme="dark"] textarea {
+        background: #ffffff !important;
+        color: #111111 !important;
+        border-color: #cccccc !important;
+    }
+}

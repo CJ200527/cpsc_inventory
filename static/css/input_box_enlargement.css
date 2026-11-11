@@ -8,6 +8,14 @@
    plus the PR/Delivery modal button styles.
    ========================================================================== */
 
+/* ---------------------------------------------------------------------------
+   STUDY NOTES — the PR item-row focus highlight and the green/red modal button hovers.
+   Linked by: the PR pages and most module/report pages that carry item tables
+   CHANGE HERE: the focus shadow strength and the button gradient stops.
+                It only styles the PR item-row controls and modal buttons - broad selectors
+   WATCH OUT:   here will leak onto other tables.
+   --------------------------------------------------------------------------- */
+
 /* --- Base transition: PR item-row controls ONLY (color/shadow, no scale) --- */
 #pr-items-body input[type="text"],
 #pr-items-body input[type="number"],

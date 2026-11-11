@@ -1,3 +1,20 @@
+{# =========================================================================
+   FILE: error_page.html
+   ROUTES: 403 / 404 / 500 handlers in App.py
+   
+   WHAT THIS PAGE DOES
+     One self-contained error sheet used for all three codes. It loads no
+     sprite scripts and no glass theme, and it deliberately stays LIGHT even
+     in a dark session (only the code, heading and message change).
+   
+   CHANGE HERE
+     - The wording per code -> the handler in App.py that passes heading/text.
+     - The 'back to dashboard' link target -> the same handler.
+   
+   WATCH OUT
+     - Do not link the dark layer here. The error pages are excluded by the
+       test suite for a reason.
+   ========================================================================= #}
 <!DOCTYPE html>
 <html lang="en">
 <head>

@@ -1,13 +1,61 @@
-"""crud_returns.py — Return Slip Workflow (finalized schema)
-Unserviceable: record only, no stock change. Saved for history + admin audit.
-Serviceable: restocks (current_stock += qty) on approval, log Return movement.
-Staff creates return linked to Approved withdrawal (withdraw_id optional).
-Admin approves/rejects. Unserviceable logged as Return-Unserviceable (0 change).
+"""crud_returns.py — Return Slip data layer.
+
+WHAT THIS FILE DOES
+    Everything behind the Return screen. A return slip records items coming
+    BACK to the stockroom, optionally linked to the RIS (withdrawal) that took
+    them out. The condition of each line decides whether stock comes back.
+
+WHO CALLS IT
+    App.py: /returns and /admin/returns (list), /returns/create,
+    /admin/returns/approve/<id>, /admin/returns/reject/<id>,
+    /admin/returns/edit/<id>, /returns/delete/<id>, plus crud_reports.py.
+
+FUNCTION MAP
+    1. generate_return_number ....... next RET-YYYY-MM-DD-NNN (daily sequence)
+    2. get_issued_withdrawals ....... RIS list with something still returnable
+    3. get_return_products .......... product picker for a direct return
+    4. create_return ................ Step 1: record a return (Pending)
+    5. get_all_returns .............. list screen
+    6. get_return_details ........... one slip header + lines (view modal/print)
+    7. approve_return ............... restock Serviceable lines
+    8. reject_return ................ Pending -> Rejected
+    9. update_return ................ edit a Pending slip (qty/condition only)
+   10. delete_return ................ delete a Pending slip only
+
+THE CONDITION RULE (the one thing to understand here)
+    Serviceable   -> NO stock change at creation. An Admin approval adds the
+                     quantity back: current_stock += qty, stock_movements row
+                     with reference_type='Return' and quantity_change = +qty.
+    Unserviceable -> the items are broken/consumed; they never enter stock.
+                     The slip AUTO-APPROVES at creation (no Admin click) and
+                     still logs a stock_movements row with
+                     reference_type='Return-Unserviceable' and change 0, so the
+                     event is traceable without inflating stock.
+    If EVERY line is Unserviceable the whole slip auto-approves.
+
+CHANGE HERE (values you are most likely to want to change)
+    * STOCK_COL ...................... the products column that holds stock.
+    * Return number shape ............ generate_return_number(), "RET-%Y-%m-%d".
+    * Which categories can be returned  get_issued_withdrawals(): currently
+                                         p.category IN ('Tools','Equipment').
+    * The condition labels ........... ('Serviceable','Unserviceable') in
+                                         create_return / update_return.
+
+WATCH OUT
+    * Only Pending slips can be edited, rejected or deleted. An approved slip
+      has already changed stock, so it is immutable history.
+    * A Serviceable return can never exceed: issued quantity minus what was
+      already returned (when linked to an RIS), or the current stock (when
+      returning directly).
+    * quantity_change is POSITIVE (+qty) for Serviceable returns and exactly 0
+      for Unserviceable ones. The stock movement report depends on this.
+    * No DDL here: tables are `return` and `return_items`.
 """
 
 from core.db import get_db_connection
 from datetime import datetime
 
+# CHANGE HERE: the products column that stores stock for this module.
 STOCK_COL = "current_stock"
 
 def _return_items_has_details(cur):
@@ -28,6 +76,7 @@ def generate_return_number():
     try:
         conn = get_db_connection()
         cur = conn.cursor()
+        # CHANGE HERE: the return number shape. Sequence restarts each day.
         prefix = datetime.now().strftime("RET-%Y-%m-%d")
         cur.execute("SELECT COUNT(*) FROM `return` WHERE return_number LIKE %s;", (prefix + "-%",))
         count = cur.fetchone()[0] + 1
@@ -44,6 +93,13 @@ def generate_return_number():
             except: pass
 
 def get_issued_withdrawals():
+    """Approved RIS records that still have something returnable.
+
+    CHANGE HERE: the category filter ('Tools','Equipment') is the business rule
+    "only tools and equipment are returnable" — consumables are used up.
+    The EXISTS clause also skips any line whose quantity has already been
+    fully returned, so the picker never offers a finished RIS.
+    """
     conn=None; cur=None
     try:
         conn=get_db_connection()
@@ -83,6 +139,7 @@ def get_issued_withdrawals():
             except: pass
 
 def get_return_products():
+    """Every active product, for a DIRECT return (no RIS reference)."""
     conn=None; cur=None
     try:
         conn=get_db_connection()
@@ -211,6 +268,9 @@ def create_return(user_id, return_number, withdraw_id, department, reason, date_
                     VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
                 """, (rid, pid, iname, qty, cond, unit, price, total))
         conn.commit()
+        # Unserviceable items never re-enter stock, so an all-Unserviceable slip
+        # is history the moment it is saved: auto-approve it and log a 0-change
+        # movement per line. (Serviceable slips stay Pending for Admin approval.)
         all_unserv = all(it.get('condition_status','Serviceable')=='Unserviceable' for it in items_list)
         if all_unserv:
             cur.execute("UPDATE `return` SET status='Approved', approved_by=%s WHERE return_id=%s", (user_id, rid))
@@ -296,6 +356,10 @@ def get_all_returns(search_query="", status_filter="All", user_id=None,
             except: pass
 
 def get_return_details(return_id):
+    """One return slip for the view modal / print: (header, [lines]).
+
+    Returns (None, []) when the id is unknown or the read fails.
+    """
     conn=None; cur=None
     try:
         conn=get_db_connection()
@@ -335,6 +399,11 @@ def get_return_details(return_id):
             except: pass
 
 def approve_return(return_id, admin_user_id):
+    """Approve a Pending return: restock Serviceable lines, log every line.
+
+    Serviceable   -> current_stock += qty, movement +qty ('Return').
+    Unserviceable -> stock untouched, movement 0 ('Return-Unserviceable').
+    """
     conn=None; cur=None
     try:
         conn=get_db_connection()

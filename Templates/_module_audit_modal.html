@@ -1,3 +1,21 @@
+{# =========================================================================
+   FILE: _module_audit_modal.html  (shared partial)
+   USED BY: the 12 module pages + both report registers
+   
+   WHAT THIS PARTIAL DOES
+     The shell of the per-module Audit modal: fixed body-level overlay, an
+     empty body that js/module_audit.js fills from GET /audit/events, and a
+     footer (Admin gets 'Open full audit log'). Nothing is fetched until the
+     modal is opened, and nothing is cached afterwards.
+   
+   CHANGE HERE
+     - How many rows the modal shows (50) -> _MODULE_AUDIT_LIMIT in App.py.
+     - Which routes belong to which module -> AUDIT_AREAS in crud_audit.py.
+   
+   WATCH OUT
+     - The overlay must stay a direct child of the body, never inside a card.
+     - /admin/users deliberately has no trigger and no include.
+   ========================================================================= #}
 <!-- MODULE AUDIT MODAL (body level, read-only, fed by /audit/events) -->
 <div class="audit-modal" id="module-audit-modal" aria-hidden="true"
      data-fragment-url="{{ url_for('audit_events_fragment') }}">
