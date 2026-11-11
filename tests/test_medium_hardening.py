@@ -40,7 +40,7 @@ class PrStatusGuardTests(unittest.TestCase):
 
 class SchemaMigrationTests(unittest.TestCase):
     def setUp(self):
-        self.source = (ROOT / "Tables" / "ADD_PERFORMANCE_INDEXES.py").read_text(encoding="utf-8")
+        self.source = (ROOT / "maintenance" / "ADD_PERFORMANCE_INDEXES.py").read_text(encoding="utf-8")
 
     def test_username_is_unique_and_listed(self):
         self.assertIn('("users", "uq_users_username", ["username"], True)', self.source)

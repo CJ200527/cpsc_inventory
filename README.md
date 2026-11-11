@@ -46,7 +46,7 @@ CPSC INVENTORY FRESH/
 ├─ assets/
 │  └─ PR_Import_Template.xlsx # reference copy; the app builds it in memory
 ├─ CRUD_Operations/          # crud_*.py data layer
-├─ Tables/                   # DB setup, indexes, seed/unseed, cleanup, verifiers
+├─ maintenance/                   # DB setup, indexes, seed/unseed, cleanup, verifiers
 ├─ Templates/                # Jinja pages (Admin / Staff / reports / prints)
 ├─ static/                   # CSS, JS, icons, images, uploaded avatars
 ├─ tests/                    # stdlib unittest suite (no database needed)
@@ -57,7 +57,7 @@ CPSC INVENTORY FRESH/
 ```
 
 Run every command from the project root (`python App.py`,
-`python scripts\run_production.py`, `python Tables\...`) so the `core` package
+`python scripts\run_production.py`, `python maintenance\...`) so the `core` package
 and the CRUD modules resolve without extra path setup.
 
 ---
@@ -113,7 +113,7 @@ and the CRUD modules resolve without extra path setup.
 - **Change Password is a warning, not a form.** It opens a body-level modal explaining that the session ends; Okay posts to `/settings/change-password`, which clears the session and lands on `/forgot_password`, where username + contact are verified before the reset. Both settings sheets load `admin_settings.css`, which owns `.hidden`, `.modal-overlay` and `.modal-box` — the Staff shell's stylesheet defines none of them, so that file is what keeps the modal hidden until opened and centred when it is.
 - **Backend:** `crud_settings.py` — `ensure_settings_table()`, `init_default_settings()` (runs at startup), `get_all_settings()`, `get_setting(key)`, `save_settings(settings_dict)`, `get_reorder_thresholds()`, `effective_reorder_for(category)`. `crud_users.py` — `ensure_user_profile_columns()`, `get_user_profile()`, `update_own_profile()`, `set_profile_picture()`.
 - **Accessible from every sidebar** via a Settings entry under OTHERS (admin: Product · Report · Users · Audit Log · Settings; staff: Product · Report · Settings). `_settings_home()` makes every settings redirect role-aware — Admin → `/admin/settings`, Staff → `/staff/settings` — and `/staff/settings` renders the profile card only, reusing the admin write endpoints.
-- **Live check:** `python Tables/VERIFY_Settings_Profile.py` (52 assertions — render, saves, role freeze, duplicate username, contact validation, upload accept/reject at the 10 MB cap, file replacement cleanup, header propagation, settings allowlist, password flow). It snapshots and restores every row it touches **and the original avatar file's bytes**. For the Staff sheet also confirm four things by hand: anonymous → `/login`, Admin → `/admin/settings`, Staff → 200 with the Settings pill active, and a save that lands back on `/staff/settings`.
+- **Live check:** `python maintenance/VERIFY_Settings_Profile.py` (52 assertions — render, saves, role freeze, duplicate username, contact validation, upload accept/reject at the 10 MB cap, file replacement cleanup, header propagation, settings allowlist, password flow). It snapshots and restores every row it touches **and the original avatar file's bytes**. For the Staff sheet also confirm four things by hand: anonymous → `/login`, Admin → `/admin/settings`, Staff → 200 with the Settings pill active, and a save that lands back on `/staff/settings`.
 
 ### 9. Reports
 
@@ -127,7 +127,7 @@ and the CRUD modules resolve without extra path setup.
 - **Record dossier:** `/reports/record?q=PR-049` resolves exact numbers first, then short/bare sequences, and lists **every** candidate when a short form legitimately matches several documents. The dossier shows the header, line items, the status chain, related documents (PR ⇄ IAR, RIS ⇄ Return) and PR fulfilment per line, with two actions: the official print sheet and the module list at `?open=<id>`.
 - **Compare Selected opens a modal, not a new page.** Selecting two or more PRs and clicking **Compare Selected** pops up the merged Requested-vs-Received table in a body-level modal — Close button, Esc or backdrop closes it, and it carries **Print Comparison**. The page never reloads and the ledger below is never pushed down; the table is fetched from `/reports/comparative/compare?ids=…`, which also refuses fewer than two ids and non-dual-approved PRs. A bookmarked `?ids=` URL still renders the same table inline, from one shared partial.
 - **Print = one shared A4 sheet** for all six registers: college header, report/period/record-count/generated-on/generated-by/filters block, repeating `thead`, `tfoot` totals, system footer. Print preview and Save-as-PDF are available, and every register also has **Export CSV** (the download button beside Print). The CSV is built from the same report context as the screen and print sheet, so it always contains the **full filtered set**, not just the visible page: UTF-8 with a BOM (Excel opens it cleanly), CRLF line endings, quoted cells, totals as a final `TOTAL` row, and a formula-injection guard on text cells (`=`, `+`, `-`, `@`, tab and CR are prefixed with an apostrophe; numbers stay numeric). Each export is recorded in the audit trail.
-- **Live check:** `python Tables/VERIFY_Reports.py` (164 read-only GET assertions, no writes): both roles on hub, all six registers and their print sheets, KPI cards and back button in the right order, nav resume plus `?menu=1`, unknown kind → 404, anonymous → `/login`, the legacy comparative routes still resolve, print sheets carry the period label and generated-by line, a real PR/IAR/RIS/Return number resolves to the right dossier, the compare modal fragment returns the merged table (and refuses fewer than two ids), and an empty custom range renders the empty state. The Inventory Ledger's separate history modal has its own read-only sheet: `python Tables/VERIFY_Inventory_Movements.py` (57 checks — route guards, both inventory sheets, the fragment's count matched against the `stock_movements` table, hub sprite glyphs, and the clip-pan scroll contract).
+- **Live check:** `python maintenance/VERIFY_Reports.py` (164 read-only GET assertions, no writes): both roles on hub, all six registers and their print sheets, KPI cards and back button in the right order, nav resume plus `?menu=1`, unknown kind → 404, anonymous → `/login`, the legacy comparative routes still resolve, print sheets carry the period label and generated-by line, a real PR/IAR/RIS/Return number resolves to the right dossier, the compare modal fragment returns the merged table (and refuses fewer than two ids), and an empty custom range renders the empty state. The Inventory Ledger's separate history modal has its own read-only sheet: `python maintenance/VERIFY_Inventory_Movements.py` (57 checks — route guards, both inventory sheets, the fragment's count matched against the `stock_movements` table, hub sprite glyphs, and the clip-pan scroll contract).
 
 ### 10. Audit Trail (per-module modal + full log)
 
@@ -184,10 +184,10 @@ and the CRUD modules resolve without extra path setup.
 
 4.  **Configure Database**
     - App auto-creates `production_inventory_db` on first run via `core/db.py:get_db_connection()` (catches `1049` → `CREATE DATABASE`).
-    - Manual alternative: `python Tables/Database_Tables.py`
+    - Manual alternative: `python maintenance/Database_Tables.py`
     - **Recommended (stops the app running as `root`):**
       ```bash
-      python Tables/SETUP_APP_DB_USER.py
+      python maintenance/SETUP_APP_DB_USER.py
       ```
       Creates the `cpsc_app` MySQL user with a random password, grants it only
       what this database needs (`SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER,
@@ -199,7 +199,7 @@ and the CRUD modules resolve without extra path setup.
       Deleting the JSON file is the one-step rollback to the old behaviour.
     - **Add the performance indexes (once per database):**
       ```bash
-      python Tables/ADD_PERFORMANCE_INDEXES.py
+      python maintenance/ADD_PERFORMANCE_INDEXES.py
       ```
       Adds 8 indexes (including the `users.username` UNIQUE key) and is safe to
       re-run — anything already present is skipped. It **refuses the unique key
@@ -224,13 +224,13 @@ and the CRUD modules resolve without extra path setup.
 
 ```bash
 # Keep the catalog (users + products kept, stock zeroed, retained products deactivated)
-python Tables/PR_Delivery_Inventory_Withdraw_Return_Record_Clean.py
+python maintenance/PR_Delivery_Inventory_Withdraw_Return_Record_Clean.py
 
 # Full reset (also clears products)
-python Tables/Database_Cleanup.py
+python maintenance/Database_Cleanup.py
 ```
 
-**Demo data:** `python Tables/SEED_Dashboard_Demo_Data.py` plants 13 months of history for the analytics rows; `python Tables/UNSEED_Dashboard_Demo_Data.py` puts the database back. **Always UNSEED before the real demo or the defense** — the rollback only ever deletes rows created after the recorded watermark.
+**Demo data:** `python maintenance/SEED_Dashboard_Demo_Data.py` plants 13 months of history for the analytics rows; `python maintenance/UNSEED_Dashboard_Demo_Data.py` puts the database back. **Always UNSEED before the real demo or the defense** — the rollback only ever deletes rows created after the recorded watermark.
 
 ### C. Production Run (`scripts/run_production.py`)
 
@@ -275,7 +275,7 @@ console **before** the server URL:
   tables in Aria tables, and an **unclean shutdown** can roll `global_priv`
   back to an older state, removing accounts created since the last checkpoint.
   XAMPP then still shows "Running", yet `cpsc_app` no longer exists.
-- **Fix (one command):** `python Tables\SETUP_APP_DB_USER.py`, then restart the
+- **Fix (one command):** `python maintenance\SETUP_APP_DB_USER.py`, then restart the
   app (`python App.py`). The script recreates or rotates `cpsc_app`, repairs the
   orphan `mysql.db` row that causes error 1396, rewrites
   `instance/db_config.json`, and verifies the new login before reporting success.
@@ -340,7 +340,7 @@ console **before** the server URL:
 > **1045 Access denied** rather than "down". The orphan row also made
 > `CREATE USER IF NOT EXISTS` a silent no-op and `ALTER USER` fail with
 > **1396**. Recovery: removed the orphan row + `FLUSH PRIVILEGES`, re-ran
-> `python Tables\SETUP_APP_DB_USER.py` (rotates the password, rewrites
+> `python maintenance\SETUP_APP_DB_USER.py` (rotates the password, rewrites
 > `instance/db_config.json`, verifies the new login), restarted the app.
 > **Prevention shipped:** startup DB probe prints `[db] OK …` or
 > `[db] ATTENTION …` with the real cause before the URL (both `App.py` and
@@ -354,7 +354,7 @@ console **before** the server URL:
 > **Status 2026-11-02 — medium hardening pass (M1–M8, M10).** Status writers are
 > guarded in the data layer (`set_pr_status` accepts only Approved/Rejected and
 > its UPDATE requires `status='Pending'`, so a replayed decision changes
-> nothing); `Tables/ADD_PERFORMANCE_INDEXES.py` adds 8 indexes including a
+> nothing); `maintenance/ADD_PERFORMANCE_INDEXES.py` adds 8 indexes including a
 > UNIQUE `users.username` and refuses rather than half-migrating if duplicates
 > exist; the app now uses a MySQL connection pool (`DB_POOL_SIZE`, direct-connect
 > fallback) and the bell badge reads a 10-second per-role cache that is cleared
@@ -384,7 +384,7 @@ console **before** the server URL:
 > (in-process, per IP); every list page and report register is paginated
 > 25/50/100/All on the screen only, so KPI counts, totals and printed sheets
 > still reflect the full filtered set; `scripts/run_production.py` serves the app
-> through Waitress; and `Tables/SETUP_APP_DB_USER.py` provisions a
+> through Waitress; and `maintenance/SETUP_APP_DB_USER.py` provisions a
 > least-privilege `cpsc_app` MySQL user written to `instance/db_config.json`,
 > so the application no longer connects as `root`. Self-service Admin
 > registration was intentionally left as-is (admin approval remains the gate).
@@ -392,9 +392,9 @@ console **before** the server URL:
 > `VERIFY_Inventory_Movements` 57/57, `VERIFY_Settings_Profile` 52/52, with the
 > app connecting as `cpsc_app` throughout.
 
-> **Status 2026-11-02 — sticky tables now cover the whole system.** The Reports table contract (header pins while the page scrolls, one horizontal bar mirrored above the table) was generalised into `static/css/table_sticky.css` + `static/js/table_sticky_scroll.js` and applied to all 13 module lists on both shells: PR, IAR, Withdraw, Return, Inventory Ledger, Products and Users for Admin; PR, IAR, Inventory, Withdraw, Return and Products for Staff. Each table card is `overflow: visible` and its rows sit in an `overflow-x: clip` wrapper, so the `<thead>` sticks to the page scroller and the mirror bar pans the table with `translateX` — the native bottom bar is gone. The add-record modal line tables (PR create/edit, IAR, Withdraw, Return) needed no wrapper because their modal bodies already scroll, so their headers pin with CSS alone, and the Staff dashboard's internally scrolling snapshot panel gained the matching rule. Measured in headless Edge: header → mirror → thead pin at 80 / 84 / 108px after a 900px page scroll, `translateX(-260px)` from the mirror, 19-row PR and 17-row Withdraw modal headers pinned at 0, and zero page overflow on a staff page. Verified with `python -m unittest discover -s tests` (87 tests) plus `python Tables/VERIFY_Reports.py` (164 checks) and `python Tables/VERIFY_Inventory_Movements.py` (57 checks), all passing.
+> **Status 2026-11-02 — sticky tables now cover the whole system.** The Reports table contract (header pins while the page scrolls, one horizontal bar mirrored above the table) was generalised into `static/css/table_sticky.css` + `static/js/table_sticky_scroll.js` and applied to all 13 module lists on both shells: PR, IAR, Withdraw, Return, Inventory Ledger, Products and Users for Admin; PR, IAR, Inventory, Withdraw, Return and Products for Staff. Each table card is `overflow: visible` and its rows sit in an `overflow-x: clip` wrapper, so the `<thead>` sticks to the page scroller and the mirror bar pans the table with `translateX` — the native bottom bar is gone. The add-record modal line tables (PR create/edit, IAR, Withdraw, Return) needed no wrapper because their modal bodies already scroll, so their headers pin with CSS alone, and the Staff dashboard's internally scrolling snapshot panel gained the matching rule. Measured in headless Edge: header → mirror → thead pin at 80 / 84 / 108px after a 900px page scroll, `translateX(-260px)` from the mirror, 19-row PR and 17-row Withdraw modal headers pinned at 0, and zero page overflow on a staff page. Verified with `python -m unittest discover -s tests` (87 tests) plus `python maintenance/VERIFY_Reports.py` (164 checks) and `python maintenance/VERIFY_Inventory_Movements.py` (57 checks), all passing.
 
-> **Status 2026-11-02 — the Reports module is complete.** `/reports` is now a grouped hub (transaction registers, stock reports, the comparative report and a record lookup) instead of a redirect. Six registers — PR, IAR, Withdrawal, Return, Inventory Snapshot and Stock Movement Ledger — are driven by one spec registry (`core/report_specs.py`) and share one A4 print sheet; each opens on This Year and honours month/last-month/year/custom/all-time ranges with explicit validation. A single record can be looked up by number and opened as a dossier that reuses the four official print sheets. The comparative report's **Compare Selected** now opens a no-refresh modal (Close button, Esc, backdrop, Print Comparison) fed by `/reports/comparative/compare`, and a bookmarked `?ids=` URL still renders the same table inline. Every report page now carries a **Back to Reports Menu** button after Refresh, and the Reports nav resumes that page with its filters instead of resetting; registers follow the system page order (Header → KPI cards → toolbar → table) using the dashboard's own metric-card design, and a sticky mirrored horizontal scrollbar sits under the header so long tables can be panned without scrolling to the bottom first. The follow-up pass removed the native bottom scrollbar (the header mirror is now the only horizontal control), made every report table header stick to the page while scrolling, gave the five hub cards their missing sprite glyphs, and added the Inventory Ledger's own **Stock Movement History** modal as a separate surface from the Reports register. Verified with `python Tables/VERIFY_Reports.py` (164 read-only checks, 0 failed), `python Tables/VERIFY_Inventory_Movements.py` (57 checks, 0 failed) plus `python -m unittest discover -s tests` (69 tests).
+> **Status 2026-11-02 — the Reports module is complete.** `/reports` is now a grouped hub (transaction registers, stock reports, the comparative report and a record lookup) instead of a redirect. Six registers — PR, IAR, Withdrawal, Return, Inventory Snapshot and Stock Movement Ledger — are driven by one spec registry (`core/report_specs.py`) and share one A4 print sheet; each opens on This Year and honours month/last-month/year/custom/all-time ranges with explicit validation. A single record can be looked up by number and opened as a dossier that reuses the four official print sheets. The comparative report's **Compare Selected** now opens a no-refresh modal (Close button, Esc, backdrop, Print Comparison) fed by `/reports/comparative/compare`, and a bookmarked `?ids=` URL still renders the same table inline. Every report page now carries a **Back to Reports Menu** button after Refresh, and the Reports nav resumes that page with its filters instead of resetting; registers follow the system page order (Header → KPI cards → toolbar → table) using the dashboard's own metric-card design, and a sticky mirrored horizontal scrollbar sits under the header so long tables can be panned without scrolling to the bottom first. The follow-up pass removed the native bottom scrollbar (the header mirror is now the only horizontal control), made every report table header stick to the page while scrolling, gave the five hub cards their missing sprite glyphs, and added the Inventory Ledger's own **Stock Movement History** modal as a separate surface from the Reports register. Verified with `python maintenance/VERIFY_Reports.py` (164 read-only checks, 0 failed), `python maintenance/VERIFY_Inventory_Movements.py` (57 checks, 0 failed) plus `python -m unittest discover -s tests` (69 tests).
 
 > **Status 2026-11-01 — self-service Settings complete for both roles.** Admin keeps the two-card System and Profile sheet at `/admin/settings`; Staff now has `/staff/settings` with the same User Profile card on their own shell, reachable from a new Settings entry in every staff sidebar (staff OTHERS is now Product · Report · Settings). The sheet is presentation-only: it posts to the same three endpoints, so there is no second write path and the structural role freeze still holds. Settings redirects are role-aware, so a save returns the user to the sheet they came from. Both sheets share `admin_settings.css` (including the `.hidden` rule the Change Password modal needs); the staff variant caps its single card at 760px and centres it.
 

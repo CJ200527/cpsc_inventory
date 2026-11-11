@@ -23,7 +23,7 @@ Safety rules:
   * Skips any index that already exists under any name (column match), so it
     is safe to re-run and safe on a database where an index was added by hand.
 
-Run:  python Tables/ADD_PERFORMANCE_INDEXES.py
+Run:  python maintenance/ADD_PERFORMANCE_INDEXES.py
 """
 
 import os

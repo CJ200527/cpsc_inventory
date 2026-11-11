@@ -10,7 +10,7 @@ writes a manifest so UNSEED can put the database back exactly as it was.
 
 SAFETY DESIGN (the important part)
 ---------------------------------
-1. A full mysqldump is taken to Tables/backups/ before anything is written.
+1. A full mysqldump is taken to maintenance/backups/ before anything is written.
 2. The manifest records MAX(id) for every transaction table BEFORE seeding.
    UNSEED then deletes `WHERE id > recorded_max`, so no pre-existing row can
    ever be touched by the rollback - it is structurally impossible to lose
@@ -24,8 +24,8 @@ SAFETY DESIGN (the important part)
    INSERT, so stock maths, weighted-average valuation, the items ledger and
    stock_movements all stay internally consistent.
 
-RUN:  python Tables/SEED_Dashboard_Demo_Data.py
-UNDO: python Tables/UNSEED_Dashboard_Demo_Data.py
+RUN:  python maintenance/SEED_Dashboard_Demo_Data.py
+UNDO: python maintenance/UNSEED_Dashboard_Demo_Data.py
 """
 import json
 import os
@@ -51,7 +51,7 @@ from crud_delivery import create_delivery, approve_delivery  # noqa: E402
 from crud_withdrawal import create_withdrawal, approve_withdrawal  # noqa: E402
 from crud_returns import create_return, approve_return  # noqa: E402
 
-MANIFEST = os.path.join(ROOT, "Tables", "demo_seed_manifest.json")
+MANIFEST = os.path.join(ROOT, "maintenance", "demo_seed_manifest.json")
 
 # Child-before-parent order, identical to UNSEED (see the FK notes there).
 PK = {
@@ -227,7 +227,7 @@ def main():
     with open(MANIFEST, "w", encoding="utf-8") as fh:
         json.dump(manifest, fh, indent=2)
     say("manifest written BEFORE any insert (max ids captured)")
-    say("backup: Tables/backups/pre_demo_seed_2026-10-17.sql")
+    say("backup: maintenance/backups/pre_demo_seed_2026-10-17.sql")
 
     cur = conn.cursor(dictionary=True)
 
@@ -469,7 +469,7 @@ def main():
     say("  returns           : %d" % made["return"])
     say("  history spans     : %s .. %s" % (month_back(MONTHS), date.today()))
     say("")
-    say("Undo with:  python Tables/UNSEED_Dashboard_Demo_Data.py")
+    say("Undo with:  python maintenance/UNSEED_Dashboard_Demo_Data.py")
     return 0
 
 

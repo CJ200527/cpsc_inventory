@@ -354,7 +354,7 @@ card's inputs. **One panel, many triggers.**
 > records, and so that spread can be removed again before the real demo.
 
 #### Added
-- **`Tables/SEED_Dashboard_Demo_Data.py`** — plants 13 months of realistic
+- **`maintenance/SEED_Dashboard_Demo_Data.py`** — plants 13 months of realistic
   production-office history: 46 purchase requests across all four workflow
   stages, 13 IARs, 26 withdrawals, 13 returns, 10 catalogue items, and 4 users
   (two approved, one pending, one rejected) so the Active Users donut shows a
@@ -363,12 +363,12 @@ card's inputs. **One panel, many triggers.**
   weighted-average valuation all stay internally consistent. The loop runs to
   `n = 0` so the final pass lands on **today** — the activity feed is strictly
   `DATE(...) = CURDATE()`, so without it the panel is empty.
-- **`Tables/UNSEED_Dashboard_Demo_Data.py`** — one command puts everything
+- **`maintenance/UNSEED_Dashboard_Demo_Data.py`** — one command puts everything
   back.
 
 #### Safety design
 - SEED records `MAX(pk)` per table **before** inserting and writes
-  `Tables/demo_seed_manifest.json` **before the first write**. UNSEED only ever
+  `maintenance/demo_seed_manifest.json` **before the first write**. UNSEED only ever
   issues `DELETE ... WHERE pk > watermark`, so a pre-existing row is
   *structurally* unreachable — not merely unlikely.
 - The only pre-existing rows SEED mutates are `products` (stock, price and
@@ -377,7 +377,7 @@ card's inputs. **One panel, many triggers.**
 - A **missing watermark aborts** instead of defaulting to 0 — 0 would mean
   "delete everything". Primary keys are read from `information_schema`, never
   guessed; deletion order is rebuilt from the real foreign keys.
-- A full `mysqldump` is taken to `Tables/backups/` before anything is written.
+- A full `mysqldump` is taken to `maintenance/backups/` before anything is written.
 - Manifest, backups and `*.sql` are now gitignored.
 
 #### Fixed along the way (all caught by testing, all would have cost data)

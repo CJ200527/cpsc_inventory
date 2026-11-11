@@ -2,7 +2,7 @@
 
 HOW IT GUARANTEES NOTHING REAL IS LOST
 --------------------------------------
-The manifest written by SEED (Tables/demo_seed_manifest.json) records the
+The manifest written by SEED (maintenance/demo_seed_manifest.json) records the
 MAX(id) of every transaction table as it stood BEFORE any insert. This script
 only ever issues:
 
@@ -17,7 +17,7 @@ values are restored from the manifest.
 If this script is ever run twice it refuses: the manifest is deleted only after
 a clean run, so there is no state in which a second pass can double-delete.
 
-RUN: python Tables/UNSEED_Dashboard_Demo_Data.py
+RUN: python maintenance/UNSEED_Dashboard_Demo_Data.py
 """
 import json
 import os
@@ -28,7 +28,7 @@ sys.path.insert(0, ROOT)
 
 from core.db import get_db_connection  # noqa: E402
 
-MANIFEST = os.path.join(ROOT, "Tables", "demo_seed_manifest.json")
+MANIFEST = os.path.join(ROOT, "maintenance", "demo_seed_manifest.json")
 
 # Children before parents, and the primary key column per table.
 PK = {
@@ -157,7 +157,7 @@ def main():
     print("")
     print("RESULT: database restored. Manifest cleared.")
     print("If anything looks off, the full dump is still at")
-    print("  Tables/backups/pre_demo_seed_2026-10-17.sql")
+    print("  maintenance/backups/pre_demo_seed_2026-10-17.sql")
     return 0
 
 

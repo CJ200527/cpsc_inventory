@@ -3,7 +3,7 @@
 Every request is a GET, so the database is never written. Needs `python App.py`
 running on 127.0.0.1:5000 and MySQL up (both logins: admin / Staff, password 123).
 
-Run: python Tables\\VERIFY_Reports.py
+Run: python maintenance\\VERIFY_Reports.py
 """
 import http.cookiejar
 import json

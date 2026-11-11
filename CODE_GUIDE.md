@@ -70,7 +70,7 @@ Three layers you will keep meeting:
 | **Presentation** | `Templates/`, `static/css/`, `static/js/` | HTML structure, styling and browser behaviour. |
 
 Support code: `core/` (connection pool, logging, pagination, report registry,
-CSV). One-off maintenance scripts: `Tables/`. Automated tests: `tests/`.
+CSV). One-off maintenance scripts: `maintenance/`. Automated tests: `tests/`.
 
 ---
 
@@ -120,7 +120,7 @@ CPSC INVENTORY FRESH/
 │   └── uploads/avatars/       ← user photos (gitignored)
 │
 ├── scripts/run_production.py  ← Waitress production entry point
-├── Tables/                    ← setup / seed / cleanup / verifier scripts
+├── maintenance/                    ← setup / seed / cleanup / verifier scripts
 ├── tests/                     ← 260 stdlib unittest tests
 ├── instance/                  ← secret_key + db_config.json (gitignored)
 └── logs/                      ← rotating app.log (gitignored)
@@ -391,7 +391,7 @@ Where to look for them:
 | **CRUD** | Create, Read, Update, Delete. |
 | **Data layer** | The `crud_*.py` modules; the only place SQL should live. |
 | **Migration** | A small script that adds a column/table/index to an existing database. |
-| **Verifier** | A script under `Tables/` that exercises the live app and prints pass/fail. |
+| **Verifier** | A script under `maintenance/` that exercises the live app and prints pass/fail. |
 | **Golden path** | The normal successful user journey (login → create → approve → receive). |
 | **RBAC** | Role-Based Access Control: Admin vs Staff permissions. |
 | **Dual approval** | PR needs director approval (`status`) AND procurement approval (`po_status`) before an IAR can be created. |
@@ -456,9 +456,9 @@ Expected: **260 tests, OK**.
 python -m unittest discover -s tests
 
 # Live checks (app must be running with MySQL up)
-python Tables\VERIFY_Reports.py
-python Tables\VERIFY_Inventory_Movements.py
-python Tables\VERIFY_Settings_Profile.py
+python maintenance\VERIFY_Reports.py
+python maintenance\VERIFY_Inventory_Movements.py
+python maintenance\VERIFY_Settings_Profile.py
 ```
 
 When you present the system, a strong 5-minute route is:

@@ -9,7 +9,7 @@ numbering continues from MAX+1).
 
 Safe to re-run (idempotent): missing tables are skipped, not errors.
 
-Run:  python Tables/PR_Delivery_Inventory_Withdraw_Return_Record_Clean.py
+Run:  python maintenance/PR_Delivery_Inventory_Withdraw_Return_Record_Clean.py
       (requires XAMPP MySQL running; root with no password, like core/db.py)
 """
 

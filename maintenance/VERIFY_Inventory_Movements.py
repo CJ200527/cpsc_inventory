@@ -6,7 +6,7 @@ running on 127.0.0.1:5000 and MySQL up (logins: admin / Staff, password 123).
 Covers the 2026-11-02 surface: the ledger's own history modal, the Reports hub
 sprite fix, and the clip-pan scroll contract shared by every report table.
 
-Run: python Tables\\VERIFY_Inventory_Movements.py
+Run: python maintenance\\VERIFY_Inventory_Movements.py
 """
 import http.cookiejar
 import json

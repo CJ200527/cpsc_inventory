@@ -627,7 +627,7 @@ def login():
             app.logger.exception("login database error")
             if getattr(err, "errno", None) == 1045:
                 flash("Database access was denied. The app database account "
-                      "needs to be restored (run Tables/SETUP_APP_DB_USER.py, "
+                      "needs to be restored (run maintenance/SETUP_APP_DB_USER.py, "
                       "then restart the app).", "error")
             else:
                 flash("Database connection failed. Is MySQL/XAMPP running?", "error")

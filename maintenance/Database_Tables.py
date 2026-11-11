@@ -2,7 +2,7 @@
 Creates all tables in dependency order: Users → Products → purchase_requests/pr_items → iar/iar_items → inventory/withdraw/return.
 Two-stage PR approval: purchase_requests.status (director) + po_status (procurement office).
 IAR numbering is yearly (IAR-YYYY-001); PO Date is staff-typed per IAR.
-Run: python Tables/Database_Tables.py (requires XAMPP MySQL running).
+Run: python maintenance/Database_Tables.py (requires XAMPP MySQL running).
 """
 
 import mysql.connector

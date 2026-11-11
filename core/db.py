@@ -4,7 +4,7 @@ Auto-creates DB if missing (1049). Used by all crud_* modules.
 
 Credentials resolve in this order (first hit wins):
   1. environment variables  DB_HOST / DB_USER / DB_PASSWORD / DB_NAME
-  2. instance/db_config.json (written by Tables/SETUP_APP_DB_USER.py, gitignored)
+  2. instance/db_config.json (written by maintenance/SETUP_APP_DB_USER.py, gitignored)
   3. XAMPP defaults         localhost / root / no password
 The fallback keeps a fresh clone and the offline demo machine working with no
 setup; a deployed install should use the dedicated app user instead of root.
@@ -28,7 +28,7 @@ CONFIG_PATH = os.path.join(PROJECT_ROOT, "instance", "db_config.json")
 
 # CHANGE HERE: the last-resort credentials used only when neither environment
 # variables nor instance/db_config.json provide values. A normal install runs
-# `python Tables/SETUP_APP_DB_USER.py`, which writes the dedicated cpsc_app
+# `python maintenance/SETUP_APP_DB_USER.py`, which writes the dedicated cpsc_app
 # account to instance/db_config.json; these XAMPP root defaults keep a fresh
 # clone working but should NOT be used for a real deployment.
 DEFAULT_DB = {
@@ -176,7 +176,7 @@ def _create_database_if_missing(settings):
             errno=create_err.errno,
             msg=(f"Database '{settings['database']}' does not exist and user "
                  f"'{settings['user']}' cannot create it ({create_err.msg}). Create "
-                 f"it once as an administrator, or run Tables/SETUP_APP_DB_USER.py."),
+                 f"it once as an administrator, or run maintenance/SETUP_APP_DB_USER.py."),
         ) from create_err
 
 
@@ -197,14 +197,14 @@ def describe_connection_error(err):
     errno = getattr(err, "errno", None)
     if errno == 1045:
         return (f"MySQL rejected the app account '{settings['user']}' "
-                "(1045 Access denied). Run `python Tables\\SETUP_APP_DB_USER.py` "
+                "(1045 Access denied). Run `python maintenance\\SETUP_APP_DB_USER.py` "
                 "to recreate it, then restart the app.")
     if errno in (2002, 2003):
         return ("Cannot reach MySQL. Start MySQL in the XAMPP Control Panel, "
                 "then try again.")
     if errno == 1049:
         return (f"Database '{settings['database']}' does not exist. Run "
-                "`python Tables\\SETUP_APP_DB_USER.py` to create it.")
+                "`python maintenance\\SETUP_APP_DB_USER.py` to create it.")
     return f"Database error {errno}: {err}"
 
 

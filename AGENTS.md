@@ -314,7 +314,7 @@
 >   Pillow, which the avatar pipeline always needed).
 > - **The app now connects as `cpsc_app`, not root.** `core/db.py` resolves
 >   `DB_*` env vars → `instance/db_config.json` → XAMPP defaults. The file is
->   written by `python Tables/SETUP_APP_DB_USER.py` (random password, grants
+>   written by `python maintenance/SETUP_APP_DB_USER.py` (random password, grants
 >   `SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES` on the
 >   one database, no DROP/GRANT/FILE/SUPER). `--revert` removes the file and
 >   drops the user. Maintenance scripts (`Database_Cleanup.py`,
@@ -366,7 +366,7 @@
 >   Rejected (Admin correction), and it too requires `status='Approved'`.
 >   **Any new status writer must follow this shape** — validate the target,
 >   put the current state in the WHERE, treat `rowcount == 0` as a refusal.
-> - **M2/M3 — indexes live in `Tables/ADD_PERFORMANCE_INDEXES.py`, not in a
+> - **M2/M3 — indexes live in `maintenance/ADD_PERFORMANCE_INDEXES.py`, not in a
 >   hand-written ALTER.** It connects as the app user, reads
 >   `information_schema.STATISTICS`, skips anything already covered (by name
 >   or by a matching leading column), and adds **8 indexes** including
@@ -543,7 +543,7 @@
 >   mirror as the ONLY horizontal bar. `.rpt-scroll-mirror` still measures
 >   itself from the live top header (`--rpt-mirror-top`), and all rules are
 >   scoped to `.rpt-table-card` / `.compare-card` / `.dossier-card`.
-> - **Verified:** `python Tables\VERIFY_Reports.py` — 164 read-only GET checks,
+> - **Verified:** `python maintenance\VERIFY_Reports.py` — 164 read-only GET checks,
 >   0 failed; `python -m unittest discover -s tests` — 54 tests at this pass
 >   (69 after the follow-up block below). Admin and
 >   Staff both browser-checked (hub, registers, filter panel, dossier, print
@@ -581,8 +581,8 @@
 >   period, and its `thead` is sticky inside `.sm-modal-body`. The Reports
 >   register still applies a period and prints. Do not link the ledger to
 >   `/reports/stock-movement` and do not merge the endpoints.
-> - **Verified:** `python Tables\VERIFY_Inventory_Movements.py` — 57 read-only
->   checks, 0 failed; `python Tables\VERIFY_Reports.py` — 164, 0 failed;
+> - **Verified:** `python maintenance\VERIFY_Inventory_Movements.py` — 57 read-only
+>   checks, 0 failed; `python maintenance\VERIFY_Reports.py` — 164, 0 failed;
 >   `python -m unittest discover -s tests` — 69 tests. The modal was measured
 >   in headless Edge with the fragment stubbed: fixed at z-index 9999, centred,
 >   83 rows, count `83 records`, `thead` at the same offset before and after
@@ -630,7 +630,7 @@
 >   copy of the update logic. Admin hitting the URL is redirected to their own
 >   two-card sheet. Every staff sidebar now carries a **Settings** entry under
 >   OTHERS, so Staff OTHERS = Product · Report · Settings.
-> - **Verified live:** `python Tables\VERIFY_Settings_Profile.py` — 52 checks,
+> - **Verified live:** `python maintenance\VERIFY_Settings_Profile.py` — 52 checks,
 >   0 failed, database AND avatar files restored afterwards. Browser-checked at 1440px (two
 >   531px columns, no overflow), header photo 40×40 `object-fit: cover`, modal
 >   Cancel/Okay, per-form save bars, global→category mirror. The Staff sheet was
@@ -638,7 +638,7 @@
 >   active, dirty-bar/Cancel/save/photo add+remove/password modal all working,
 >   no horizontal overflow, no console errors on load.
 > - **Demo seed data is still planted** — run
->   `python Tables\UNSEED_Dashboard_Demo_Data.py` before the real demo.
+>   `python maintenance\UNSEED_Dashboard_Demo_Data.py` before the real demo.
 
 > **2026-10-31 handover (Tier 1 + Tier 2 pass).**
 > - **The 2026-10-18 "no y-axis / blank Withdrawn card" bug is FIXED and
@@ -662,7 +662,7 @@
 > - **Nothing is committed.** Working tree carries the above on top of
 >   `091900c`.
 > - **The database holds demo seed data.** Run
->   `python Tables\UNSEED_Dashboard_Demo_Data.py` before the real demo/defence.
+>   `python maintenance\UNSEED_Dashboard_Demo_Data.py` before the real demo/defence.
 > - **Backlog after the 2026-11-02 planning pass.** Removed from scope by the
 >   owner and not to be built: scheduled reports, charts inside reports, moving
 >   Import to Settings (Import already lives in the PR module). Report
@@ -756,7 +756,7 @@
   `mysql.user` / `mysql.global_priv`, or read the startup line (the app now
   probes with `db.check_connection()` and prints `[db] OK` or
   `[db] ATTENTION - …1045 Access denied…` before the URL; Waitress does the
-  same). **Recovery is one command:** `python Tables\SETUP_APP_DB_USER.py`,
+  same). **Recovery is one command:** `python maintenance\SETUP_APP_DB_USER.py`,
   then restart the app. The script is idempotent, rotates the password,
   rewrites `instance/db_config.json`, verifies the new login, and now
   self-heals the 1396 case by deleting the orphan `mysql.db` row and
@@ -1161,13 +1161,13 @@
   Badge = 44px box, 8px radius, 1px bordered,
   section tint; 24px glyph; centered icon + label-over-count + sub.
   Five-in-one-line grid (inventory: four); linked to filtered queues.
-- **Demo-seed tooling (2026-10-17):** `Tables/SEED_Dashboard_Demo_Data.py` plants 13
+- **Demo-seed tooling (2026-10-17):** `maintenance/SEED_Dashboard_Demo_Data.py` plants 13
   months of history so the analytics rows can be judged with real spread;
-  `Tables/UNSEED_Dashboard_Demo_Data.py` puts the database back. Run SEED →
+  `maintenance/UNSEED_Dashboard_Demo_Data.py` puts the database back. Run SEED →
   review → UNSEED, and **always UNSEED before the real demo or the defense.**
   Rules that must not be broken:
   - SEED records `MAX(pk)` per table BEFORE inserting and writes
-    `Tables/demo_seed_manifest.json` before the first write. UNSEED only ever
+    `maintenance/demo_seed_manifest.json` before the first write. UNSEED only ever
     issues `DELETE ... WHERE pk > watermark`, so pre-existing rows are
     structurally unreachable. A missing watermark **aborts** — never defaults to
     0, which would mean "delete everything".
@@ -1184,7 +1184,7 @@
     a long-lived cursor keeps its REPEATABLE READ snapshot and sees stale data.
   - The loop must reach `n = 0` (today): the activity feed is strictly
     `CURDATE()`, so without a today pass the panel is empty.
-  - `Tables/backups/`, `*.sql` and the manifest are gitignored. Never commit a
+  - `maintenance/backups/`, `*.sql` and the manifest are gitignored. Never commit a
     dump or the manifest.
 - **Admin dashboard analytics (2026-10-17 redesign, owner-driven):** KPI row,
   then three rows — **PR by stage (70%) + Active users (30%)** ·
@@ -1420,7 +1420,7 @@
     deliberately scoped to the chart/filter modules; it embeds a self-test that
     re-injects the original defect and asserts it is still detected.
     ⚠ **That script is NOT in the repository (checked 2026-11-01)** — only
-    `Tables/VERIFY_Settings_Profile.py` is committed. Re-create it before
+    `maintenance/VERIFY_Settings_Profile.py` is committed. Re-create it before
     relying on the word "guard" anywhere below.
   - **No entrance sweep on the donut (owner call 2026-10-17).** A doughnut
     animates `circumference` off requestAnimationFrame, and the page arms a
@@ -1820,8 +1820,8 @@
 
 ## 5. Verification Protocol (every build)
 - **Guard inventory (checked 2026-11-02):** the committed verifiers are
-  `Tables/VERIFY_Settings_Profile.py`, `Tables/VERIFY_Reports.py` and
-  `Tables/VERIFY_Inventory_Movements.py`.
+  `maintenance/VERIFY_Settings_Profile.py`, `maintenance/VERIFY_Reports.py` and
+  `maintenance/VERIFY_Inventory_Movements.py`.
   `verify_no_dup_keys.py`, `verify_offline.py`, `verify_filter_bindings.py` and
   `verify_plain_card.py` are referenced in §4 but are **not in the
   repository** — every mention below is marked ⚠. Do not report a build as
@@ -1877,7 +1877,7 @@
   `/reports` route table.
 - **After editing a template, restart `python App.py`.** With `FLASK_DEBUG`
   off, Jinja caches templates and the change will not appear.
-- **Settings / profile changes: run `python Tables\VERIFY_Settings_Profile.py`**
+- **Settings / profile changes: run `python maintenance\VERIFY_Settings_Profile.py`**
   against a running server. 52 assertions cover render, both saves, `fullname`
   sync, the structural role freeze, duplicate username, contact validation,
   PNG accept / `.txt` reject / a 9 MB accept / an 11 MB reject naming the cap,
@@ -1888,7 +1888,7 @@
   you cannot restore. (It used to restore only the DB column, so its upload
   step deleted the real photo off disk. Fixed 2026-11-01; that is why the file
   restore check exists.)
-- **Reports changes: run `python Tables\VERIFY_Reports.py`** against a running
+- **Reports changes: run `python maintenance\VERIFY_Reports.py`** against a running
   server (`python App.py`) and a live MySQL. 164 checks, **all read-only GETs**,
   so it needs no snapshot/restore step — but that also means it proves the
   surface, not the maths. It covers: anonymous → 302 `/login`; Admin and Staff
@@ -1912,7 +1912,7 @@
   anonymous → **401 JSON**, staff → 200, and a bookmarked `?ids=` still
   rendering inline).
 - **Inventory movement modal changes: run
-  `python Tables\VERIFY_Inventory_Movements.py`** (57 read-only checks).
+  `python maintenance\VERIFY_Inventory_Movements.py`** (57 read-only checks).
   It covers the two route guards (anonymous `/admin/inventory` and
   `/inventory` → 302), the fragment's **401 JSON** for an expired session,
   both inventory sheets (toolbar button inside `.filter-controls`, `#i-ledger`,
@@ -2010,11 +2010,11 @@
   header `#aae0f7` · body `#eaf3f8` · navy `#0d47a1`.
 - Clean slate — USE THE SCRIPT FILES (never hand-SQL, the Temp one-off
   skipped the stock zeroing and left phantom quantities once):
-  keep-variant `python Tables/PR_Delivery_Inventory_Withdraw_Return_Record_Clean.py`
+  keep-variant `python maintenance/PR_Delivery_Inventory_Withdraw_Return_Record_Clean.py`
   (transactions wiped, `users` + `products` kept, product stock zeroed so no
   ghost quantities survive, retained products deactivated `is_active=0` so the
   ledger renders empty and re-wakes on the next IAR approval, counters reset) or
-  full-reset `python Tables/Database_Cleanup.py` (also clears `products`).
+  full-reset `python maintenance/Database_Cleanup.py` (also clears `products`).
   No orphan sweep lives in the keep-script (post-deactivation every retained
   row looks like a draft — a sweep there would eat the catalog); litter is
   prevented at the source by the PR-delete GC below.
