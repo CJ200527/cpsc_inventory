@@ -158,8 +158,9 @@
 
         .dashboard-container { padding: 22px 28px; overflow: visible; flex: 1; display: flex; flex-direction: column; gap: 18px; }
 
-        /* ROW 0: Users KPI Cards (4-column grid, icon-left layout — ported
-           verbatim from admin_dashboard.css; badge-green added) */
+        /* ROW 0: Users KPI Cards (5-column grid, icon-left layout — ported
+           verbatim from admin_dashboard.css; badge-slate added for the
+           Deactivated queue, matching the five-in-a-line rule) */
         .dashboard-card-container.transparent-section {
             background: transparent;
             border: none;
@@ -168,7 +169,7 @@
         }
         .cards-grid {
             display: grid;
-            grid-template-columns: repeat(4, 1fr);
+            grid-template-columns: repeat(5, 1fr);
             gap: 14px;
         }
         .metric-card {
@@ -232,6 +233,7 @@
         .metric-badge.badge-blue { background: #e1f3fe; border-color: #b6dcf5; color: #0277bd; }
         .metric-badge.badge-amber { background: #fef6e0; border-color: #ffe082; color: #b26a00; }
         .metric-badge.badge-green { background: #e8f5e9; border-color: #c8e6c9; color: #2e7d32; }
+        .metric-badge.badge-slate { background: #eef2f5; border-color: #cfd8e0; color: #54677a; }
         .metric-value {
             font-size: 28px;
             font-style: italic;
@@ -303,6 +305,7 @@
         .badge-approved { background-color: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
         .badge-pending { background-color: #fff3cd; color: #856404; border: 1px solid #ffeeba; }
         .badge-rejected { background-color: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+        .badge-deactivated { background-color: #eef2f5; color: #54677a; border: 1px solid #cfd8e0; }
 
         .action-cell { display: flex; align-items: center; gap: 8px; }
         /* Minimalist ledger actions: quiet monochrome icon buttons — unified 32px refresh (matches admin_dashboard perfect) */

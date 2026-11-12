@@ -65,6 +65,7 @@ import io
 import os
 import re
 import secrets
+import socket
 import sys
 import threading
 import time
@@ -98,6 +99,8 @@ from crud_users import (
     get_all_users_filtered,
     approve_user,
     reject_user,
+    deactivate_user,
+    get_user_status,
     delete_user,
     update_user_info,
     reset_password_verified,
@@ -2545,13 +2548,15 @@ def comparative_print_view():
 # USERS MODULE (Admin only) — list, approve, reject, edit, delete
 # ============================================================
 # Approval state is stored in users.Approved_By: 1 = active (can log in),
-# 0/NULL = waiting, 2 = rejected. The Users page has no audit button on
-# purpose, and the /audit/events endpoint answers 400 for users.
+# 0/NULL = waiting, 2 = rejected sign-up, 3 = deactivated account. The Users
+# page has no audit button on purpose, and the /audit/events endpoint answers
+# 400 for users.
 
 # --- ROUTE: Admin User Management View & Filters ---
 def _user_kpi():
     """Information totals for the Users KPI row (Admin only page)."""
-    kpi = {"total": 0, "active": 0, "pending": 0, "rejected": 0}
+    kpi = {"total": 0, "active": 0, "pending": 0, "rejected": 0,
+           "deactivated": 0}
     try:
         _kconn = get_db_connection()
         _kcur = _kconn.cursor(dictionary=True)
@@ -2559,7 +2564,8 @@ def _user_kpi():
             SELECT COUNT(*) AS total,
                    SUM(Approved_By = 1) AS active,
                    SUM(Approved_By = 0 OR Approved_By IS NULL) AS pending,
-                   SUM(Approved_By = 2) AS rejected
+                   SUM(Approved_By = 2) AS rejected,
+                   SUM(Approved_By = 3) AS deactivated
             FROM users
         """)
         _krow = _kcur.fetchone() or {}
@@ -2601,7 +2607,8 @@ def admin_users():
     if bool(date_from) != bool(date_to):
         date_from = date_to = ""
     approval_filter = request.args.get("approval_filter", "All")
-    if approval_filter not in ("All", "Approved", "Pending", "Rejected"):
+    if approval_filter not in ("All", "Approved", "Pending", "Rejected",
+                               "Deactivated"):
         approval_filter = "All"
     role_filter = request.args.get("role_filter", "All")
     if role_filter not in ("All", "Admin", "Staff"):
@@ -2698,28 +2705,87 @@ def audit_events_fragment():
                     "period": period, "limit": _MODULE_AUDIT_LIMIT})
 
 
-# --- ACTION ROUTES: Approve, Reject, Delete ---
+# --- ACTION ROUTES: Approve/Activate, Reject, Deactivate, Delete ---
+# The page offers one action per intent: Approve (Pending/Rejected) and
+# Activate (Deactivated) both restore access; Reject refuses a sign-up;
+# Deactivate switches an active account off. Every write is re-guarded in the
+# data layer, so a crafted POST cannot move an account the page would never
+# offer. Only the access-GRANTING direction needs the admin password.
+_USER_LIST_FILTERS = ("search", "date_filter", "custom_date", "date_from",
+                      "date_to", "approval_filter", "role_filter")
+
+
+def _users_redirect():
+    """Back to the list carrying the queue the action was taken from.
+
+    Acting on a row from the Pending (or any filtered) view must not dump the
+    Admin on the unfiltered list; only the allowlisted filter keys travel.
+    """
+    keep = {k: request.args[k] for k in _USER_LIST_FILTERS if request.args.get(k)}
+    return redirect(url_for("admin_users", **keep))
+
+
 @app.route("/admin/users/approve/<int:target_id>", methods=["POST"])
 def admin_approve_user_action(target_id):
-    """Set Approved_By = 1 so the account can log in."""
+    """Give the account access: Pending / Rejected / Deactivated -> Active.
+
+    Granting a login is the security-sensitive direction, so it needs the
+    signed-in Admin's own password, not just a click.
+    """
     if session.get("role") == "Admin":
         try:
-            approve_user(target_id)
-            flash(f"User account USR-{'%03d' % target_id} approved!", "success")
+            if not verify_user_password(session.get("user_id"),
+                                        request.form.get("admin_password", "")):
+                flash("Wrong admin password — the account was not approved.", "error")
+            else:
+                prev = get_user_status(target_id)
+                if prev == 1:
+                    flash(f"User account USR-{'%03d' % target_id} is already active.", "info")
+                elif approve_user(target_id):
+                    if prev == 3:
+                        flash(f"User account USR-{'%03d' % target_id} activated — login restored.", "success")
+                    elif prev == 2:
+                        flash(f"User account USR-{'%03d' % target_id} re-approved — login restored.", "success")
+                    else:
+                        flash(f"User account USR-{'%03d' % target_id} approved!", "success")
+                else:
+                    flash("That account could not be approved.", "error")
         except Exception as err:
             flash(f"Approve failed: {err}", "error")
-    return redirect(url_for("admin_users", search=request.args.get("search", ""), date_filter=request.args.get("date_filter", "All")))
+    return _users_redirect()
 
 @app.route("/admin/users/reject/<int:target_id>", methods=["POST"])
 def admin_reject_user_action(target_id):
-    """Set Approved_By = 2 so the account is blocked."""
+    """Refuse a Pending sign-up (Pending -> Rejected). Confirmation only."""
     if session.get("role") == "Admin":
         try:
-            reject_user(target_id)
-            flash(f"User account USR-{'%03d' % target_id} set to Pending/Rejected.", "info")
+            prev = get_user_status(target_id)
+            if reject_user(target_id):
+                flash(f"User account USR-{'%03d' % target_id} rejected — login stays blocked.", "info")
+            elif prev == 1:
+                flash("That account is active — use Deactivate instead of Reject.", "error")
+            elif prev == 3:
+                flash("That account is deactivated — use Activate instead of Reject.", "error")
+            else:
+                flash("Only a pending sign-up can be rejected.", "error")
         except Exception as err:
             flash(f"Reject failed: {err}", "error")
-    return redirect(url_for("admin_users", search=request.args.get("search", ""), date_filter=request.args.get("date_filter", "All")))
+    return _users_redirect()
+
+@app.route("/admin/users/deactivate/<int:target_id>", methods=["POST"])
+def admin_deactivate_user_action(target_id):
+    """Switch an active account off (Active -> Deactivated). Confirmation only."""
+    if session.get("role") == "Admin":
+        try:
+            if int(target_id) == int(session.get("user_id") or 0):
+                flash("You cannot deactivate your own account.", "error")
+            elif deactivate_user(target_id, requester_id=session.get("user_id")):
+                flash(f"User account USR-{'%03d' % target_id} deactivated — login blocked.", "info")
+            else:
+                flash("Only an active account can be deactivated.", "error")
+        except Exception as err:
+            flash(f"Deactivate failed: {err}", "error")
+    return _users_redirect()
 
 @app.route("/admin/users/delete/<int:target_id>", methods=["POST"])
 def admin_delete_user_action(target_id):
@@ -2738,7 +2804,7 @@ def admin_delete_user_action(target_id):
                     flash(info if isinstance(info, str) else "Delete failed.", "error")
             except Exception as err:
                 flash(f"Delete failed: {err}", "error")
-    return redirect(url_for("admin_users", search=request.args.get("search", ""), date_filter=request.args.get("date_filter", "All")))
+    return _users_redirect()
 
 # --- ACTION ROUTE: Update User Information ---
 @app.route("/admin/users/update/<int:target_id>", methods=["POST"])
@@ -2753,7 +2819,7 @@ def admin_update_user_action(target_id):
         contact_number = request.form.get("contact_number", "").strip()
         if not re.fullmatch(r"09\d{9}", contact_number):
             flash("Invalid contact number! Must be 11 digits starting with '09' (e.g., 09123456789).", "error")
-            return redirect(url_for("admin_users", search=request.args.get("search", ""), date_filter=request.args.get("date_filter", "All")))
+            return _users_redirect()
 
         # Backend Uniqueness Guard: pre-check before calling crud (redundant safety)
         try:
@@ -2764,13 +2830,13 @@ def admin_update_user_action(target_id):
                 flash(f"Failed to update user: Username '{username}' is already taken by another account.", "error")
                 cur_check.close()
                 conn_check.close()
-                return redirect(url_for("admin_users", search=request.args.get("search", ""), date_filter=request.args.get("date_filter", "All")))
+                return _users_redirect()
             cur_check.execute("SELECT id FROM users WHERE Contact_Number = %s AND id != %s", (contact_number, target_id))
             if cur_check.fetchone():
                 flash(f"Failed to update user: Contact number '{contact_number}' is already registered to another account.", "error")
                 cur_check.close()
                 conn_check.close()
-                return redirect(url_for("admin_users", search=request.args.get("search", ""), date_filter=request.args.get("date_filter", "All")))
+                return _users_redirect()
             cur_check.close()
             conn_check.close()
         except Exception as err:
@@ -2795,7 +2861,7 @@ def admin_update_user_action(target_id):
                     flash(f"Failed to update USR-{'%03d' % target_id}. Username might already exist.", "error")
         except Exception as err:
             flash(f"Update failed: {err}", "error")
-    return redirect(url_for("admin_users", search=request.args.get("search", ""), date_filter=request.args.get("date_filter", "All")))
+    return _users_redirect()
 
 # ============================================================
 # PRODUCT MODULE — catalog for both roles
@@ -5461,7 +5527,25 @@ def pr_import_confirm():
     return redirect(url_for("pr_management"))
 
 
+def _port_already_answers(host="127.0.0.1", port=5000, timeout=0.4):
+    """True when a TCP listener already answers on host:port.
+
+    Windows lets a second server bind a port that is already in use, so without
+    this probe a repeated `python App.py` starts without any error and the
+    browser then receives pages from whichever process answers first - often an
+    older one serving templates it loaded hours ago.
+    """
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.settimeout(timeout)
+        return probe.connect_ex((host, port)) == 0
+
+
 if __name__ == "__main__":
+    if _port_already_answers():
+        print("A CPSC Inventory server is already running on http://127.0.0.1:5000.")
+        print("Stop it first:   python scripts\\stop_local.py")
+        print("Or start clean:  python scripts\\start_local.py")
+        raise SystemExit(1)
     # Debug is OPT-IN. `debug=True` leaves the Werkzeug interactive debugger
     # reachable over the network, and that console can execute arbitrary code
     # inside the server process - not something to leave on for a demo or a

@@ -340,7 +340,7 @@ class DarkStylesheetTests(unittest.TestCase):
             for value in re.findall(
                     r"css/dark-theme\.css'\) \}\}\?v=(\d+)", read(path)):
                 versions.add(value)
-        self.assertEqual(versions, {"13"})
+        self.assertEqual(versions, {"14"})
 
     def test_staff_only_chips_are_themed(self):
         """These surfaces exist only on a Staff sheet (the Admin dashboard

@@ -61,6 +61,63 @@
             document.getElementById('delete-user-password-modal').classList.add('hidden');
             document.getElementById('delete-user-modal').classList.remove('hidden');
         }
+
+        /* User status change (approve / activate / reject / deactivate).
+           Step 1 is always the confirmation dialog; the row button supplies the
+           URL and the sentence. Approve/Activate then ask for the admin password
+           in step 2 — reject/deactivate post straight from step 1. */
+        var pendingUserStatus = null;
+
+        function openUserStatusModal(btn) {
+            /* The current query string carries the filter the Admin acted from,
+               so the action returns to that queue (same pattern as delete). */
+            pendingUserStatus = {
+                url: (btn.getAttribute('data-url') || '') + window.location.search,
+                action: btn.getAttribute('data-action') || 'Approve',
+                needsPassword: btn.getAttribute('data-needs-password') === '1'
+            };
+            document.getElementById('user-status-title').textContent =
+                pendingUserStatus.action + ' this user?';
+            document.getElementById('user-status-message').textContent =
+                btn.getAttribute('data-message') || '';
+            document.getElementById('user-status-id-text').textContent =
+                btn.getAttribute('data-user-id') || 'USR-000';
+            document.getElementById('user-status-name-text').textContent =
+                btn.getAttribute('data-username') || '—';
+            document.getElementById('user-status-confirm').textContent =
+                'Yes, ' + pendingUserStatus.action;
+            document.getElementById('user-status-form').action = pendingUserStatus.url;
+            document.getElementById('user-status-modal').classList.remove('hidden');
+        }
+
+        function closeUserStatusModal() {
+            document.getElementById('user-status-modal').classList.add('hidden');
+            pendingUserStatus = null;
+        }
+
+        /* Returning true lets the native POST run (reject / deactivate);
+           returning false holds the page while the password dialog opens. */
+        function handleUserStatusSubmit(event) {
+            if (!pendingUserStatus) { event.preventDefault(); return false; }
+            if (!pendingUserStatus.needsPassword) { return true; }
+
+            event.preventDefault();
+            document.getElementById('user-status-password-action-text').textContent =
+                pendingUserStatus.action.toLowerCase();
+            document.getElementById('user-status-password-name-text').textContent =
+                document.getElementById('user-status-name-text').textContent || 'this account';
+            document.getElementById('user-status-password').value = '';
+            document.getElementById('user-status-password-form').action = pendingUserStatus.url;
+            document.getElementById('user-status-modal').classList.add('hidden');
+            document.getElementById('user-status-password-modal').classList.remove('hidden');
+            setTimeout(function () { document.getElementById('user-status-password').focus(); }, 60);
+            return false;
+        }
+
+        function backToUserStatusModal() {
+            document.getElementById('user-status-password-modal').classList.add('hidden');
+            document.getElementById('user-status-modal').classList.remove('hidden');
+        }
     
         document.addEventListener('DOMContentLoaded', function() {
             const isFromLogin = document.referrer.includes('/login');

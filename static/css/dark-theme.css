@@ -718,6 +718,14 @@ html[data-theme="dark"] .badge-imported {
     color: var(--dk-sky-text);
 }
 
+/* Deactivated accounts: a neutral, switched-off pill — deliberately not red,
+   because a blocked account is not an error. */
+html[data-theme="dark"] .badge-deactivated {
+    background: #1a2a37;
+    border-color: var(--dk-border);
+    color: var(--dk-muted);
+}
+
 html[data-theme="dark"] .price-badge {
     background: rgba(126, 226, 168, .14);
     color: var(--dk-green);
@@ -764,6 +772,12 @@ html[data-theme="dark"] .metric-badge.badge-green {
     background: #12331f;
     border-color: #1f5334;
     color: var(--dk-green);
+}
+
+html[data-theme="dark"] .metric-badge.badge-slate {
+    background: #1a2a37;
+    border-color: var(--dk-border);
+    color: var(--dk-muted);
 }
 
 /* --- alerts ------------------------------------------------------------- */

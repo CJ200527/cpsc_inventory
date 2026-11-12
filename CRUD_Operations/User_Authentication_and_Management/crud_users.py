@@ -14,18 +14,24 @@ FUNCTION MAP (read in this order)
     Passwords:  _is_password_hash, _hash_password, _password_matches
     Accounts:   register_user, login_user, reset_password_verified
     Admin list: get_all_users_filtered
-    Decisions:  approve_user, reject_user, delete_user
+    Decisions:  approve_user, reject_user, deactivate_user, get_user_status,
+                delete_user
     Editing:    update_user_info, verify_user_password
     Startup:    ensure_user_profile_columns, ensure_password_column_capacity,
                 migrate_plaintext_passwords
     Profile:    get_user_profile, update_own_profile, set_profile_picture
 
 THE Approved_By CODE (the single most important field here)
-    1  = Approved  -> the ONLY value that can log in
-    0  = Pending   (also NULL) -> registered but not approved yet
-    2  = Rejected  -> denied; re-approving (set back to 1) restores access
+    1  = Active       -> the ONLY value that can log in
+    0  = Pending      (also NULL) -> registered but not approved yet
+    2  = Rejected     -> a sign-up an Admin refused; re-approving restores access
+    3  = Deactivated  -> was active, an Admin revoked access; re-approving
+                         (set back to 1) restores it
     A new registration always starts at 0, so self-registered Admins/Staff
-    still wait for an existing Admin to approve them.
+    still wait for an existing Admin to approve them. Rejecting and
+    deactivating both block login; they differ in intent — Rejected is "this
+    sign-up is refused", Deactivated is "this account is switched off".
+    The column is tinyint(1), which stores 3 fine: no migration is needed.
 
 USERNAME AND PASSWORD RULES
     * Username lookup uses BINARY, i.e. it is CASE-SENSITIVE: "Admin" and
@@ -244,8 +250,9 @@ def get_all_users_filtered(search_query="", date_filter="All", custom_date="", d
         sql += " AND DATE(created_at) = %s"
         params.append(custom_date)
 
-    # C. Approval + Role Filters (Approved_By: 1 approved, 0/NULL pending, 2 rejected)
-    # CHANGE HERE: the three decision buckets used by the Users page KPI cards
+    # C. Approval + Role Filters (1 active, 0/NULL pending, 2 rejected,
+    # 3 deactivated)
+    # CHANGE HERE: the four decision buckets used by the Users page KPI cards
     # and its Approval filter.
     if approval_filter == "Approved":
         sql += " AND Approved_By = 1"
@@ -253,6 +260,8 @@ def get_all_users_filtered(search_query="", date_filter="All", custom_date="", d
         sql += " AND (Approved_By = 0 OR Approved_By IS NULL)"
     elif approval_filter == "Rejected":
         sql += " AND Approved_By = 2"
+    elif approval_filter == "Deactivated":
+        sql += " AND Approved_By = 3"
     if role_filter in ("Admin", "Staff"):
         sql += " AND Role = %s"
         params.append(role_filter)
@@ -266,27 +275,90 @@ def get_all_users_filtered(search_query="", date_filter="All", custom_date="", d
     conn.close()
     return users
 
-# --- 4. UPDATE: Approve User Account ---
+# --- 4. UPDATE: Approval state ------------------------------------------------
+# Every transition is guarded in the data layer, the same shape as
+# set_pr_status(): the target state is validated by the caller, the CURRENT
+# state sits in the WHERE, and rowcount == 0 is a refusal (nothing written),
+# so a replayed or hand-crafted POST cannot move an account out of a state the
+# page would never offer. One writer per direction:
+#   approve_user     -> 1  from Pending / Rejected / Deactivated
+#   reject_user      -> 2  from Pending only
+#   deactivate_user  -> 3  from Active only
+STATUS_PENDING = 0
+STATUS_ACTIVE = 1
+STATUS_REJECTED = 2
+STATUS_DEACTIVATED = 3
+
+
+def _set_approval_status(user_id, new_status, allowed_from, allow_null=False):
+    """Move one account to `new_status` only from an allowed current state."""
+    clause = "Approved_By IN (%s)" % ", ".join(["%s"] * len(allowed_from))
+    if allow_null:
+        clause = "(Approved_By IS NULL OR %s)" % clause
+    sql = "UPDATE users SET Approved_By = %%s WHERE id = %%s AND %s" % clause
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(sql, (new_status, user_id) + tuple(allowed_from))
+        changed = cursor.rowcount
+        conn.commit()
+        cursor.close()
+    finally:
+        conn.close()
+    return changed == 1
+
+
+def get_user_status(user_id):
+    """Current Approved_By code for one account, or None when it vanished.
+
+    NULL is normalised to 0 (Pending) so callers never compare against None.
+    """
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT Approved_By FROM users WHERE id = %s", (user_id,))
+        row = cursor.fetchone()
+        cursor.close()
+    finally:
+        conn.close()
+    if not row:
+        return None
+    return int(row[0] or 0)
+
+
 def approve_user(user_id):
-    """Sets Approved_By to 1 (Approved)."""
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    cursor.execute("UPDATE users SET Approved_By = 1 WHERE id = %s;", (user_id,))
-    conn.commit()
-    cursor.close()
-    conn.close()
+    """Give the account access: Pending, Rejected or Deactivated -> Active.
 
-# --- 5. UPDATE/DELETE: Reject or Revoke User Account ---
+    Returns True only when the row actually moved.
+    """
+    return _set_approval_status(
+        user_id, STATUS_ACTIVE,
+        (STATUS_PENDING, STATUS_REJECTED, STATUS_DEACTIVATED), allow_null=True)
+
+
 def reject_user(user_id):
-    """Sets Approved_By to 2 (Rejected). Rejected accounts cannot log in;
-    re-approving (approve_user) restores access. Pending stays 0/NULL."""
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    cursor.execute("UPDATE users SET Approved_By = 2 WHERE id = %s;", (user_id,))
-    conn.commit()
-    cursor.close()
-    conn.close()
+    """Refuse a Pending sign-up: Pending -> Rejected (login stays blocked).
 
+    Deliberately NOT offered for an active account — that direction is
+    deactivate_user, so the two intents never blur together.
+    """
+    return _set_approval_status(user_id, STATUS_REJECTED, (STATUS_PENDING,),
+                                allow_null=True)
+
+
+def deactivate_user(user_id, requester_id=None):
+    """Revoke access for an Active account: Active -> Deactivated.
+
+    Deactivating yourself is refused in the data layer as well as the route,
+    so the last Admin cannot lock the system out. Returns True only when the
+    row actually changed.
+    """
+    if requester_id is not None and int(requester_id) == int(user_id):
+        return False
+    return _set_approval_status(user_id, STATUS_DEACTIVATED, (STATUS_ACTIVE,))
+
+
+# --- 5. DELETE: Remove User Account ---
 def delete_user(user_id, requester_id=None):
     """Permanently deletes a user account unless protected.
 

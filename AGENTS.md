@@ -4,6 +4,47 @@
 > and hard-won lesson so context is never lost. Plan mode = read-only
 > (no edits, no shell writes); build mode = edits allowed with verification.
 
+> **START HERE (2026-11-13 — user-status flow + confirmation dialogs).** Owner
+> request: approving or rejecting a sign-up now confirms first in a dialog, and
+> the status model lost its double duty.
+> - **The bell is UNCHANGED and deliberate.** It is a **pending-work total**,
+>   not an unread counter (`crud_notifications._compute_counts()` sums the admin
+>   approvals + PR director/procurement + IAR + withdraw + return + low-stock
+>   queues). With seeded history it is effectively never zero — that is the
+>   point, and the owner confirmed keeping it. Do not turn it into an
+>   acknowledgeable badge without a new decision.
+> - **`Approved_By` gained `3 = Deactivated`** (tinyint(1), no DDL). One action
+>   per intent: Pending → Approve or Reject · Active → Deactivate · Rejected →
+>   Approve · Deactivated → Activate. **Only Approve/Activate asks for the
+>   admin password**; Reject and Deactivate are confirmation-only. The full
+>   contract is in §3 "User account status = one action per intent".
+> - **New:** `/admin/users/deactivate/<id>`, the 5th KPI card (Deactivated,
+>   slate), the `Deactivated` filter bucket, the Status column, and two
+>   body-level dialogs in `user_management.html` (`#user-status-modal` +
+>   `#user-status-password-modal`) driven by `user_logic.js` (`?v=2`; the page
+>   sheet is also `?v=2`). Data layer: `approve_user` / `reject_user` /
+>   `deactivate_user` / `get_user_status` on one guarded helper.
+> - **`dark-theme.css` moved to `?v=14`** (two new slate overrides:
+>   `badge-deactivated`, `metric-badge.badge-slate`), and the new
+>   `tests/test_user_status.py` (33) pins the codes, the transitions, the
+>   routes, the page chrome and the two dark rules.
+> - **Verified 2026-11-13:** `python -m unittest discover -s tests` → **295
+>   tests OK**; a live walk through the Flask test client against MySQL ran
+>   **44 checks, 0 failed** on two throwaway accounts (approve with no / wrong /
+>   correct password, login blocked while pending and deactivated, deactivate →
+>   activate, reject from pending, reject refused from Active/Deactivated with
+>   the "use Deactivate / Activate instead" hint, replayed approve is a no-op,
+>   self-deactivate refused, a Staff POST changes nothing, rows and KPI read
+>   out correctly), both accounts deleted afterwards (9 users before and
+>   after). Headless Edge at 1440px: 5 KPI columns, no page overflow, the
+>   confirm box 520px dead-centre, `position: fixed` at z 9999, the password
+>   step opening from the confirm with focus in the password field and Cancel
+>   returning to it, and both themes measured (`badge-slate` light
+>   `rgb(238,242,245)` → dark `rgb(26,42,55)`). Screenshots were unavailable in
+>   the in-app browser; the probe used computed styles and rects.
+> - **The live Waitress instance must be restarted** to serve the new templates
+>   (Jinja caches them); static assets already pick up `?v=2` / `?v=14`.
+
 > **START HERE (2026-11-06 — dark mode SHIPPED, all app sheets + auth pages).**
 > Owner decisions: the toggle lives on the Settings page (Admin and Staff), the
 > backdrop is the same CPSC photo under a dark veil, sky blue `#53c5f1` stays
@@ -27,7 +68,7 @@
 >   bootstrap and `theme.js` are the pair, and `theme.js` is the only writer.
 > - **`static/css/dark-theme.css` is the whole layer, linked LAST in `<head>` of
 >   all 26 app sheets AND the two auth pages** (`Loginpage.html`,
->   `forgot_password.html`), every one at `?v=13`. Every top-level selector is
+>   `forgot_password.html`), every one at `?v=14`. Every top-level selector is
 >   scoped to `html[data-theme="dark"]`, so the file is inert when the attribute
 >   is absent. It redefines the glass tokens (`--glass-*`,
 >   `--glass-bg-mid: #0b1a27`, `--glass-header`) and introduces a `--dk-*`
@@ -127,7 +168,7 @@
 >   every top-level selector is scoped, the freeze-safety rules, the chart
 >   palette on both dashboards, the auth surfaces, the skeleton variant, the
 >   dialog-hover rules, the Staff-only chips, the JS `var()` tokens + script
->   cache-busts, the modal-interior overrides and a single `?v=13` across all
+>   cache-busts, the modal-interior overrides and a single `?v=14` across all
 >   28 templates that load the layer.
 > - **Verified 2026-11-06:** `python -m unittest discover -s tests` → **260
 >   tests OK**; `VERIFY_Reports` 164/164, `VERIFY_Inventory_Movements` 57/57,
@@ -687,7 +728,11 @@
   `core/logging_setup.py` resolve `instance/` and `logs/` from the PROJECT
   ROOT (the parent of `core/`), never from their own directory.
 - **Python:** 3.14 via `python` (never `python3` — that alias is 3.12).
-- **Run:** `python App.py` → `http://127.0.0.1:5000` → `/login`.
+- **Run:** `python scripts\start_local.py` → `http://127.0.0.1:5000` → `/login`.
+  It stops every stale `App.py`/`run_production.py` process first, then starts
+  `App.py` in the same console. `python scripts\stop_local.py` stops whatever
+  holds port 5000. `python App.py` alone still works but now **refuses to bind
+  when port 5000 already answers**, instead of silently double-binding.
 - **MySQL:** start via **XAMPP Control Panel**. Background/shell server launches
   get reaped (once mid-`CREATE`, leaving an orphan frm — dropped and recovered).
   Credentials: root / no password / `production_inventory_db` (env-overridable).
@@ -826,6 +871,37 @@
   `stock_movements`). `reference_type='IAR'` for IAR movements.
 - **Return policy:** Unserviceable auto-approves (record only, no stock move);
   Serviceable needs admin approval → restock. Only Tools/Equipment returnable.
+- **User account status = one action per intent (2026-11-13).** The owner
+  reversed the old approve/reject pair doing double duty; the Users page now
+  names what each click does.
+  - **Codes:** `0` Pending (also NULL — `{% set st = u.is_approved or 0 %}`
+    normalises it) · `1` Active · `2` Rejected · `3` Deactivated.
+    `Approved_By` is `tinyint(1)`, which stores 3 — **no migration**.
+  - **Transitions, each guarded in the data layer** (M1 shape: the CURRENT
+    state is in the WHERE, `rowcount == 0` means nothing moved):
+    `approve_user` → 1 from Pending / Rejected / Deactivated (and NULL);
+    `reject_user` → 2 from Pending only; `deactivate_user` → 3 from Active
+    only, and refuses `requester_id == user_id` so the last Admin cannot lock
+    the system out.
+  - **One endpoint per direction:** `/admin/users/approve/<id>` serves both
+    Approve and Activate (same intent: grant access), `/reject/<id>` refuses a
+    sign-up, `/deactivate/<id>` switches an active account off. Deactivate and
+    Reject are confirmation-only; **only the granting direction asks for the
+    Admin password** (`verify_user_password`, checked before the write). The
+    page offers exactly one of Reject / Deactivate per row, so the two intents
+    never blur.
+  - **Chrome:** two body-level dialogs (`#user-status-modal` step 1,
+    `#user-status-password-modal` step 2) built from the delete-flow pattern —
+    520px box, locked backdrop, `.btn-modal-cancel` + `.btn-modal-save
+    .btn-confirm-go`, no X. Wording lives in the row button's `data-*`
+    (`data-action`, `data-message`, `data-needs-password`, `data-url`), so
+    `user_logic.js` has no copy of the sentences. Step 2's Cancel returns to
+    step 1. The confirmation form uses the normal native submit; only the
+    password branch calls `preventDefault()`.
+  - **Read-outs:** the Status column renders Active / Rejected / Deactivated /
+    Pending, and the KPI row is five cards in one line. `badge-deactivated`
+    and `metric-badge.badge-slate` are neutral (never red — a blocked account
+    is not an error) and both need the dark-theme override.
 - **Settings thresholds = read-time only.** `get_reorder_thresholds()` /
   `effective_reorder_for()` (category overrides Global, unknown → Global).
   Consumers: inventory summary/items, bell, picker snapshot. Never UPDATE
@@ -1158,10 +1234,12 @@
   Consumables blue `k-consumable` stack, Tools amber `k-tools` mallet,
   Equipment purple `k-equipment` crate); Stocked = `current_stock > 0`
   (own `stock` filter, not the reorder-based In Stock).
-  Users row = 4, Admin page only (Total blue `k-users`, Active green
-  `k-check`, Pending amber `k-pending`, Rejected red `k-reject`);
-  `Approved_By`: 1 active, 0/NULL pending, 2 rejected (no DDL);
-  login admits `== 1` only; reject sets 2, re-approve restores.
+  Users row = 5, Admin page only (Total blue `k-users`, Active green
+  `k-check`, Pending amber `k-pending`, Rejected red `k-reject`,
+  **Deactivated slate `badge-slate`/`i-lock`** — added 2026-11-13);
+  `Approved_By`: 1 active, 0/NULL pending, 2 rejected, **3 deactivated**
+  (tinyint(1) stores 3 — no DDL); login admits `== 1` only; one action per
+  intent (see §3 "User account status").
   Badge = 44px box, 8px radius, 1px bordered,
   section tint; 24px glyph; centered icon + label-over-count + sub.
   Five-in-one-line grid (inventory: four); linked to filtered queues.
@@ -1834,8 +1912,19 @@
   div open/close balance on every touched template · live render via
   `test_client` (login admin/123) for new routes · `Ctrl+Shift+R` after CSS.
 - **Run `python -m unittest discover -s tests` after ANY change here**
-  (stdlib `unittest`, no pytest — the demo machine is offline). **260 tests.**
-  The major groups: 32 dashboard tests (`tests/test_analytics_filters.py`:
+  (stdlib `unittest`, no pytest — the demo machine is offline). **309 tests.**
+  The major groups: 12 startup-script tests (`tests/test_startup_scripts.py`:
+  the App.py/`run_production.py` command-line detection and what it must NOT
+  match, the live port probe, the stop path's taskkill `/F` + wait, the
+  "unmanaged listener is a failure" case, launch-after-stop order with
+  `cwd=PROJECT_ROOT`, the App.py guard running before `app.run`, LF/compile
+  hygiene), 33 user-status tests (`tests/test_user_status.py`: the four
+  `Approved_By` codes, each transition's current-state guard, the login gate,
+  the filter bucket, the three routes (POST-only, password checked before the
+  write, self-deactivate refused, role-gated), the 5-card page chrome, the two
+  dialogs and their `.btn-modal-cancel` / `.btn-confirm-go` parity with the
+  delete flow, the JS handlers, CRLF, and the dark slate overrides), 32
+  dashboard tests (`tests/test_analytics_filters.py`:
   period resolution, week bucketing, multi-year labels, the per-scope split,
   Top-10 period binding, and the Recent Activity period/type resolver + card
   chrome), 42 reports tests (range
@@ -1935,6 +2024,22 @@
   stale `App.py` PIDs, then start one server and prove it by grepping the
   served page for the new marker (`report-kpi-grid`) before believing a red
   run.
+  **Windows lets BOTH processes bind 127.0.0.1:5000 (SO_REUSEADDR), so the
+  restart appears to work and nothing changes (2026-11-13).** Closing the
+  browser and starting `python App.py` again added a second listener; the
+  screenshot still showed the pre-change Users page because requests landed
+  on yesterday's process. `netstat -ano` printed no `LISTENING` row at all
+  (only `TIME_WAIT` client entries), so the process list is the authority:
+  two `python.exe` rows, one from the previous day. Kill **both** by PID,
+  start one, then log in with a cookie jar and assert the new markers over
+  HTTP — a restart is not evidence on its own. The routine is now
+  `python scripts\start_local.py` (stop, then start) and
+  `python scripts\stop_local.py` (stop only); `App.py` itself refuses to bind
+  while port 5000 answers, and `tests/test_startup_scripts.py` (12) pins the
+  detection, the probe and the launch order. Two limits worth knowing: the
+  detection matches the script name in `CommandLine`, so a server launched
+  under a renamed copy is invisible to the stopper, and the guard cannot see a
+  server bound on another port.
 - **Browser pass for reports — what it can and cannot prove.** The in-app
   browser reports `visibilityState=hidden`, so `take_screenshot` fails with
   `NATIVE_BROWSER_VIEWPORT_UNAVAILABLE`; the 2026-11-02 pass therefore used

@@ -207,14 +207,18 @@ and the CRUD modules resolve without extra path setup.
 
 5.  **Run Flask**
     ```bash
-    python App.py
+    python scripts/start_local.py   # stops any stale server first, then runs App.py
     # → * Running on http://127.0.0.1:5000  (debug off, use_reloader=False)
     ```
     Browser → `http://127.0.0.1:5000` → `/login` → Register (Staff) → Admin approves at `/admin/users`.
     Set `FLASK_DEBUG=1` only when you want tracebacks; the interactive debugger is off by default.
+    `python App.py` still works alone, but it now refuses to start while port 5000
+    already answers — Windows would otherwise let a second server share the port and
+    keep serving pages from the old one.
 
 6.  **Stop**
-    - `CTRL+C` in terminal, then Stop MySQL/Apache in XAMPP.
+    - `CTRL+C` in the terminal that started it, or `python scripts/stop_local.py`
+      (stops every `App.py` server still holding port 5000). Then stop MySQL/Apache in XAMPP.
 
 ### B. Clean-Slate Reset (Fresh Demo Data)
 

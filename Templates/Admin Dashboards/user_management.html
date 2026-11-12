@@ -3,15 +3,16 @@
    ROUTE: GET /admin/users  (Admin only)
    
    WHAT THIS PAGE DOES
-     Approves, rejects, edits and deletes accounts. New sign-ups cannot log in
-     until an Admin approves them.
-     Approved_By carries the state: 1 = active, 0/NULL = pending, 2 = rejected.
+     Approves, rejects, activates, deactivates, edits and deletes accounts.
+     New sign-ups cannot log in until an Admin approves them.
+     Approved_By carries the state: 1 = active, 0/NULL = pending,
+     2 = rejected sign-up, 3 = deactivated account.
    
    PAGE ORDER
-     1. KPI row .............. Total / Active / Pending / Rejected
-     2. Toolbar .............. search + date filter
+     1. KPI row ....... Total / Active / Pending / Rejected / Deactivated
+     2. Toolbar ....... search + date filter
      3. Record table
-     4. Modals ............... edit, delete, password-confirm
+     4. Modals ........ edit, delete, role-status confirm + admin-password
    
    LOADS: css/user_management.css  ·  js/user_logic.js
    
@@ -19,11 +20,14 @@
      - Who can self-register -> /register in App.py (currently open; the
        Admin approval gate is the control).
      - Editable profile fields -> update_user_info() in crud_users.py.
+     - Which status offers which action -> the data-action blocks below.
    
    WATCH OUT
      - This page has NO audit modal on purpose (owner call 2026-11-03).
      - A user with any records cannot be deleted; deleting yourself is
        blocked too.
+     - Approve/Activate is the only action that asks for the admin password
+       (it grants a login). Reject and Deactivate confirm only.
    ========================================================================= #}
 <!DOCTYPE html>
 <html lang="en">
@@ -44,7 +48,7 @@
     <title>CPSC Inventory - User Management</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/action-icons.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/modals.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/user_management.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/user_management.css') }}?v=2">
     <!-- GLASS THEME (remove this line to revert to the flat theme) -->
     <link rel="preload" as="image" href="{{ url_for('static', filename='cpsc_bg.jpg') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/table_sticky.css') }}?v=2">
@@ -53,7 +57,7 @@
     <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
     <script src="{{ url_for('static', filename='js/kpi-icons.js') }}"></script>
     <!-- DARK MODE (Admin only; inert unless html[data-theme="dark"]) -->
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/dark-theme.css') }}?v=13">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dark-theme.css') }}?v=14">
 </head>
 <body>
     <div id="toast-container" class="toast-container">
@@ -191,6 +195,17 @@
                         </div>
                         <div class="metric-sub">Rejected — login blocked</div>
                     </a>
+
+                    <a href="{{ url_for('admin_users', approval_filter='Deactivated') }}" class="metric-card" style="text-decoration:none;color:inherit;cursor:pointer;" title="View deactivated users">
+                        <div class="metric-main">
+                            <div class="metric-icon-box"><span class="metric-badge badge-slate"><svg class="kpi-icon" aria-hidden="true"><use href="#i-lock"/></svg></span></div>
+                            <div class="metric-text">
+                                <div class="metric-title">Deactivated User</div>
+                                <div class="metric-value">{{ usr_kpi.deactivated | default(0) }}</div>
+                            </div>
+                        </div>
+                        <div class="metric-sub">Switched off — login blocked</div>
+                    </a>
                 </div>
             </section>
 
@@ -230,6 +245,7 @@
                                         <option value="Approved" {% if approval_filter == 'Approved' %}selected{% endif %}>Approved</option>
                                         <option value="Pending" {% if approval_filter == 'Pending' %}selected{% endif %}>Pending</option>
                                         <option value="Rejected" {% if approval_filter == 'Rejected' %}selected{% endif %}>Rejected</option>
+                                        <option value="Deactivated" {% if approval_filter == 'Deactivated' %}selected{% endif %}>Deactivated</option>
                                     </select><span class="focus-border"><i></i></span></div>
                                 </div>
                                 <div class="filter-field">
@@ -265,13 +281,14 @@
                             <th>User Name</th>
                             <th>Role</th>
                             <th>Contact #</th>
-                            <th>Approved</th>
+                            <th>Status</th>
                             <th>Actions</th>
                         </tr>
                     </thead>
                     <tbody>
                         {% if users %}
                             {% for u in users %}
+                            {% set st = u.is_approved or 0 %}
                             <tr>
                                 <td><strong>USR-{{ "%03d"|format(u.user_id) }}</strong></td>
                                 <td>{{ u.first_name }}</td>
@@ -281,10 +298,12 @@
                                 <td>{{ u.role }}</td>
                                 <td>{{ u.contact_number or '-' }}</td>
                                 <td>
-                                    {% if u.is_approved == 1 %}
-                                        <span class="badge badge-approved">Yes</span>
-                                    {% elif u.is_approved == 2 %}
+                                    {% if st == 1 %}
+                                        <span class="badge badge-approved">Active</span>
+                                    {% elif st == 2 %}
                                         <span class="badge badge-rejected">Rejected</span>
+                                    {% elif st == 3 %}
+                                        <span class="badge badge-deactivated">Deactivated</span>
                                     {% else %}
                                         <span class="badge badge-pending">Pending</span>
                                     {% endif %}
@@ -304,18 +323,43 @@
                                              <svg class="act-icon" aria-hidden="true"><use href="#i-edit"/></svg>
                                         </button>
 
-                                        {% if u.is_approved != 1 %}
-                                        <!-- Approve Action Button (admits Pending, re-admits Rejected) -->
-                                        <form method="POST" action="/admin/users/approve/{{ u.user_id }}?search={{ search }}&date_filter={{ date_filter }}">
-                                            <button type="submit" class="btn-action btn-approve" title="Approve Account"><svg class="act-icon" aria-hidden="true"><use href="#i-check"/></svg></button>
-                                        </form>
+                                        {% if st != 1 %}
+                                        <!-- Approve / Activate (Pending, Rejected, Deactivated).
+                                             This grants a login, so the confirm dialog continues
+                                             into the admin-password step. -->
+                                        <button type="button" class="btn-action btn-approve"
+                                                title="{{ 'Activate Account' if st == 3 else 'Approve Account' }}"
+                                                data-url="/admin/users/approve/{{ u.user_id }}"
+                                                data-user-id="USR-{{ '%03d'|format(u.user_id) }}"
+                                                data-username="{{ u.username }}"
+                                                data-action="{{ 'Activate' if st == 3 else 'Approve' }}"
+                                                data-needs-password="1"
+                                                data-message="{{ 'This account will be able to sign in again.' if st == 3 else 'This account will be able to sign in.' }}"
+                                                onclick="openUserStatusModal(this)"><svg class="act-icon" aria-hidden="true"><use href="#i-check"/></svg></button>
                                         {% endif %}
 
-                                        {% if u.is_approved == 1 %}
-                                        <!-- Reject Action Button -->
-                                        <form method="POST" action="/admin/users/reject/{{ u.user_id }}?search={{ search }}&date_filter={{ date_filter }}">
-                                            <button type="submit" class="btn-action btn-reject" title="Reject"><svg class="act-icon" aria-hidden="true"><use href="#i-disapprove"/></svg></button>
-                                        </form>
+                                        {% if st == 0 %}
+                                        <!-- Reject: pending sign-ups only -->
+                                        <button type="button" class="btn-action btn-reject" title="Reject Sign-up"
+                                                data-url="/admin/users/reject/{{ u.user_id }}"
+                                                data-user-id="USR-{{ '%03d'|format(u.user_id) }}"
+                                                data-username="{{ u.username }}"
+                                                data-action="Reject"
+                                                data-needs-password="0"
+                                                data-message="This sign-up will be refused and the account blocked from signing in."
+                                                onclick="openUserStatusModal(this)"><svg class="act-icon" aria-hidden="true"><use href="#i-disapprove"/></svg></button>
+                                        {% endif %}
+
+                                        {% if st == 1 %}
+                                        <!-- Deactivate: active accounts only -->
+                                        <button type="button" class="btn-action btn-reject" title="Deactivate Account"
+                                                data-url="/admin/users/deactivate/{{ u.user_id }}"
+                                                data-user-id="USR-{{ '%03d'|format(u.user_id) }}"
+                                                data-username="{{ u.username }}"
+                                                data-action="Deactivate"
+                                                data-needs-password="0"
+                                                data-message="This account will no longer be able to sign in."
+                                                onclick="openUserStatusModal(this)"><svg class="act-icon" aria-hidden="true"><use href="#i-lock"/></svg></button>
                                         {% endif %}
 
                                         <!-- Delete Action Button -->
@@ -447,9 +491,50 @@
         </div>
     </div>
 
+    <!-- USER STATUS CONFIRMATION MODAL (approve / activate / reject / deactivate)
+         One shell for all four transitions; the wording comes from the row
+         button's data-* attributes, so the template stays the only place the
+         sentences live. -->
+    <div id="user-status-modal" class="modal-overlay hidden" data-bs-backdrop="static" data-bs-keyboard="false">
+        <div class="modal-box" style="width:520px; max-width:95%;">
+            <div class="modal-header">
+                <h3 id="user-status-title">Approve this user?</h3>
+            </div>
+            <div style="font-size:12.5px;color:#333;background:#f8fcff;border:1px solid #e2f0fb;border-radius:8px;padding:14px;margin-bottom:6px;">
+                <p style="margin:0;"><span id="user-status-message">This account will be able to sign in.</span> Account <strong id="user-status-id-text">USR-000</strong> (<strong id="user-status-name-text">—</strong>).</p>
+            </div>
+            <form id="user-status-form" method="POST" action="" onsubmit="return handleUserStatusSubmit(event);">
+                <div class="modal-buttons" style="justify-content:flex-end;">
+                    <button type="button" class="btn-modal-cancel" onclick="closeUserStatusModal()">Cancel</button>
+                    <button type="submit" class="btn-modal-save btn-confirm-go" id="user-status-confirm">Yes, Approve</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- USER STATUS PASSWORD MODAL (step 2 — approve / activate only) -->
+    <div id="user-status-password-modal" class="modal-overlay hidden" data-bs-backdrop="static" data-bs-keyboard="false">
+        <div class="modal-box" style="width:520px; max-width:95%;">
+            <div class="modal-header">
+                <h3>Admin Password Required</h3>
+            </div>
+            <form id="user-status-password-form" method="POST" action="">
+                <div style="font-size:12.5px;color:#333;background:#f8fcff;border:1px solid #e2f0fb;border-radius:8px;padding:14px;margin-bottom:14px;">
+                    <p style="margin:0;">Enter an admin password to <strong id="user-status-password-action-text">approve</strong> <strong id="user-status-password-name-text">—</strong>.</p>
+                </div>
+                <label for="user-status-password" style="display:block;font-size:12px;font-weight:600;color:#333;margin-bottom:6px;">Admin password</label>
+                <div class="auth-box fx21-field" style="margin-bottom:6px;"><input type="password" id="user-status-password" name="admin_password" class="effect-21" required autocomplete="new-password"><span class="focus-border"><i></i></span><button type="button" class="pw-toggle" title="Show password" aria-label="Show password" onmousedown="event.preventDefault()" onclick="togglePwVisibility(this)"><svg class="act-icon" aria-hidden="true"><use href="#i-eye"/></svg></button></div>
+                <div class="modal-buttons" style="justify-content:flex-end;">
+                    <button type="button" class="btn-modal-cancel" onclick="backToUserStatusModal()">Cancel</button>
+                    <button type="submit" class="btn-modal-save btn-confirm-go">Confirm</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <script src="{{ url_for('static', filename='js/ui_helpers.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/filter-panel.js') }}?v=4"></script>
-    <script src="{{ url_for('static', filename='js/user_logic.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/user_logic.js') }}?v=2"></script>
     <script src="{{ url_for('static', filename='js/theme.js') }}?v=1"></script>
     <script src="{{ url_for('static', filename='js/table_sticky_scroll.js') }}?v=1"></script>
 </body>
