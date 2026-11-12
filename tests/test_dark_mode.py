@@ -340,7 +340,7 @@ class DarkStylesheetTests(unittest.TestCase):
             for value in re.findall(
                     r"css/dark-theme\.css'\) \}\}\?v=(\d+)", read(path)):
                 versions.add(value)
-        self.assertEqual(versions, {"12"})
+        self.assertEqual(versions, {"13"})
 
     def test_staff_only_chips_are_themed(self):
         """These surfaces exist only on a Staff sheet (the Admin dashboard
@@ -376,6 +376,23 @@ class DarkStylesheetTests(unittest.TestCase):
                          '.candidate-row:hover'):
             with self.subTest(selector=selector):
                 self.assertIn('html[data-theme="dark"] %s' % selector, self.text)
+
+    def test_dark_cancel_base_does_not_outrank_the_hover_gradient(self):
+        """`:not(:hover)` on a dark base scores (0,3,1) and beats every page's
+        `X:hover` (0,2,0), so the red fill never painted and only its shadow
+        showed. The cancel base must skip hover and active entirely."""
+        self.assertIn(
+            'html[data-theme="dark"] .btn-modal-cancel:not(:hover):not(:active)',
+            self.text)
+        self.assertNotIn('html[data-theme="dark"] .btn-modal-cancel,', self.text)
+        self.assertNotIn('html[data-theme="dark"] .btn-modal-cancel {', self.text)
+
+    def test_dark_delete_base_keeps_covering_hover(self):
+        """Nothing paints `.btn-modal-delete:hover`, so excluding hover would
+        expose the browser's grey button face under `color-scheme: dark`."""
+        self.assertIn('html[data-theme="dark"] .btn-modal-delete {', self.text)
+        self.assertNotIn('html[data-theme="dark"] .btn-modal-delete:not(:hover)',
+                         self.text)
 
 
 class JsStateColourTests(unittest.TestCase):

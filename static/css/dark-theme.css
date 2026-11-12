@@ -611,12 +611,19 @@ html[data-theme="dark"] .btn-remove-row {
     border-color: var(--dk-border);
 }
 
-html[data-theme="dark"] .btn-modal-cancel,
-html[data-theme="dark"] .btn-modal-cancel:not(:hover) {
+/* Rest state only. The old form (`html[data-theme="dark"] .btn-modal-cancel`
+   plus a `:not(:hover)` copy) scored (0,3,1), which beat every page's
+   `.btn-modal-cancel:hover` (0,2,0): on hover the dark fill stayed and only
+   the red box-shadow painted, so the button glowed red behind a grey face.
+   Excluding hover/active lets each page's red gradient win, as in light mode. */
+html[data-theme="dark"] .btn-modal-cancel:not(:hover):not(:active) {
     background: #24313c;
     color: var(--dk-text);
 }
 
+/* Deliberately NOT hover-excluded like the cancel base: no stylesheet paints a
+   `.btn-modal-delete:hover`, so dropping the fill would leave the browser's
+   `color-scheme: dark` button face (grey) showing through. */
 html[data-theme="dark"] .btn-modal-delete {
     background: #b23b3b;
     color: #ffffff;

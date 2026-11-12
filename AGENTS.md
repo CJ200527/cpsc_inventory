@@ -27,7 +27,7 @@
 >   bootstrap and `theme.js` are the pair, and `theme.js` is the only writer.
 > - **`static/css/dark-theme.css` is the whole layer, linked LAST in `<head>` of
 >   all 26 app sheets AND the two auth pages** (`Loginpage.html`,
->   `forgot_password.html`), every one at `?v=12`. Every top-level selector is
+>   `forgot_password.html`), every one at `?v=13`. Every top-level selector is
 >   scoped to `html[data-theme="dark"]`, so the file is inert when the attribute
 >   is absent. It redefines the glass tokens (`--glass-*`,
 >   `--glass-bg-mid: #0b1a27`, `--glass-header`) and introduces a `--dk-*`
@@ -127,7 +127,7 @@
 >   every top-level selector is scoped, the freeze-safety rules, the chart
 >   palette on both dashboards, the auth surfaces, the skeleton variant, the
 >   dialog-hover rules, the Staff-only chips, the JS `var()` tokens + script
->   cache-busts, the modal-interior overrides and a single `?v=12` across all
+>   cache-busts, the modal-interior overrides and a single `?v=13` across all
 >   28 templates that load the layer.
 > - **Verified 2026-11-06:** `python -m unittest discover -s tests` → **260
 >   tests OK**; `VERIFY_Reports` 164/164, `VERIFY_Inventory_Movements` 57/57,
