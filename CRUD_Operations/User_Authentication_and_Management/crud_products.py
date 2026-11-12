@@ -292,11 +292,6 @@ def get_distinct_categories():
             except: pass
 
 
-def get_suppliers_list():
-    """Deprecated: supplier table removed (supplier is free-text on deliveries)."""
-    return []
-
-
 def get_products_for_pr_picker(available_only=False):
     """Master Catalog list for the PR item-name datalist, with history flag.
 

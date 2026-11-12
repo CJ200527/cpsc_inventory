@@ -766,8 +766,12 @@
   delete `instance/db_config.json` to make the error go away. The login page
   now flashes the access-denied remedy instead of blaming XAMPP, and
   `describe_connection_error()` / `check_connection()` are covered by 4 tests.
-- **Passwords are plaintext.** Werkzeug hashing was fully removed on purpose.
-  Never re-add it. `__pycache__` staleness once re-hashed passwords — always
+- **Passwords are HASHED (scrypt via `generate_password_hash`).** This reversed
+  the earlier plaintext law on 2026-11-02; see the security-hardening block at
+  the top. `migrate_plaintext_passwords()` upgrades legacy rows on startup, and
+  `_password_matches()` re-hashes a plaintext row on first successful login —
+  **never write plaintext for a new password**. Demo logins are unchanged
+  (password `123`). `__pycache__` staleness once re-hashed passwords — always
   clear caches after Python edits.
 - **Midterm freeze (2026-09-27) LIFTED 2026-10-12 for final-stage scope:** per-PR
   views, PR family/batch (decide-first), reports hub, visual overhaul, dark

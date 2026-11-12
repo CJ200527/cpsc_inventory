@@ -25,7 +25,7 @@
    dropdown on all 16 list pages, because only /admin_dashboard was ever
    tested. Keep both paths. There is NO automated guard for this right now
    (verify_filter_bindings.py was never committed), so after touching this
-   file open one list page (e.g. /admin/pr) AND /admin_dashboard and click
+   file open one list page (e.g. /pr) AND /admin_dashboard and click
    the funnel on each.
 
    The same file also binds the header notification bell (toggleNotif /

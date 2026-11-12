@@ -1,7 +1,7 @@
 /* dashboard_charts.js — shared chart layer for the prototype-2 dashboards.
  * --------------------------------------------------------------------------
  * ONE module, written once and reused verbatim by every dashboard that shows
- * the analytics row (Admin today; Staff next, when it is brought to parity).
+ * the analytics row (both the Admin and the Staff dashboard).
  * It exists so neither page carries an inline <script>: server data arrives
  * through a JSON bridge and the only per-page code is that bridge's contents.
  *

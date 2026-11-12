@@ -27,7 +27,6 @@
      staggerUnveil() .................. the 1-by-1 entrance animation.
      togglePwVisibility(btn, ev) ...... the password eye toggle.
      cpscOpenFromUrl() ................ honours ?open=<id> deep links.
-     showPendingToast() ............... retired no-op, kept so nothing breaks.
 
    CHANGE HERE
      - Toast stays on screen 4 seconds → the two `4000` values inside
@@ -264,13 +263,6 @@ window.addEventListener('pageshow', function () {
     try { sessionStorage.removeItem('cpscTabAnim'); } catch (e) {}
 });
 
-/* Show a toast planted by the previous page (retired pilot — kept as a
-   no-op-safe helper; nothing plants it anymore). */
-function showPendingToast() {
-    try { sessionStorage.removeItem('cpscPendingToast'); } catch (e) {}
-}
-try { showPendingToast(); } catch (e) {}
-
 /* Run the stagger synchronously at parse end (before first paint in the
    common case) so content never paints un-animated and flashes. The
    DOMContentLoaded calls below stay as a safety net (guarded, no-ops). */
@@ -339,7 +331,7 @@ try {
             }
         });
     
-        /* ---- front-shell skeleton loader (from base.html) ---- */
+        /* ---- login skeleton overlay (server-armed by ?welcome=1) ---- */
         const SKELETON_ENABLED = true;
         document.addEventListener('DOMContentLoaded', function() {
             const skeleton = document.getElementById('skeleton-overlay');

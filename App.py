@@ -109,8 +109,6 @@ from crud_users import (
     update_own_profile,
     set_profile_picture,
 )
-# Supplier module retired: supplier table removed; supplier captured as
-# free-text deliveries.supplier_name. No crud_suppliers import.
 from crud_products import (
     get_all_products,
     get_all_products_filtered,
@@ -145,7 +143,8 @@ from crud_pr import (
 
 # --- PO MODULE RETIRED (PR-to-IAR workflow) ---
 # purchase_orders / po_items tables have been removed. IARs link directly
-# to purchase_requests via pr_id. The /po routes below are kept as redirects.
+# to purchase_requests via pr_id. The /po routes are gone; the procurement
+# gate now lives on purchase_requests.po_status (set_po_status).
 
 # --- IMPORTS FOR IAR MODULE (PR-direct 2-step; canonical iar_* aliases) ---
 from crud_delivery import (
@@ -2798,54 +2797,6 @@ def admin_update_user_action(target_id):
             flash(f"Update failed: {err}", "error")
     return redirect(url_for("admin_users", search=request.args.get("search", ""), date_filter=request.args.get("date_filter", "All")))
 
-# --- ROUTE: Admin Supplier Management View — RETIRED ---
-# Supplier table removed in finalized schema (supplier is free-text
-# deliveries.supplier_name). Route kept so old links don't 404.
-@app.route("/admin/suppliers")
-def admin_suppliers():
-    """RETIRED supplier page - redirects to the product catalog."""
-    flash("Supplier module retired: supplier is now a text field on Delivery (supplier_name).", "info")
-    return redirect(url_for("admin_dashboard"))
-
-# --- ROUTE: Staff Supplier Management View — RETIRED ---
-@app.route("/staff/suppliers")
-def staff_suppliers():
-    """RETIRED supplier page - redirects to the product catalog."""
-    flash("Supplier module retired: supplier is now a text field on Delivery (supplier_name).", "info")
-    if session.get("role") == "Admin":
-        return redirect(url_for("admin_dashboard"))
-    return redirect(url_for("staff_dashboard"))
-
-# --- ACTION ROUTE: Add New Supplier — RETIRED ---
-@app.route("/admin/suppliers/add", methods=["POST"])
-@app.route("/suppliers/add", methods=["POST"])
-def admin_add_supplier_action():
-    """RETIRED supplier action - redirects, writes nothing."""
-    flash("Supplier module retired: enter supplier as text (supplier_name) when creating a Delivery.", "info")
-    if session.get("role") == "Staff":
-        return redirect(url_for("staff_dashboard"))
-    return redirect(url_for("admin_dashboard"))
-
-# --- ACTION ROUTE: Update Supplier — RETIRED ---
-@app.route("/admin/suppliers/update/<int:target_id>", methods=["POST"])
-@app.route("/suppliers/update/<int:target_id>", methods=["POST"])
-def admin_update_supplier_action(target_id):
-    """RETIRED supplier action - redirects, writes nothing."""
-    flash("Supplier module retired: enter supplier as text (supplier_name) when creating a Delivery.", "info")
-    if session.get("role") == "Staff":
-        return redirect(url_for("staff_dashboard"))
-    return redirect(url_for("admin_dashboard"))
-
-# --- ACTION ROUTE: Delete Supplier — RETIRED ---
-@app.route("/admin/suppliers/delete/<int:target_id>", methods=["POST"])
-@app.route("/suppliers/delete/<int:target_id>", methods=["POST"])
-def admin_delete_supplier_action(target_id):
-    """RETIRED supplier action - redirects, writes nothing."""
-    flash("Supplier module retired: enter supplier as text (supplier_name) when creating a Delivery.", "info")
-    if session.get("role") == "Staff":
-        return redirect(url_for("staff_dashboard"))
-    return redirect(url_for("admin_dashboard"))
-
 # ============================================================
 # PRODUCT MODULE — catalog for both roles
 # ============================================================
@@ -2920,15 +2871,14 @@ def admin_products():
         products = get_all_products(search_query=search, date_filter=date_filter, custom_date=custom_date,
                                     date_from=date_from, date_to=date_to,
                                     category_filter=category_filter, stock_filter=stock_filter)
-        suppliers_list = []
     except Exception as err:
         print(f"[admin_products] DB error: {err}")
         flash("Database error while loading products.", "error")
-        products = []; suppliers_list = []
+        products = []
     products, pager = paginate(products)
     # One-shot flag for the delete-blocked warning modal (set by delete route).
     blocked_product = session.pop("delete_blocked", None)
-    return safe_render_template("Admin Dashboards/product_management.html", user=session, products=products, suppliers_list=suppliers_list, search=search, date_filter=date_filter, custom_date=custom_date, blocked_product=blocked_product,
+    return safe_render_template("Admin Dashboards/product_management.html", user=session, products=products, search=search, date_filter=date_filter, custom_date=custom_date, blocked_product=blocked_product,
                                 date_from=date_from, date_to=date_to,
                                 category_filter=category_filter, categories=categories,
                                 stock_filter=stock_filter, prod_kpi=_product_kpi(),
@@ -2979,13 +2929,12 @@ def staff_products():
         products = get_all_products(search_query=search, date_filter=date_filter, custom_date=custom_date,
                                     date_from=date_from, date_to=date_to,
                                     category_filter=category_filter, stock_filter=stock_filter)
-        suppliers_list = []
     except Exception as err:
         print(f"[staff_products] DB error: {err}")
         flash("Database error while loading products.", "error")
-        products = []; suppliers_list = []
+        products = []
     products, pager = paginate(products)
-    return safe_render_template("Staff Dashboards/staff_product_management.html", user=session, products=products, suppliers_list=suppliers_list, search=search, date_filter=date_filter, custom_date=custom_date,
+    return safe_render_template("Staff Dashboards/staff_product_management.html", user=session, products=products, search=search, date_filter=date_filter, custom_date=custom_date,
                                 date_from=date_from, date_to=date_to,
                                 category_filter=category_filter, categories=categories,
                                 stock_filter=stock_filter, prod_kpi=_product_kpi(),
@@ -3746,72 +3695,6 @@ def po_reject_pr_action(pr_id):
     else:
         flash("Procurement rejection failed (PR must be director-approved first).", "error")
     return redirect(url_for("pr_management"))
-
-# --- ROUTE: Purchase Order Management — RETIRED (PR-to-Delivery) ---
-# purchase_orders / po_items removed. Deliveries link directly to PRs via pr_id.
-# Route kept so old links don't 404; redirects to Delivery with approved PRs.
-@app.route("/po")
-def po_management():
-    """RETIRED purchase-order page - redirects to the PR list."""
-    flash("Purchase Order step removed: create a Delivery directly from an Approved PR.", "info")
-    return redirect(url_for("delivery_dashboard"))
-
-# --- ACTION ROUTE: Generate PO — RETIRED ---
-@app.route("/admin/po/generate", methods=["POST"])
-@app.route("/po/generate", methods=["POST"])
-def generate_po_action():
-    """RETIRED purchase-order action - redirects, writes nothing."""
-    flash("Purchase Order step removed: create a Delivery directly from an Approved PR.", "info")
-    return redirect(url_for("delivery_dashboard"))
-
-# --- Admin-Only PO Approval — RETIRED ---
-@app.route("/po/approve/<int:po_id>", methods=["POST"])
-def approve_po_action(po_id):
-    """RETIRED purchase-order action - redirects, writes nothing."""
-    flash("Purchase Order step removed: approve the PR, then create a Delivery.", "info")
-    return redirect(url_for("delivery_dashboard"))
-
-# --- ACTION ROUTE: Get PO Details API — RETIRED (serves PR details for compat) ---
-@app.route("/po/details/<int:po_id>")
-def get_po_details_api(po_id):
-    """RETIRED endpoint - answers with the PR details instead."""
-    if "user_id" not in session:
-        return {"error": "Unauthorized"}, 401
-    header, items = get_pr_details(po_id)
-    if not header:
-        return {"error": "Purchase request not found"}, 404
-    try:
-        header["date_issued"] = header["date_requested"].strftime("%Y-%m-%d %H:%M:%S") if header.get("date_requested") else ""
-    except Exception:
-        header["date_issued"] = str(header.get("date_requested", ""))
-    try:
-        header["total_amount"] = float(header.get("total_price") or 0)
-    except Exception:
-        header["total_amount"] = 0.0
-    for item in items:
-        try:
-            item["unit_price"] = float(item.get("price") or 0)
-        except Exception:
-            item["unit_price"] = 0.0
-        try:
-            item["total_price"] = float(item.get("total_price") or 0)
-        except Exception:
-            item["total_price"] = 0.0
-        try:
-            item["ordered_quantity"] = int(item.get("quantity") or 0)
-        except Exception:
-            item["ordered_quantity"] = 0
-        item["received_quantity"] = 0
-    return {"header": header, "items": items}
-
-# --- ACTION ROUTE: Update PO Status — RETIRED ---
-@app.route("/admin/po/status/<int:po_id>", methods=["POST"])
-def update_po_status_action(po_id):
-    """Stage 2: procurement approves or rejects the PR."""
-    flash("Purchase Order step removed: approve the PR, then create a Delivery.", "info")
-    return redirect(url_for("delivery_dashboard"))
-
-
 
 # ============================================================
 # DELIVERY & IAR MODULE — 2-STEP WORKFLOW (Spec-Compliant)

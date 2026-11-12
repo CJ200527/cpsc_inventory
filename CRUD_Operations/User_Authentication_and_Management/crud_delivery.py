@@ -6,7 +6,7 @@ WHAT THIS FILE DOES
     stock; approving one does. This is the only module that adds stock.
 
 WHO CALLS IT
-    App.py routes: /delivery (list), /delivery/create, /delivery/create_completion,
+    App.py routes: /delivery (list), /delivery/create, /delivery/complete/<id>,
     /delivery/approve/<id>, /delivery/delete/<id>, /delivery/details/<id>,
     plus reports (crud_reports.py) and the dashboards (KPI counts).
 

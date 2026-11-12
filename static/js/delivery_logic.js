@@ -8,7 +8,8 @@
              view or delete one IAR.
 
            WHO CALLS IT
-             Templates/admin_delivery.html and Templates/staff_delivery.html,
+             Templates/Admin Dashboards/admin_delivery_dashboard.html and
+             Templates/Staff Dashboards/staff_delivery_dashboard.html,
              through the buttons rendered in those pages.
 
            FUNCTION MAP

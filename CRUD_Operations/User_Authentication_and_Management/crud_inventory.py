@@ -225,6 +225,7 @@ def get_inventory_items(search_query="", category_filter="All", stock_status="Al
             except: pass
 
 def get_inventory_categories():
+    """Distinct categories of active products, for the category filter dropdown."""
     conn=None; cur=None
     try:
         conn=get_db_connection()

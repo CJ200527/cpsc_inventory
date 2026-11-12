@@ -6,9 +6,9 @@ WHAT THIS FILE DOES
     them out. The condition of each line decides whether stock comes back.
 
 WHO CALLS IT
-    App.py: /returns and /admin/returns (list), /returns/create,
-    /admin/returns/approve/<id>, /admin/returns/reject/<id>,
-    /admin/returns/edit/<id>, /returns/delete/<id>, plus crud_reports.py.
+    App.py: /returns, /admin/returns and /staff/returns (list), /returns/create,
+    /returns/update/<id>, /returns/approve/<id>, /returns/reject/<id>,
+    /returns/delete/<id>, plus crud_reports.py.
 
 FUNCTION MAP
     1. generate_return_number ....... next RET-YYYY-MM-DD-NNN (daily sequence)
@@ -456,6 +456,7 @@ def approve_return(return_id, admin_user_id):
             except: pass
 
 def reject_return(return_id, admin_user_id):
+    """Reject a Pending return: status only, stock is never touched."""
     conn=None; cur=None
     try:
         conn=get_db_connection()

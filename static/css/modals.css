@@ -1,7 +1,8 @@
 /* ==========================================================================
    modals.css — Shared modal foundation: droplet entrance, rich dropdown
    --------------------------------------------------------------------------
-   Linked globally via base.html and in the PR + Delivery dashboards.
+   Linked on all 28 templates: the 26 app sheets plus the login and
+   forgot-password pages.
    - .custom-dropdown-list: rich product picker replacing native datalist
      (white background, soft-blue borders, slide-down/fade-in).
    - dropletBounce: fluid modal entrance applied to every .modal-box.

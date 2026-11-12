@@ -1,8 +1,9 @@
 /* ==========================================================================
    input_box_enlargement.css — PR item-row focus highlight + modal buttons
    --------------------------------------------------------------------------
-   Loaded globally via base.html (every page) and linked in the PR and
-   Product templates. NOTE: the scale() enlargement was removed after UX
+   Linked on 18 templates, not every page: the eight transaction sheets
+   (PR, IAR, Withdraw, Return x both roles), the eight report sheets and
+   both Product sheets. NOTE: the scale() enlargement was removed after UX
    testing — focus now uses a clean color highlight only (see the universal
    rule in modals.css). This file keeps the PR item-row textarea expansion
    plus the PR/Delivery modal button styles.

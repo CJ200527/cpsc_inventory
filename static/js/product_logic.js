@@ -1,9 +1,5 @@
 /* product_logic.js — shared product catalog logic (Admin + Staff). Loaded after ui_helpers.js. */
 
-        // (The old "custom-date-picker" / toggleCustomDate helpers were removed
-        // with the filter-mode dropdown they served - no template renders that
-        // id any more, so they were dead code.)
-
         function openAddModal(){ document.getElementById('add-modal').classList.remove('hidden'); }
         function closeAddModal(){ document.getElementById('add-modal').classList.add('hidden'); }
         function validateProductForm(f){

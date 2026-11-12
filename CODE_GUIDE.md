@@ -94,7 +94,6 @@ CPSC INVENTORY FRESH/
 │   ├── crud_users.py          ← users, login, profiles, password hashing
 │   ├── crud_pr.py             ← purchase requests + two-stage approval
 │   ├── crud_delivery.py       ← IAR (receiving) — canonical implementation
-│   ├── crud_iar.py            ← thin alias layer kept for old imports
 │   ├── crud_inventory.py      ← stock ledger reads + summary
 │   ├── crud_withdrawal.py     ← RIS / withdraw
 │   ├── crud_returns.py        ← return slip
@@ -282,8 +281,8 @@ Shared JS: `reports_filters.js`, `reports_compare.js`,
 | Light-mode page palette | the page's own sheet (`admin_pr.css`, etc.) | These are the base rules the dark layer overrides. |
 | Dark-mode default | **there is none** — it is per browser (`localStorage["cpsc.theme"]`) | Edit the switch behaviour in `theme.js`. |
 | Reorder thresholds (defaults) | `crud_settings.init_default_settings()` | Read-time only; changing a row value changes every consumer (inventory, bell, picker). |
-| Per-category threshold | Settings → System Settings, stored in `settings` table | Unknown category falls back to Global. |
-| Page size options / default | `core/pagination.py` (`SIZES`, default `50`) | Screen-only; totals/KPIs stay full-set. |
+| Per-category threshold | Settings → System Settings, stored in the `admin_settings` table | Unknown category falls back to Global. |
+| Page size options / default | `core/pagination.py` (`PER_PAGE_OPTIONS` = 25/50/100, `DEFAULT_PER_PAGE` = 50) | Screen-only; totals/KPIs stay full-set. |
 | Session lifetime | `App.py` → `PERMANENT_SESSION_LIFETIME=timedelta(hours=12)` | Changing it changes how long a login lasts. |
 | Login rate limit | `App.py` → `_THROTTLE_RULES` | Login 5 failures / 5 min; reset 5 / 15 min (in-process memory). |
 | Avatar size / byte cap | `App.py` → `AVATAR_SIZE=256`, `AVATAR_MAX_BYTES=10 MB`, `AVATAR_MAX_PIXELS` | Three places must agree: constants, both `profile-hint` texts, and the 413 flash. |

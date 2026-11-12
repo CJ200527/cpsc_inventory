@@ -6,10 +6,11 @@ WHAT THIS FILE DOES
     nothing here knows about the logged-in session or roles.
 
 WHO CALLS IT
-    App.py routes: /pr, /pr/create, /pr/edit/<id>, /admin/pr/approve/<id>,
-    /admin/pr/reject/<id>, /admin/pr/po-status/<id>, /pr/delete/<id>,
-    /delivery (the IAR receiver reads its PR dropdown from here), and
-    CRUD_Operations/.../crud_pr_import.py for imported PRs.
+    App.py routes: /pr (list), /pr/add, /pr/update/<id>, /pr/details/<id>,
+    /admin/pr/approve/<id>, /admin/pr/reject/<id>, /admin/pr/po_approve/<id>,
+    /admin/pr/po_reject/<id>, /admin/pr/delete/<id>, /pr/print/<id> and
+    /pr/print_merged, plus /delivery (the IAR receiver reads its PR dropdown
+    from here), and CRUD_Operations/.../crud_pr_import.py for imported PRs.
 
 FUNCTION MAP (read in this order)
     1. generate_pr_number ......... next PR-YYYY-MM-DD-NNN number

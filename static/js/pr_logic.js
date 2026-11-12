@@ -7,7 +7,8 @@
      approve / reject / delete decision.
 
    WHO CALLS IT
-     Templates/admin_pr.html and Templates/staff_pr.html. Buttons in those
+     Templates/Admin Dashboards/admin_pr_management.html and
+     Templates/Staff Dashboards/staff_pr_management.html. Buttons in those
      pages call these functions by name (e.g. onclick="openAddModal()").
 
    FUNCTION MAP

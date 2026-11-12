@@ -204,8 +204,8 @@ PERIODS = ("all", "today", "7d", "30d")
 CATEGORIES = ("all", "auth", "data")
 
 # One entry per working module. `paths` are matched as `path = X OR path LIKE
-# 'X/%'`; a bare prefix LIKE would make `/pr` capture `/products` and `/po`
-# capture `/products`. `actions` exists for Stock Inventory, whose stock truth
+# 'X/%'`; a bare prefix LIKE would make `/pr` capture `/products`.
+# `actions` exists for Stock Inventory, whose stock truth
 # is written by the IAR / withdrawal / return approvals rather than by a route
 # under `/inventory` (the inventory screens themselves only read).
 # CHANGE HERE: to give a NEW page its own Activity button, add an entry here
@@ -214,7 +214,7 @@ CATEGORIES = ("all", "auth", "data")
 # `users` is deliberately missing — see WATCH OUT in the file header.
 AUDIT_AREAS = {
     "pr": {"label": "Purchase Requests",
-           "paths": ("/pr", "/admin/pr", "/po", "/admin/po", "/reports/pr")},
+           "paths": ("/pr", "/admin/pr", "/reports/pr")},
     "iar": {"label": "Inspection & Acceptance (IAR)",
             "paths": ("/delivery", "/reports/iar")},
     "withdraw": {"label": "Withdrawals (RIS)",

@@ -100,6 +100,7 @@ def _table_exists(cur, name):
 
 
 def ensure_settings_table():
+    """Create admin_settings on startup if it is missing (idempotent)."""
     conn = None; cur = None
     try:
         conn = get_db_connection(); cur = conn.cursor()
@@ -124,6 +125,7 @@ def ensure_settings_table():
 
 
 def init_default_settings():
+    """Insert missing default rows; values the admin already changed are kept."""
     conn = None; cur = None
     try:
         conn = get_db_connection(); cur = conn.cursor()
@@ -142,6 +144,7 @@ def init_default_settings():
 
 
 def get_all_settings():
+    """Every stored setting merged over DEFAULT_SETTINGS; never raises."""
     conn = None; cur = None
     try:
         conn = get_db_connection(); cur = conn.cursor(dictionary=True)
@@ -164,6 +167,7 @@ def get_all_settings():
 
 
 def get_setting(key, default=None):
+    """One setting, else its DEFAULT_SETTINGS value, else the caller's default."""
     conn = None; cur = None
     try:
         conn = get_db_connection(); cur = conn.cursor(dictionary=True)
@@ -183,6 +187,7 @@ def get_setting(key, default=None):
 
 
 def save_settings(settings_dict):
+    """Upsert key/value pairs; returns True on success, False on error."""
     conn = None; cur = None
     try:
         conn = get_db_connection(); cur = conn.cursor()

@@ -1,11 +1,5 @@
 /* user_logic.js — user edit modal + page transitions. Loaded after ui_helpers.js. */
 
-        // (The old "custom-date-picker" block was removed with the filter-mode
-        // dropdown it belonged to. It grabbed a #custom-date-picker element
-        // that no longer exists, threw on setAttribute, and killed the rest of
-        // this file - so the edit modal never bound. The page's date boxes are
-        // #fStart-users / #fEnd-users and carry their own max= server-side.)
-
         // Modal Handlers
         function openEditModal(button) {
             const id = button.dataset.userId;

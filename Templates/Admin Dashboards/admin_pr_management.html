@@ -1,6 +1,7 @@
 ﻿{# =========================================================================
    FILE: admin_pr_management.html
-   ROUTE: GET /admin/pr  (Admin view of Purchase Requests)
+   ROUTE: GET /pr  (the same PR page Admin and Staff share; the sidebar
+          label and the extra Admin-only buttons are what differ)
    
    WHAT THIS PAGE DOES
      The full PR module. A PR has TWO approval gates:
@@ -21,7 +22,8 @@
    CHANGE HERE
      - Item line fields -> the add/edit modals' item table rows.
      - Quantity/price validation -> validatePrRows() in js/pr_logic.js.
-     - Approval permissions -> the /admin/pr/approve and /po_approve routes
+     - Approval permissions -> the /admin/pr/approve/<id> and
+       /admin/pr/po_approve/<id> routes
        in App.py (they re-check the role and the current status).
    
    WATCH OUT

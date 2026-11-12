@@ -5,9 +5,9 @@ WHAT THIS FILE DOES
     items out of stock. Creating one asks; approving one removes the stock.
 
 WHO CALLS IT
-    App.py: /withdraw and /admin/withdraw (list), /withdraw/create,
-    /admin/withdraw/approve/<id>, /admin/withdraw/reject/<id>,
-    /admin/withdraw/edit/<id>, /withdraw/delete/<id>, plus crud_returns.py
+    App.py: /withdraw, /admin/withdraw and /staff/withdraw (list),
+    /withdraw/create, /withdraw/update/<id>, /withdraw/approve/<id>,
+    /withdraw/reject/<id>, /withdraw/delete/<id>, plus crud_returns.py
     (it checks what was issued) and crud_reports.py.
 
 FUNCTION MAP

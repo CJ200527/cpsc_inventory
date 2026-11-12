@@ -1,8 +1,8 @@
 /* reports_extra.css — Reports hub, registers, dossier.
    Loaded AFTER admin_reports.css / staff_reports.css so it only adds what the
-   comparative sheet never needed: hub cards, summary strip, period pill,
+   comparative sheet never needed: hub cards, KPI strip, period pill,
    document badges, signed quantities, and the dossier blocks.
-   Cache-busting: ?v=1 (outside the {{ }} in each template). */
+   Cache-busting: ?v=4 (outside the {{ }} in each template). */
 
 /* ---------------------------------------------------------------------------
    STUDY NOTES — extras every report page needs: hub grid, KPI strip, scroll mirror, badges.
