@@ -215,7 +215,7 @@ CATEGORIES = ("all", "auth", "data")
 AUDIT_AREAS = {
     "pr": {"label": "Purchase Requests",
            "paths": ("/pr", "/admin/pr", "/reports/pr")},
-    "iar": {"label": "Inspection & Acceptance (IAR)",
+    "iar": {"label": "Delivery & IAR",
             "paths": ("/delivery", "/reports/iar")},
     "withdraw": {"label": "Withdrawals (RIS)",
                  "paths": ("/withdraw", "/reports/withdraw")},

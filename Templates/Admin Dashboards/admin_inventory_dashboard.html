@@ -12,9 +12,12 @@
      2. Toolbar .............. search, filter, print, Audit, stock history
      3. Record table ......... product, stock, price, value, badge
      4. #stock-movements-modal  full ledger, fetched fresh every open
+     5. Product history windows  floating per-product panels (prd-link button)
    
    LOADS: css/admin_inventory.css  ·  css/stock_movements_modal.css
+          css/inventory_history.css
           js/stock_movements_modal.js  (GET /inventory/stock-movements)
+          js/inventory_history.js      (GET /inventory/product-history/<id>)
    
    CHANGE HERE
      - Low-stock thresholds -> Settings page (stored, read at request time).
@@ -24,6 +27,8 @@
    WATCH OUT
      - The stock history modal is NOT the Reports ledger. Same data, different
        surface; the report applies a period and prints, this one does not.
+     - The Delivered / Withdrawn / Returned numbers are FILTER LINKS (flow=);
+       the PRD code is the only cell that opens a history window.
    ========================================================================= #}
 <!DOCTYPE html>
 <html lang="en">
@@ -44,8 +49,9 @@
     <title>CPSC Inventory - Admin Inventory Ledger</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/action-icons.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/modals.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_inventory.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_inventory.css') }}?v=3">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/stock_movements_modal.css') }}?v=1">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/inventory_history.css') }}?v=2">
     <!-- GLASS THEME (remove this line to revert to the flat theme) -->
     <link rel="preload" as="image" href="{{ url_for('static', filename='cpsc_bg.jpg') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/table_sticky.css') }}?v=2">
@@ -87,7 +93,7 @@
                 <a href="{{ url_for('admin_dashboard') }}" class="nav-btn nav-sec-admin"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-dashboard"/></svg></span><span>Dashboard</span></a>
                 <div class="nav-group-label">Operations</div>
                 <a href="{{ url_for('pr_management') }}" class="nav-btn nav-sec-procurement"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-pr"/></svg></span><span>Submit PR</span></a>
-                <a href="{{ url_for('delivery_dashboard') }}" class="nav-btn nav-sec-procurement"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-iar"/></svg></span><span>Receive IAR</span></a>
+                <a href="{{ url_for('delivery_dashboard') }}" class="nav-btn nav-sec-procurement"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-iar"/></svg></span><span>Delivery &amp; IAR</span></a>
                 <a href="{{ url_for('admin_withdraw_dashboard') }}" class="nav-btn nav-sec-operations"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-withdraw"/></svg></span><span>Withdraw</span></a>
                 <a href="{{ url_for('admin_return_dashboard') }}" class="nav-btn nav-sec-operations"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-return"/></svg></span><span>Return</span></a>
                 <div class="nav-group-label">Inventory</div>
@@ -236,6 +242,17 @@
                                         <option value="Needs Attention" {% if stock_filter == 'Needs Attention' %}selected{% endif %}>Low & Out of Stock</option>
                                     </select><span class="focus-border"><i></i></span></div>
                                 </div>
+                                {# ---- Flow filter: the same scope the Delivered /
+                                     Withdrawn / Returned numbers apply on click ---- #}
+                                <div class="filter-field">
+                                    <label for="fFlow-ainv">Stock Movement</label>
+                                    <div class="fx21-field"><select id="fFlow-ainv" name="flow" class="effect-21">
+                                        <option value="" {% if not flow_filter %}selected{% endif %}>All items</option>
+                                        <option value="delivered" {% if flow_filter == 'delivered' %}selected{% endif %}>With deliveries</option>
+                                        <option value="withdrawn" {% if flow_filter == 'withdrawn' %}selected{% endif %}>With withdrawals</option>
+                                        <option value="returned" {% if flow_filter == 'returned' %}selected{% endif %}>With returns</option>
+                                    </select><span class="focus-border"><i></i></span></div>
+                                </div>
                                 <div class="filter-actions">
                                     <button type="button" class="btn-modal-cancel" data-filter-cancel>Cancel</button>
                                     <button type="submit" class="btn-modal-save btn-confirm-go">Apply Filters</button>
@@ -243,10 +260,22 @@
                             </form>
                         </div>
                     </div>
-                    <a href="{{ url_for('inventory_print_view', search=search, category=category_filter, stock_status=stock_filter) }}" class="btn-action btn-print" title="Print current list"><svg class="act-icon" aria-hidden="true"><use href="#i-print"/></svg></a>
+                    <a href="{{ url_for('inventory_print_view', search=search, category=category_filter, stock_status=stock_filter, flow=flow_filter or None) }}" class="btn-action btn-print" title="Print current list"><svg class="act-icon" aria-hidden="true"><use href="#i-print"/></svg></a>
                     <button type="button" class="btn-action btn-history" data-stock-movements-open title="Stock movement history" aria-label="Stock movement history"><svg class="act-icon" aria-hidden="true"><use href="#i-ledger"/></svg></button>
                 </div>
             </div>
+
+            {# ---- ACTIVE FILTER CHIP: names the flow the clicked number applied,
+                 with a one-click Clear back to the unfiltered ledger ---- #}
+            {% if flow_filter %}
+            <div class="active-filter-bar">
+                <span class="active-filter-chip">
+                    <svg class="act-icon" aria-hidden="true"><use href="#i-filter"/></svg>
+                    <span>{{ flow_label }}</span>
+                    <a class="chip-clear" href="{{ url_for('admin_inventory_dashboard', search=search, category=category_filter, stock_status=stock_filter) }}" title="Clear the stock movement filter">Clear</a>
+                </span>
+            </div>
+            {% endif %}
 
             <!-- ROW 2: Data Table Workspace (no action buttons) -->
             <!-- ===== DATA TABLE (Badges, hover, responsive) ===== -->
@@ -267,6 +296,9 @@
                             <th>Category</th>
                             <th>Specification / Details</th>
                             <th>Unit</th>
+                            <th class="flow-col" title="Total quantity received through approved IARs — click a number to filter">Delivered</th>
+                            <th class="flow-col" title="Total quantity issued on approved RIS slips — click a number to filter">Withdrawn</th>
+                            <th class="flow-col" title="Total quantity returned to the stockroom — click a number to filter">Returned</th>
                             <th>Current Stock</th>
                             <th>Stock Status</th>
                         </tr>
@@ -275,11 +307,33 @@
                         {% if items %}
                             {% for it in items %}
                             <tr>
-                                <td><strong>PRD-{{ "%03d"|format(it.product_id) }}</strong></td>
+                                <td><button type="button" class="prd-link" data-product-id="{{ it.product_id }}" data-product-code="PRD-{{ '%03d'|format(it.product_id) }}" data-history-url="{{ url_for('inventory_product_history', product_id=it.product_id) }}" title="Open this product's history">{{ 'PRD-%03d'|format(it.product_id) }}</button></td>
                                 <td>{{ it.product_name }}</td>
                                 <td>{{ it.category or '—' }}</td>
                                 <td style="white-space:normal; max-width:220px;">{{ it.details or it.size or '—' }}</td>
                                 <td>{{ it.unit or 'pcs' }}</td>
+                                <td class="flow-col">
+                                    {% if it.total_delivered %}
+                                    <a class="flow-link" href="{{ url_for('admin_inventory_dashboard', search=search, category=category_filter, stock_status=stock_filter, flow='delivered') }}" title="Show only items with deliveries">{{ it.total_delivered }}</a>
+                                    {% else %}
+                                    <span class="flow-num is-zero">0</span>
+                                    {% endif %}
+                                </td>
+                                <td class="flow-col">
+                                    {% if it.total_withdrawn %}
+                                    <a class="flow-link" href="{{ url_for('admin_inventory_dashboard', search=search, category=category_filter, stock_status=stock_filter, flow='withdrawn') }}" title="Show only items with withdrawals">{{ it.total_withdrawn }}</a>
+                                    {% else %}
+                                    <span class="flow-num is-zero">0</span>
+                                    {% endif %}
+                                </td>
+                                <td class="flow-col">
+                                    {% if it.total_returned %}
+                                    <a class="flow-link" href="{{ url_for('admin_inventory_dashboard', search=search, category=category_filter, stock_status=stock_filter, flow='returned') }}" title="Show only items with returns">{{ it.total_returned }}</a>
+                                    {% if it.returned_unserviceable %}<span class="unserv-note">({{ it.returned_unserviceable }} unserviceable)</span>{% endif %}
+                                    {% else %}
+                                    <span class="flow-num is-zero">0</span>
+                                    {% endif %}
+                                </td>
                                 <td style="font-weight:700; text-align:center;">{{ it.current_stock }}</td>
                                 <td>
                                     {% if it.stock_status == 'In Stock' %}<span class="badge badge-instock">In Stock</span>
@@ -290,7 +344,7 @@
                             </tr>
                             {% endfor %}
                         {% else %}
-                            <tr><td colspan="7" style="text-align:center; color:#888; padding:25px;">No inventory items. Approve deliveries to ingest stock.</td></tr>
+                            <tr><td colspan="10" style="text-align:center; color:#888; padding:25px;">{% if flow_filter == 'delivered' %}No items have delivery history yet.{% elif flow_filter == 'withdrawn' %}No items have withdrawal history yet.{% elif flow_filter == 'returned' %}No items have return history yet.{% else %}No inventory items. Approve deliveries to ingest stock.{% endif %}</td></tr>
                         {% endif %}
                     </tbody>
                 </table>
@@ -327,6 +381,7 @@
     {% include "_module_audit_modal.html" %}
     <script src="{{ url_for('static', filename='js/module_audit.js') }}?v=1"></script>
     <script src="{{ url_for('static', filename='js/theme.js') }}?v=1"></script>
+    <script src="{{ url_for('static', filename='js/inventory_history.js') }}?v=1"></script>
     <script src="{{ url_for('static', filename='js/table_sticky_scroll.js') }}?v=1"></script>
 </body>
 </html>

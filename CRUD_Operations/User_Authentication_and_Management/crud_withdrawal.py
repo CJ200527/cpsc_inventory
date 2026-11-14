@@ -46,11 +46,19 @@ WATCH OUT
       guarded by "requested <= current stock".
     * quantity_change in stock_movements is NEGATIVE for withdrawals
       (-qty). The report's In/Out totals depend on that sign.
+    * PURPOSE IS PER LINE (2026-11-14). One RIS can take different items for
+      different reasons, so `withdraw_items.purpose` is the real field and
+      every line must carry one. `withdraw.purpose` is kept as a legacy header
+      column and is filled with the DISTINCT line purposes joined by " | ", so
+      the list column, reports and CSV still read something true. A legacy
+      caller that only knows the header value is accepted: its lines inherit
+      that text (that is how the demo seed still works).
     * Edit v1 changes header fields and the quantity of EXISTING lines only.
       It cannot add or remove lines, and a line can never drop below what has
       already been returned.
     * No DDL here: tables are `withdraw` and `withdraw_items` (plus product /
-      ledger reads).
+      ledger reads). `withdraw_items.purpose` is added by
+      maintenance/ADD_WITHDRAW_ITEM_PURPOSE.py.
 """
 
 from core.db import get_db_connection
@@ -69,6 +77,39 @@ def _withdraw_items_has_details(cur):
         return bool((row.get('c') if isinstance(row, dict) else row[0]) if row else False)
     except Exception:
         return False
+
+def _withdraw_items_has_purpose(cur):
+    """True when `withdraw_items.purpose` exists (added 2026-11-14).
+
+    Degrades to the header-only behaviour on a database that has not run
+    maintenance/ADD_WITHDRAW_ITEM_PURPOSE.py yet.
+    """
+    try:
+        cur.execute("SELECT COUNT(*) AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'withdraw_items' AND COLUMN_NAME = 'purpose'")
+        row = cur.fetchone()
+        return bool((row.get('c') if isinstance(row, dict) else row[0]) if row else False)
+    except Exception:
+        return False
+
+def _resolve_line_purposes(items_list, header_purpose):
+    """Give every line its purpose; return ([(item, purpose)], header_text, error).
+
+    Per-line is the rule. `header_purpose` is only a fallback for legacy
+    callers (the demo seed) and for an edit that somehow arrives without it.
+    """
+    fallback = (header_purpose or "").strip()
+    resolved = []
+    for it in items_list:
+        text = str(it.get("purpose") or "").strip() or fallback
+        if not text:
+            name = it.get("product_name") or f"product {it.get('product_id')}"
+            return [], "", f"Purpose is required for every item line ('{name}')."
+        resolved.append((it, text))
+    seen = []
+    for _, text in resolved:
+        if text not in seen:
+            seen.append(text)
+    return resolved, " | ".join(seen), None
 
 def generate_withdraw_number():
     """Generates the next daily withdraw number like WD-2026-09-08-001
@@ -124,24 +165,31 @@ def get_available_products():
 
 def create_withdrawal(user_id, ris_number, department, purpose, received_by, date_requested, items_list):
     """
-    items_list: [{'product_id':1,'quantity':5}, ...]
+    items_list: [{'product_id':1,'quantity':5,'purpose':'Office use'}, ...]
     Validates requested <= current_stock, inserts Pending into `withdraw` + `withdraw_items`, no deduction.
     Returns (True, withdrawal_id) or (False, msg)
+
+    `purpose` is the LEGACY header value: each line carries its own purpose
+    (2026-11-14) and the header is rewritten to their distinct join. A caller
+    that supplies only the header value has it applied to every line.
     """
     conn=None; cur=None
     try:
         conn=get_db_connection()
         cur=conn.cursor(dictionary=True)
-        if not ris_number or not department or not purpose:
-            return False, "RIS Number, Department and Purpose are required."
+        if not ris_number or not department:
+            return False, "RIS Number and Department are required."
         if not items_list:
             return False, "Add at least one item."
+        resolved, header_purpose, purpose_err = _resolve_line_purposes(items_list, purpose)
+        if purpose_err:
+            return False, purpose_err
         # Unique RIS
         cur.execute("SELECT withdraw_id FROM `withdraw` WHERE ris_number=%s", (ris_number,))
         if cur.fetchone():
             return False, f"RIS Number '{ris_number}' already exists."
         # Validate stock for each item
-        for it in items_list:
+        for it, _line_purpose in resolved:
             try:
                 pid=int(it['product_id']); qty=int(it['quantity'])
             except:
@@ -164,11 +212,12 @@ def create_withdrawal(user_id, ris_number, department, purpose, received_by, dat
         cur.execute("""
             INSERT INTO `withdraw` (ris_number, user_id, department, purpose, status, received_by, date_requested)
             VALUES (%s,%s,%s,%s,'Pending',%s,%s)
-        """, (ris_number, user_id, department, purpose, received_by or "", date_requested))
+        """, (ris_number, user_id, department, header_purpose, received_by or "", date_requested))
         wid=cur.lastrowid
         # Insert items into `withdraw_items` (spec snapshot into details)
         use_details = _withdraw_items_has_details(cur)
-        for it in items_list:
+        use_purpose = _withdraw_items_has_purpose(cur)
+        for it, line_purpose in resolved:
             pid=int(it['product_id']); qty=int(it['quantity'])
             cur.execute("SELECT product_name, unit, price, details FROM products WHERE product_id=%s", (pid,))
             prod=cur.fetchone()
@@ -177,11 +226,21 @@ def create_withdrawal(user_id, ris_number, department, purpose, received_by, dat
             specs=(prod.get('details') or '')
             price=float(prod['price'] or 0)
             total=qty*price
-            if use_details:
+            if use_details and use_purpose:
+                cur.execute("""
+                    INSERT INTO `withdraw_items` (withdraw_id, product_id, item_name, quantity, unit, unit_price, total_price, details, purpose)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                """, (wid, pid, iname, qty, unit, price, total, specs or None, line_purpose))
+            elif use_details:
                 cur.execute("""
                     INSERT INTO `withdraw_items` (withdraw_id, product_id, item_name, quantity, unit, unit_price, total_price, details)
                     VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
                 """, (wid, pid, iname, qty, unit, price, total, specs or None))
+            elif use_purpose:
+                cur.execute("""
+                    INSERT INTO `withdraw_items` (withdraw_id, product_id, item_name, quantity, unit, unit_price, total_price, purpose)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
+                """, (wid, pid, iname, qty, unit, price, total, line_purpose))
             else:
                 cur.execute("""
                     INSERT INTO `withdraw_items` (withdraw_id, product_id, item_name, quantity, unit, unit_price, total_price)
@@ -386,9 +445,11 @@ def reject_withdrawal(withdraw_id, admin_user_id):
 def update_withdrawal(withdraw_id, department, purpose, received_by, date_requested, items_list):
     """Edit a Pending withdrawal (v1: header fields + per-line quantities only).
 
-    items_list: [{'product_id':1,'quantity':5}, ...] — must cover exactly the
-    existing lines (no add/remove in v1). Revalidates qty <= live stock and
-    qty >= already-returned via linked returns. Returns (True, withdraw_id)
+    items_list: [{'product_id':1,'quantity':5,'purpose':'Office use'}, ...] —
+    must cover exactly the existing lines (no add/remove in v1). `purpose` is
+    the legacy header fallback; each line's own purpose is stored, and the
+    header is rewritten to their distinct join. Revalidates qty <= live stock
+    and qty >= already-returned via linked returns. Returns (True, withdraw_id)
     or (False, msg). No stock movement — Pending deducts nothing.
     """
     conn=None; cur=None
@@ -404,16 +465,20 @@ def update_withdrawal(withdraw_id, department, purpose, received_by, date_reques
             return False, "Withdrawal not found."
         if header['status'] != 'Pending':
             return False, f"Only Pending withdrawals can be edited. Current: {header['status']}"
-        if not department or not purpose:
-            return False, "Department and Purpose are required."
+        if not department:
+            return False, "Department is required."
         if not items_list:
             return False, "Keep at least one item."
+        resolved, header_purpose, purpose_err = _resolve_line_purposes(
+            items_list, purpose or header.get('purpose') or "")
+        if purpose_err:
+            return False, purpose_err
         cur.execute("SELECT product_id FROM `withdraw_items` WHERE withdraw_id=%s", (withdraw_id,))
         existing={int(r['product_id']) for r in (cur.fetchall() or [])}
         if not existing:
             return False, "No items to edit."
         seen=set()
-        for it in items_list:
+        for it, _line_purpose in resolved:
             try:
                 pid=int(it['product_id']); qty=int(it['quantity'])
             except:
@@ -449,10 +514,11 @@ def update_withdrawal(withdraw_id, department, purpose, received_by, date_reques
         cur.execute("""
             UPDATE `withdraw` SET department=%s, purpose=%s, received_by=%s, date_requested=%s
             WHERE withdraw_id=%s
-        """, (department, purpose, received_by or "", date_requested, withdraw_id))
+        """, (department, header_purpose, received_by or "", date_requested, withdraw_id))
         cur.execute("DELETE FROM `withdraw_items` WHERE withdraw_id=%s", (withdraw_id,))
         use_details = _withdraw_items_has_details(cur)
-        for it in items_list:
+        use_purpose = _withdraw_items_has_purpose(cur)
+        for it, line_purpose in resolved:
             pid=int(it['product_id']); qty=int(it['quantity'])
             cur.execute("SELECT product_name, unit, price, details FROM products WHERE product_id=%s", (pid,))
             prod=cur.fetchone()
@@ -461,11 +527,21 @@ def update_withdrawal(withdraw_id, department, purpose, received_by, date_reques
             specs=(prod.get('details') or '')
             price=float(prod['price'] or 0)
             total=qty*price
-            if use_details:
+            if use_details and use_purpose:
+                cur.execute("""
+                    INSERT INTO `withdraw_items` (withdraw_id, product_id, item_name, quantity, unit, unit_price, total_price, details, purpose)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                """, (withdraw_id, pid, iname, qty, unit, price, total, specs or None, line_purpose))
+            elif use_details:
                 cur.execute("""
                     INSERT INTO `withdraw_items` (withdraw_id, product_id, item_name, quantity, unit, unit_price, total_price, details)
                     VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
                 """, (withdraw_id, pid, iname, qty, unit, price, total, specs or None))
+            elif use_purpose:
+                cur.execute("""
+                    INSERT INTO `withdraw_items` (withdraw_id, product_id, item_name, quantity, unit, unit_price, total_price, purpose)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
+                """, (withdraw_id, pid, iname, qty, unit, price, total, line_purpose))
             else:
                 cur.execute("""
                     INSERT INTO `withdraw_items` (withdraw_id, product_id, item_name, quantity, unit, unit_price, total_price)

@@ -339,4 +339,15 @@
             pointer-events: none !important;
             user-select: none !important;
         }
+
+/* ---- per-line purpose hint (2026-11-14) ----
+   The slip header no longer carries a Purpose box; the note under Section 1
+   points the typist at the per-item column. Token first, hex fallback, so the
+   dark layer needs no rule of its own. */
+.purpose-hint {
+    margin: 8px 2px 0;
+    font-size: 11px;
+    font-style: italic;
+    color: var(--dk-muted, #667788);
+}
     

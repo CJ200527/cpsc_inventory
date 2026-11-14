@@ -54,6 +54,7 @@
         table.slip-table td.ctr, table.slip-table th.ctr { text-align: center; }
         table.slip-table td.right, table.slip-table th.right { text-align: right; white-space: nowrap; }
         table.slip-table td.blank { height: 6mm; }
+        .line-purpose { font-style: italic; font-size: 9.5px; margin-top: 1px; }
         col.c-no { width: 12mm; }
         col.c-qty { width: 12mm; }
         col.c-unit { width: 16mm; }
@@ -126,7 +127,7 @@
                     <td class="num">{{ loop.index }}.</td>
                     <td class="num">{{ it.quantity }}</td>
                     <td class="ctr">{{ it.unit or '' }}</td>
-                    <td>{{ it.item_name }}{% if it.details %} {{ it.details }}{% endif %}{% if it.size and it.size != 'N/A' %} ({{ it.size }}){% endif %}</td>
+                    <td>{{ it.item_name }}{% if it.details %} {{ it.details }}{% endif %}{% if it.size and it.size != 'N/A' %} ({{ it.size }}){% endif %}{% if it.purpose %}<div class="line-purpose">Purpose: {{ it.purpose }}</div>{% endif %}</td>
                     <td class="right">{{ "{:,.2f}".format(it.price) }}</td>
                     <td class="right">{{ "{:,.2f}".format(it.total_price) }}</td>
                 </tr>

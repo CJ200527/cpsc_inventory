@@ -38,7 +38,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/input_box_enlargement.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/action-icons.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/modals.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/staff_withdraw.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/staff_withdraw.css') }}?v=2">
     <!-- GLASS THEME (remove this line to revert to the flat theme) -->
     <link rel="preload" as="image" href="{{ url_for('static', filename='cpsc_bg.jpg') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/table_sticky.css') }}?v=2">
@@ -80,7 +80,7 @@
                 <a href="{{ url_for('staff_dashboard') }}" class="nav-btn nav-sec-admin"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-dashboard"/></svg></span><span>Dashboard</span></a>
                 <div class="nav-group-label">Operations</div>
                 <a href="{{ url_for('pr_management') }}" class="nav-btn nav-sec-procurement"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-pr"/></svg></span><span>Submit PR</span></a>
-                <a href="{{ url_for('delivery_dashboard') }}" class="nav-btn nav-sec-procurement"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-iar"/></svg></span><span>Receive IAR</span></a>
+                <a href="{{ url_for('delivery_dashboard') }}" class="nav-btn nav-sec-procurement"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-iar"/></svg></span><span>Delivery &amp; IAR</span></a>
                 <a href="{{ url_for('staff_withdraw_dashboard') }}" class="nav-btn nav-sec-operations active"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-withdraw"/></svg></span><span>Withdraw</span></a>
                 <a href="{{ url_for('staff_return_dashboard') }}" class="nav-btn nav-sec-operations"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-return"/></svg></span><span>Return</span></a>
                 <div class="nav-group-label">Inventory</div>
@@ -280,7 +280,7 @@
                 <div class="pr-modal-header">
                 <div class="form-section-card section-1" style="margin-bottom:0;">
                     <h4>Section 1: Withdrawal Details</h4>
-                    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;">
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
                     <!-- COL 1: number + department -->
                     <div style="display:flex;flex-direction:column;gap:14px;">
                             <div class="fx21-field fx21-inline">
@@ -298,7 +298,7 @@
                                 </div>
                             </div>
                     </div>
-                    <!-- COL 2: receiver + purpose -->
+                    <!-- COL 2: receiver + withdraw date (the purpose is per item line) -->
                     <div style="display:flex;flex-direction:column;gap:14px;">
                             <div class="fx21-field fx21-inline">
                                 <label for="withdraw-received-by">Received By:</label>
@@ -308,16 +308,6 @@
                                 </div>
                             </div>
                             <div class="fx21-field fx21-inline">
-                                <label for="withdraw-purpose">Purpose:</label>
-                                <div class="fx21-box">
-                                <input type="text" name="purpose" id="withdraw-purpose" list="purpose-options" data-remember="purpose-options" class="effect-21" placeholder="e.g. Office Use" required autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
-                                <span class="focus-border"><i></i></span>
-                                </div>
-                            </div>
-                    </div>
-                    <!-- COL 3: withdraw date -->
-                    <div style="display:flex;flex-direction:column;gap:14px;">
-                            <div class="fx21-field fx21-inline">
                                 <label for="withdraw-date">Date Withdrawn:</label>
                                 <div class="fx21-box">
                                 <input type="date" name="date_requested" id="withdraw-date" class="effect-21 has-content" required oninput="this.classList.toggle('has-content',this.value.trim()!=='')" onchange="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
@@ -326,6 +316,7 @@
                             </div>
                     </div>
                 </div>
+                <p class="purpose-hint">Purpose of request is typed on each item line in Section 2.</p>
                 </div>
                 </div>
 
@@ -334,7 +325,7 @@
                 <div class="form-section-card section-2">
                     <h4>Section 2: Withdraw Items</h4>
                     <table class="item-table">
-                    <thead><tr><th>Item Name *</th><th>Specification</th><th>Unit</th><th>Category</th><th>Available</th><th>Requested Qty *</th><th>Action</th></tr></thead>
+                    <thead><tr><th>Item Name *</th><th>Specification</th><th>Unit</th><th>Category</th><th>Available</th><th>Requested Qty *</th><th>Purpose *</th><th>Action</th></tr></thead>
                     <tbody id="withdraw-items-body"></tbody>
                 </table>
 
@@ -362,7 +353,8 @@
                 <div class="pr-modal-header">
                 <div class="form-section-card section-1" style="margin-bottom:0;">
                     <h4>Section 1: Withdrawal Details</h4>
-                    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;">
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+                    <!-- COL 1: number + department -->
                     <div style="display:flex;flex-direction:column;gap:14px;">
                             <div class="fx21-field fx21-inline">
                                 <label for="edit-withdraw-number">Withdraw Number:</label>
@@ -379,6 +371,7 @@
                                 </div>
                             </div>
                     </div>
+                    <!-- COL 2: receiver + withdraw date (the purpose is per item line) -->
                     <div style="display:flex;flex-direction:column;gap:14px;">
                             <div class="fx21-field fx21-inline">
                                 <label for="edit-withdraw-received-by">Received By:</label>
@@ -388,15 +381,6 @@
                                 </div>
                             </div>
                             <div class="fx21-field fx21-inline">
-                                <label for="edit-withdraw-purpose">Purpose of Request:</label>
-                                <div class="fx21-box">
-                                <input type="text" name="purpose" id="edit-withdraw-purpose" list="purpose-options" data-remember="purpose-options" class="effect-21" required autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
-                                <span class="focus-border"><i></i></span>
-                                </div>
-                            </div>
-                    </div>
-                    <div style="display:flex;flex-direction:column;gap:14px;">
-                            <div class="fx21-field fx21-inline">
                                 <label for="edit-withdraw-date">Date Withdrawn:</label>
                                 <div class="fx21-box">
                                 <input type="date" name="date_requested" id="edit-withdraw-date" class="effect-21 has-content" required oninput="this.classList.toggle('has-content',this.value.trim()!=='')" onchange="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
@@ -405,13 +389,14 @@
                             </div>
                     </div>
                     </div>
+                    <p class="purpose-hint">Purpose of request is typed on each item line in Section 2.</p>
                 </div>
                 </div>
                 <div class="modal-body">
                 <div class="form-section-card section-2">
-                    <h4>Section 2: Withdraw Items (quantities only)</h4>
+                    <h4>Section 2: Withdraw Items</h4>
                 <table class="item-table">
-                    <thead><tr><th>Item Name</th><th>Specification</th><th>Unit</th><th>Available</th><th>Requested Qty *</th></tr></thead>
+                    <thead><tr><th>Item Name</th><th>Specification</th><th>Unit</th><th>Available</th><th>Requested Qty *</th><th>Purpose *</th></tr></thead>
                     <tbody id="withdraw-edit-items-body"></tbody>
                 </table>
                 </div>
@@ -453,7 +438,7 @@
     
     <script src="{{ url_for('static', filename='js/ui_helpers.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/filter-panel.js') }}?v=4"></script>
-    <script src="{{ url_for('static', filename='js/staff_withdraw_logic.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/staff_withdraw_logic.js') }}?v=2"></script>
 
     {% include "_module_audit_modal.html" %}
     <script src="{{ url_for('static', filename='js/module_audit.js') }}?v=1"></script>

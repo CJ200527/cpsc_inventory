@@ -5,9 +5,10 @@
    WHAT THIS PAGE DOES
      Records items coming back from a withdrawal. Only Tools and Equipment
      are returnable (Consumables are consumed).
-     Unserviceable returns auto-approve and move NO stock (the item is
-     damaged/lost). Serviceable returns wait for Admin approval, which puts
-     the quantity back into stock.
+     Unserviceable returns auto-approve on save AND restock like Serviceable
+     ones (owner decision 2026-11-14, "back to the inventory no matter the
+     status") — the condition only changes the ledger's reference label.
+     Serviceable returns wait for Admin approval before stock is restored.
    
    PAGE ORDER
      1. KPI row .............. Total / Pending / Approved / Rejected
@@ -88,7 +89,7 @@
                 <a href="{{ url_for('admin_dashboard') }}" class="nav-btn nav-sec-admin"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-dashboard"/></svg></span><span>Dashboard</span></a>
                 <div class="nav-group-label">Operations</div>
                 <a href="{{ url_for('pr_management') }}" class="nav-btn nav-sec-procurement"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-pr"/></svg></span><span>Submit PR</span></a>
-                <a href="{{ url_for('delivery_dashboard') }}" class="nav-btn nav-sec-procurement"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-iar"/></svg></span><span>Receive IAR</span></a>
+                <a href="{{ url_for('delivery_dashboard') }}" class="nav-btn nav-sec-procurement"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-iar"/></svg></span><span>Delivery &amp; IAR</span></a>
                 <a href="{{ url_for('admin_withdraw_dashboard') }}" class="nav-btn nav-sec-operations"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-withdraw"/></svg></span><span>Withdraw</span></a>
                 <a href="{{ url_for('admin_return_dashboard') }}" class="nav-btn nav-sec-operations active"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-return"/></svg></span><span>Return</span></a>
                 <div class="nav-group-label">Inventory</div>
@@ -478,12 +479,12 @@
             <div class="modal-header">
                 <div style="display:flex; gap:10px; align-items:center;">
                     <div style="width:38px; height:38px; background:#e8f5e9; border:1px solid #c8e6c9; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:18px; color:#2e7d32;"><svg class="act-icon" aria-hidden="true"><use href="#i-check"/></svg></div>
-                    <div><h3 style="font-size:17px; margin:0;">Confirm Return Approval</h3><p style="font-size:11px; color:#666; margin:0;">Serviceable items will be restocked to inventory</p></div>
+                    <div><h3 style="font-size:17px; margin:0;">Confirm Return Approval</h3><p style="font-size:11px; color:#666; margin:0;">All items will be restocked to inventory</p></div>
                 </div>
             </div>
             <div style="background:#f8fcff; border:1px solid #e2f0fb; border-radius:10px; padding:14px; margin-bottom:12px; font-size:12px;">
                 <div><strong>Return #:</strong> <span id="approve-return-number" style="font-weight:700; color:#0d233a;"></span></div>
-                <div style="margin-top:6px; background:#e8f5e9; border:1px solid #c8e6c9; border-radius:8px; padding:8px; font-size:11px; color:#2e7d32;">Serviceable → restocked to inventory. Unserviceable returns auto-approve on save.</div>
+                <div style="margin-top:6px; background:#e8f5e9; border:1px solid #c8e6c9; border-radius:8px; padding:8px; font-size:11px; color:#2e7d32;">Both conditions return to inventory. Unserviceable slips auto-approve on save; Serviceable ones restock on this approval.</div>
             </div>
             <div class="modal-buttons">
                 <button type="button" class="btn-modal-cancel" onclick="closeApproveModal()">Cancel</button>

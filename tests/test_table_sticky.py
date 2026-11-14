@@ -106,8 +106,13 @@ class TemplateTests(unittest.TestCase):
             with self.subTest(template=rel):
                 text = (ROOT / rel).read_text(encoding="utf-8")
                 self.assertIn("table-card table-scroll-card", text)
-                self.assertEqual(text.count("data-table-scroll-mirror"), 1)
-                self.assertEqual(text.count("data-table-scroll>"), 1)
+                # One mirror + one host PER table card. The IAR sheets carry two
+                # cards since 2026-11-14 (Deliveries tab + Acceptance tab), so the
+                # count is the number of cards, never a hardcoded single.
+                cards = text.count("table-card table-scroll-card")
+                self.assertGreaterEqual(cards, 1)
+                self.assertEqual(text.count("data-table-scroll-mirror"), cards)
+                self.assertEqual(text.count("data-table-scroll>"), cards)
                 self.assertIn(MIRROR, text)
 
     def test_css_and_js_are_linked_once(self):
@@ -158,15 +163,20 @@ class TemplateTests(unittest.TestCase):
         for rel in MODULE_TEMPLATES:
             with self.subTest(template=rel):
                 text = (ROOT / rel).read_text(encoding="utf-8")
-                self.assertEqual(text.count("table-scroll-host"), 1)
+                self.assertEqual(text.count("table-scroll-host"),
+                                 text.count("table-card table-scroll-card"))
 
 
 class StaffDashboardTests(unittest.TestCase):
-    def test_snapshot_panel_pins_its_header(self):
+    def test_staff_panels_share_the_admin_contract(self):
+        # Staff adopted Admin's .scroll-panel, so its table headers pin inside
+        # the panel and dark-theme.css themes the panel border on both pages.
         css = (ROOT / "static/css/staff_dashboard.css").read_text(encoding="utf-8")
-        block = css.split(".table-scroll .data-table thead th", 1)[1].split("}", 1)[0]
+        block = css.split(".scroll-panel .data-table thead th", 1)[1].split("}", 1)[0]
         self.assertIn("position: sticky", block)
         self.assertIn("top: 0", block)
+        self.assertNotIn(".table-scroll", css)
+        self.assertNotIn(".table-wrap", css)
 
     def test_admin_panels_keep_their_own_rule(self):
         css = (ROOT / "static/css/admin_dashboard.css").read_text(encoding="utf-8")

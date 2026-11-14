@@ -1,16 +1,21 @@
-"""SEED — demo history for the redesigned dashboards (2026-10-17).
+"""SEED — demo history for the stock-first dashboards (2026-11-14).
 
 WHY THIS EXISTS
 ---------------
-The analytics rows on the Admin dashboard were designed against near-empty
-data: 3 PRs, 2 withdrawals, 1 return, 0 events dated today. Every chart had
-nothing to draw, so the design could not be judged. This plants twelve months
-of realistic production-office history, spreads it evenly across the year, and
-writes a manifest so UNSEED can put the database back exactly as it was.
+The KPI strip and the four analytics cards need real spread to be judged:
+an empty catalogue draws a deliberate empty state, which proves nothing about
+how the cards behave under a filter. This plants production-office history from
+**January 2025 through the current month**, one pass per calendar month, so
+"This Year", "Last Year", Q1-Q4, a named month, a week of a month and "All Time"
+all resolve to different windows.
+
+It deliberately creates NO demo users any more (the account donut they were
+written for is retired on 2026-11-14, and the owner keeps only real accounts).
 
 SAFETY DESIGN (the important part)
 ---------------------------------
-1. A full mysqldump is taken to maintenance/backups/ before anything is written.
+1. A full mysqldump is taken to maintenance/backups/ before anything is written
+   (best-effort: if mysqldump is missing the seed says so and still runs).
 2. The manifest records MAX(id) for every transaction table BEFORE seeding.
    UNSEED then deletes `WHERE id > recorded_max`, so no pre-existing row can
    ever be touched by the rollback - it is structurally impossible to lose
@@ -23,6 +28,10 @@ SAFETY DESIGN (the important part)
 5. Data is created through the application's OWN crud functions, never by raw
    INSERT, so stock maths, weighted-average valuation, the items ledger and
    stock_movements all stay internally consistent.
+6. Every seeded stock movement is BACKDATED to its document's date at the end.
+   The crud helpers stamp `created_at` at approval time, so without this pass a
+   backdated month still contributes its flow to today's bucket and the
+   year/quarter filters read zero while the documents claim otherwise.
 
 RUN:  python maintenance/SEED_Dashboard_Demo_Data.py
 UNDO: python maintenance/UNSEED_Dashboard_Demo_Data.py
@@ -30,8 +39,10 @@ UNDO: python maintenance/UNSEED_Dashboard_Demo_Data.py
 import json
 import os
 import random
+import subprocess
 import sys
-from datetime import date, datetime, timedelta
+from calendar import monthrange
+from datetime import date, datetime
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -70,7 +81,11 @@ PK = {
 }
 TRANSACTION_TABLES = list(PK.keys())
 
-MONTHS = 12
+# The history starts here and runs one pass per calendar month up to today.
+# January 2025 gives "Last Year" a full twelve buckets and makes "All Time"
+# span two calendar years, which is what puts the `Mar 2025` style labels and
+# the horizontal-scroll path on screen.
+START_YEAR, START_MONTH = 2025, 1
 DEPTS = ["Printing", "Production", "Library", "Registrar", "Bindery"]
 FUNDS = ["Fund 05", "Fund 06", "Fund 15"]
 PEOPLE = ["Rosa M.", "Junalyn T.", "Kevin P.", "Marites L.", "Aldren B."]
@@ -103,13 +118,6 @@ CATALOG = [
     ("Paper Trimmer Replacement Cutter", "Tools",    "Piece",      "18 inch",     "Self-sharpening blade",    2750,  12),
 ]
 
-DEMO_USERS = [
-    ("DemoStaff1", "Staff", 1),
-    ("DemoStaff2", "Staff", 1),
-    ("DemoPending", "Staff", 0),
-    ("DemoRejected", "Staff", 2),
-]
-
 log = []
 
 
@@ -119,16 +127,23 @@ def say(msg):
     log.append(line)
 
 
-def month_back(n):
-    """The same day-of-month, n months before today (clamped to month length)."""
+def seed_days():
+    """One date per calendar month, START_* through the current month.
+
+    The day-of-month is today's day (clamped to the month's length), so every
+    pass lands on the same rail and the LAST pass is TODAY. The Recent Activity
+    card is strictly DATE(...) = CURDATE(), so a seed without today's pass
+    would leave that panel legitimately but permanently empty.
+    """
     today = date.today()
-    y, m = today.year, today.month - n
-    while m <= 0:
-        m += 12
-        y -= 1
-    last = [31, 29 if (y % 4 == 0 and (y % 100 != 0 or y % 400 == 0)) else 28,
-            31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1]
-    return date(y, m, min(today.day, last))
+    y, m = START_YEAR, START_MONTH
+    days = []
+    while (y, m) <= (today.year, today.month):
+        days.append(date(y, m, min(today.day, monthrange(y, m)[1])))
+        m += 1
+        if m > 12:
+            y, m = y + 1, 1
+    return days
 
 
 def q1(sql, params=None):
@@ -204,13 +219,98 @@ def capture_manifest(conn):
     users_before = int((cur.fetchone() or {}).get("c") or 0)
     cur.close()
 
+    days = seed_days()
     return {
         "created_at": datetime.now().isoformat(timespec="seconds"),
-        "months": MONTHS,
+        "months": len(days),
+        "from": days[0].isoformat(),
+        "to": days[-1].isoformat(),
         "max_ids": max_ids,
         "product_state": products,
         "users_before": users_before,
     }
+
+
+DUMP_EXE = r"C:\xampp\mysql\bin\mysqldump.exe"
+
+
+def take_backup():
+    """Best-effort full dump before the first write.
+
+    The manifest is what makes the rollback exact; this dump is the belt to
+    that braces, so a missing mysqldump is a warning, never a reason to stop.
+    Reads the database name from core.db so an overridden DB_NAME still dumps
+    the right schema.
+    """
+    from core.db import get_db_settings
+
+    folder = os.path.join(ROOT, "maintenance", "backups")
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, "pre_demo_seed_%s.sql" % date.today().isoformat())
+    if not os.path.exists(DUMP_EXE):
+        say("  ! mysqldump is missing at %s - no dump taken "
+            "(the manifest still makes the rollback exact)" % DUMP_EXE)
+        return None
+    try:
+        with open(path, "wb") as fh:
+            proc = subprocess.run(
+                [DUMP_EXE, "--user=root", "--single-transaction",
+                 "--no-tablespaces", "--databases",
+                 get_db_settings()["database"]],
+                stdout=fh, stderr=subprocess.PIPE, timeout=300)
+    except Exception as err:
+        say("  ! mysqldump failed: %s" % err)
+        return None
+    if proc.returncode != 0:
+        say("  ! mysqldump failed: %s"
+            % proc.stderr.decode("utf-8", "replace").strip()[:200])
+        return None
+    say("  dump: %s" % os.path.relpath(path, ROOT))
+    return path
+
+
+def backdate_movements(watermark):
+    """Stamp every seeded movement with its document's date.
+
+    `stock_movements.created_at` is written by the database at approval time,
+    so a backdated IAR or withdrawal still lands TODAY - every period filter
+    except the current one then reads a flat zero (the 2026-11-14 seed showed
+    1,633 units of flow in "This Year" and nothing in 2025 or Q3). The
+    documents already carry the intended dates, so copy the date part across
+    and keep the time-of-day so rows still order inside a day.
+
+    Only rows above the pre-seed watermark are touched, so real history can
+    never be re-dated by a re-run.
+    """
+    statements = (
+        "UPDATE stock_movements sm "
+        "JOIN iar i ON sm.reference_type = 'IAR' AND sm.reference_id = i.iar_id "
+        "SET sm.created_at = TIMESTAMP(i.iar_date, TIME(sm.created_at)) "
+        "WHERE sm.movement_id > %s",
+        "UPDATE stock_movements sm "
+        "JOIN `withdraw` w ON sm.reference_type = 'Withdrawal' "
+        "AND sm.reference_id = w.withdraw_id "
+        "SET sm.created_at = TIMESTAMP(w.date_requested, TIME(sm.created_at)) "
+        "WHERE sm.movement_id > %s",
+        "UPDATE stock_movements sm "
+        "JOIN `return` r ON sm.reference_type IN ('Return', 'Return-Unserviceable') "
+        "AND sm.reference_id = r.return_id "
+        "SET sm.created_at = TIMESTAMP(r.date_returned, TIME(sm.created_at)) "
+        "WHERE sm.movement_id > %s",
+    )
+    total = 0
+    for sql in statements:
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute(sql, (watermark,))
+            total += cur.rowcount
+            cur.close()
+            conn.commit()
+        finally:
+            conn.close()
+    say("  backdated %d movement row(s) to their document dates" % total)
+    return total
 
 
 def main():
@@ -223,11 +323,12 @@ def main():
     conn = get_db_connection()
 
     say("=== SEED: dashboard demo history ===")
+    take_backup()
     manifest = capture_manifest(conn)
     with open(MANIFEST, "w", encoding="utf-8") as fh:
         json.dump(manifest, fh, indent=2)
-    say("manifest written BEFORE any insert (max ids captured)")
-    say("backup: maintenance/backups/pre_demo_seed_2026-10-17.sql")
+    say("manifest written BEFORE any insert (max ids captured, %d months: %s .. %s)"
+        % (manifest["months"], manifest["from"], manifest["to"]))
 
     cur = conn.cursor(dictionary=True)
 
@@ -270,17 +371,11 @@ def main():
         % (len(demo_products), len(reactivated) + len(demo_products)))
 
     # ------------------------------------------------------------ users
-    for uname, role, approved in DEMO_USERS:
-        cur.execute("SELECT id FROM users WHERE username = %s", (uname,))
-        if cur.fetchone():
-            continue
-        cur.execute("""INSERT INTO users (username, password, role, Approved_By, Firstname, Lastname)
-                       VALUES (%s, '123', %s, %s, %s, %s)""",
-                    (uname, role, approved, uname.replace("Demo", ""), "Demo"))
-    conn.commit()
+    # Deliberately untouched: the demo accounts existed for the retired account
+    # donut, and the owner keeps only real accounts. History is attached to an
+    # existing Admin and Staff instead.
     cur.execute("SELECT COUNT(*) AS c FROM users")
-    say("users now: %d (2 approved + 1 pending + 1 rejected added for the donut)"
-        % cur.fetchone()["c"])
+    say("users unchanged: %d (no demo accounts created)" % cur.fetchone()["c"])
 
     # ----------------------------------------------------------- build
     pr_seq = wd_seq = ret_seq = 0
@@ -302,20 +397,21 @@ def main():
         counters[day] = counters.get(day, 0) + 1
         return "%s-%s-%03d" % (prefix, day, counters[day])
 
-    # n = MONTHS..0, so the LAST pass (n = 0) is TODAY. The activity ledger is
-    # strictly DATE(...) = CURDATE(), so without a today pass the feed would be
-    # empty and the clickable rows would never be demoable.
-    for n in range(MONTHS, -1, -1):
-        day = month_back(n)
+    # One pass per calendar month, oldest first, so the LAST pass is TODAY. The
+    # activity ledger is strictly DATE(...) = CURDATE(), so without a today pass
+    # the feed would be empty and the clickable rows would never be demoable.
+    days = seed_days()
+    say("history: %d monthly passes, %s .. %s" % (len(days), days[0], days[-1]))
+    for idx, day in enumerate(days):
         ds = day.strftime("%Y-%m-%d")
-        person = PEOPLE[n % len(PEOPLE)]
+        person = PEOPLE[idx % len(PEOPLE)]
 
         # ---- three PRs a month, one per workflow stage, plus a rejection
         #      in every other month so the stack shows all four colours.
         stages = [("fully", "Approved", "Approved"),
                   ("director", "Approved", "Pending"),
                   ("pending", "Pending", "Pending")]
-        if n % 2 == 0:
+        if idx % 2 == 0:
             stages.append(("rejected", "Rejected", "Rejected"))
 
         month_pr_ids = []
@@ -459,6 +555,10 @@ def main():
                 if not ok2:
                     say("  ! return %s not approved: %s" % (num, msg))
 
+    # The flow chart reads stock_movements.created_at, which the app writes at
+    # approval time - so a backdated document still lands "today" until this
+    # pass re-dates its movement rows.
+    backdate_movements(manifest["max_ids"]["stock_movements"])
     conn.close()
 
     say("")
@@ -467,7 +567,7 @@ def main():
     say("  IARs              : %d" % made["iar"])
     say("  withdrawals       : %d" % made["withdraw"])
     say("  returns           : %d" % made["return"])
-    say("  history spans     : %s .. %s" % (month_back(MONTHS), date.today()))
+    say("  history spans     : %s .. %s" % (days[0], days[-1]))
     say("")
     say("Undo with:  python maintenance/UNSEED_Dashboard_Demo_Data.py")
     return 0

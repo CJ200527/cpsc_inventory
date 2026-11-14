@@ -15,8 +15,8 @@
      * the quantity rules               -> validateReturnQty()
 
    WATCH OUT
-     * Serviceable returns restock on approval. Unserviceable returns are
-       recorded but move no stock.
+     * Both conditions restock (2026-11-14). Serviceable waits for approval;
+       an all-Unserviceable slip auto-approves and credits stock on save.
      * Only Tools and Equipment can be returned; Consumables are consumed.
      * `product_id[]` / `returned_quantity[]` / `condition_status[]` are the
        POST payload names. Frozen.
@@ -280,7 +280,7 @@
                 });
                 html+=`</tbody></table>`;
                 if(data.header.status==='Pending'){
-                    html+=`<div style="margin-top:10px; padding:8px; background:#fff3cd; border:1px solid #ffe082; border-radius:6px; font-size:11px; color:#856404;">Pending — serviceable will restock on approve.</div>`;
+                    html+=`<div style="margin-top:10px; padding:8px; background:#fff3cd; border:1px solid #ffe082; border-radius:6px; font-size:11px; color:#856404;">Pending — every line restocks on approve.</div>`;
                     document.getElementById('view-approve-area').innerHTML=`<button type="button" class="btn-modal-save" style="background:#2e7d32;display:inline-flex;align-items:center;justify-content:center;gap:6px;" onclick="openApproveModal(${data.header.return_id}, '${data.header.return_number}')"><svg class="act-icon" aria-hidden="true"><use href="#i-check"/></svg> Approve & Process</button><button type="button" class="btn-modal-cancel" style="display:inline-flex;align-items:center;justify-content:center;gap:6px;" onclick="rejectFromView(${data.header.return_id})"><svg class="act-icon" aria-hidden="true"><use href="#i-disapprove"/></svg> Reject</button>`;
                     document.getElementById('view-approve-area').classList.remove('hidden');
                 } else {

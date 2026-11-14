@@ -4,6 +4,330 @@
 > and hard-won lesson so context is never lost. Plan mode = read-only
 > (no edits, no shell writes); build mode = edits allowed with verification.
 
+> **START HERE (2026-11-14, last — the Inventory Ledger gained a per-product
+> Product History POP-UP and three clickable flow numbers).** Owner request:
+> click a PRD code to see that product's Delivered / Withdrawn / Returned
+> documents in a floating window that does NOT block the page, can be
+> minimized to a docked pill, and survives a reload; click any of the three
+> numbers to filter the list the way Returned already did.
+> - **Delivered / Withdrawn / Returned are all FILTER LINKS now.** The flow
+>   vocabulary is `flow=delivered|withdrawn|returned` (empty = every item);
+>   `_inventory_flow(raw_flow, legacy_returned)` is the one resolver, so
+>   `?returned=1` still works and an unknown word degrades to All.
+>   `_INVENTORY_FLOWS` owns the chip/print labels ("Delivered items only" …).
+>   `get_inventory_items(include_flow=True, flow_filter=…)` runs the same
+>   grouped ledger query and drops rows whose `total_<flow>` is 0. The Product
+>   filter panel now carries `name="flow"` (All / With deliveries / With
+>   withdrawals / With returns) and NO `name="returned"`.
+> - **The PRD code is a `<button class="prd-link">`, not a link.** It carries
+>   `data-product-id`, `data-product-code` (`PRD-%03d`, the same 3-digit text
+>   the cell shows) and `data-history-url`; the three numbers beside it are
+>   `<a class="flow-link">` to `?flow=…`. `.returned-link` was renamed
+>   `.flow-link` in both inventory sheets — do not reintroduce it.
+> - **New endpoint `GET /inventory/product-history/<id>`**
+>   (`inventory_product_history`): anonymous → **401 JSON**, non-Staff → 403,
+>   unknown id → **404 JSON**, otherwise `{ok, product, tabs:{delivered,
+>   withdrawn, returned}}` where each tab is `{rows, count, total}` and every
+>   row carries `number`, `date`, `party`, `qty`, `status`, `doc_id`, `kind`
+>   and a **Reports dossier URL** (`/reports/record?kind=…&id=…`). The data
+>   layer is `crud_inventory.get_product_history()` — three reads over the
+>   SAME signed `stock_movements` rows that feed the columns, joined to
+>   `iar` / `withdraw` / `return` (+ `return_items` for the condition), so a
+>   tab total ALWAYS equals the number that opened it. Only ledger entries
+>   appear: a Pending document has not moved stock.
+> - **The window is a POP-UP, not a modal.** `static/css/inventory_history.css`
+>   + `static/js/inventory_history.js` (CSS `?v=2`, JS `?v=1`, both loaded by
+>   both inventory sheets, JS between `theme.js` and `table_sticky_scroll.js`):
+>   `.ih-win` is `position: fixed` at `z-index: 1200` (**never 9999** — no
+>   backdrop, no focus trap, no `.modal-overlay`), 470px wide, draggable by
+>   its header, and the page behind stays clickable. Measured in headless
+>   Edge at 1414px: 470×511 at (920,120), right gap 24px, `elementFromPoint`
+>   on a ledger row still returns the row button while the window is open.
+> - **Tabs, dock and reload memory.** One window PER PRODUCT (`wins{}` keyed
+>   by id — a second product opens a second window, staggered 26px), three
+>   tabs with live counts, each row an `<a target="_blank" rel="noopener">`
+>   so the dossier opens in a NEW browser tab. Minimize `&#8211;` hides the
+>   window and adds a **dock pill at bottom-right** (`right/bottom: 18px`,
+>   column-reverse, `.ih-pill` + `.ih-pill-x` to dismiss); the pill restores
+>   the window with its tab intact. `sessionStorage["cpsc.invHistory"]`
+>   persists `{id, code, url, left, top, tab, minimized}` per window, so a
+>   reload re-opens them where they were. Escape closes the window that has
+>   focus; resize re-clamps them into the viewport.
+> - **All server text is written with `textContent`.** Only a STATIC markup
+>   string uses `innerHTML`; rows are built with `createElement` and never
+>   `innerHTML = data`, and no ES2015+ syntax is used (ES5 only, like every
+>   other module script).
+> - **The Returned tab's condition chip is token-first, and the SUFFIX
+>   matters.** `.ih-chip-svc` reads `--dk-chip-ok-bg/-fg/-bd`;
+>   `.ih-chip-unserv` reads `--dk-icon-bad-bg/-fg/-bd` (that family is defined
+>   only in dark mode, so light mode takes the fallbacks). A wrong suffix
+>   (`-text` / `-edge`, used on 2026-11-14) silently falls back to the LIGHT
+>   value inside a dark window — that is how "Unserviceable" became grey on
+>   dark navy and "Serviceable" green on green. Light: `#d4edda`/`#14532d`,
+>   `#fdecea`/`#a12622`; dark: `#12331f`/`#7ee2a8`, `#3b1a1d`/`#ff9a9a`.
+> - **Print carries the flow too:** `/inventory/print?flow=…` echoes
+>   "Delivered items only" in its Filters line.
+> - **Guard:** `tests/test_inventory_history.py` (**31**: route guards and
+>   payload, the three ledger reads and their sign conditions, the window
+>   script's tabs/new-tab/dock/drag/Escape/persistence, no `innerHTML` of
+>   server data, no arrow functions, the CSS contract — fixed, no backdrop,
+>   z-index 1200, dark tokens, LF) and `tests/test_inventory_flow.py` (**34**,
+>   rewritten for `flow`): the resolver allowlist + legacy spelling, the row
+>   drop, the three flow links, the four select options, chip/print/empty
+>   states, and the PRD trigger tokens.
+> - **Verified 2026-11-14:** suite **479 tests OK**;
+>   `maintenance/VERIFY_Product_History.py` → **83/83** (anonymous 401,
+>   product filtered rows compared against SQL for all three flows, the
+>   legacy spelling, bogus flow, print label, tab totals vs the ledger,
+>   dossier URLs resolving, 404, staff parity, asset contracts);
+>   `VERIFY_Inventory_Movements.py` 57/57 and `VERIFY_Reports.py` 164/164
+>   still pass; live browser (Staff/Admin session): 21 PRD triggers, window
+>   opened on PRD-069 with Delivered 7 / Withdrawn 14 / Returned 6, tab
+>   switch rendered 14 rows at total 41, minimize produced the dock pill with
+>   the tab remembered, a second product opened a second window, and a reload
+>   restored both windows; dark mode resolved window `rgb(18,34,47)`, header
+>   `rgb(23,41,58)`, text `rgb(219,230,239)`.
+
+> **START HERE (2026-11-14, earlier — the Stock Inventory shows Delivered /
+> Withdrawn / Returned, and RIS purpose sits on every item line).** The
+> instructor's third feedback round; the design (including where buttons sit)
+> was delegated to the build, so this shape is the approved one.
+> - **Three flows came back to the ledger.** `get_inventory_items()` gained two
+>   OPT-IN kwargs: `include_flow=True` (the columns) and `returned_only=True`
+>   (the narrowing filter). `include_flow = bool(include_flow or
+>   returned_only)`, so the dashboard snapshot and the PR/IAR picker keep their
+>   old query when they never ask. ONE left join to `stock_movements sm` plus
+>   `GROUP BY sm.product_id` yields all three: `delivered`
+>   (`reference_type='IAR' AND quantity_change > 0`), `withdrawn`
+>   (`'Withdrawal' AND quantity_change < 0`, NEGATED because the ledger is
+>   signed) and `returned` (`IN ('Return','Return-Unserviceable')`), plus
+>   `returned_unserv` for the muted note.
+> - **Returned is both a number and a filter.** The product name and the
+>   Returned cell both link to the role's inventory page at `?returned=1` —
+>   no new route. The same key is an option in the existing Product filter
+>   panel (`name="returned"`, All / Returned only), so URL and panel agree.
+>   `active_filter_count` counts it, the funnel badge reports the RESULT rows,
+>   an active-filter chip reads "Returned items only" with a Clear link that
+>   also drops search/category/stock, and the empty-state `colspan` is 10.
+> - **Unserviceable now restocks exactly like Serviceable** ("back to the
+>   inventory no matter the status"). `create_return`'s auto-approve branch
+>   and `approve_return` both credit `current_stock` and write a movement row;
+>   only the label differs (`Return` / `Return-Unserviceable`), so the Register
+>   and the movement history still tell them apart. The Returned cell prints
+>   the total plus `(N unserv.)`.
+> - **RIS purpose moved from the slip header to each item line.** Both withdraw
+>   forms carry an eighth "Purpose *" column (`name="purpose[]"`, required per
+>   row; a blank row blocks the save with a per-row flash), the header input is
+>   GONE from both sheets and both JS files, and `withdraw_items.purpose
+>   VARCHAR(255)` is added + backfilled from the header by
+>   `maintenance/ADD_WITHDRAW_ITEM_PURPOSE.py` (idempotent; `Database_Tables.py`
+>   calls it too). `withdraw.purpose` is KEPT for history/print/reports and is
+>   rewritten as the DISTINCT line purposes joined `" | "`; legacy
+>   header-only callers still save because `_resolve_line_purposes` applies the
+>   header to every line. The view modal, the print sheet (`.line-purpose`
+>   under the description, official 6-column grid unchanged) and the details
+>   JSON all read the line.
+> - **Colours are token-first** (`var(--dk-…, <light hex>)`) in
+>   `admin_inventory.css` / `staff_inventory.css` (`?v=2`), so both themes work
+>   with no `dark-theme.css` edit and no `?v=14` bump.
+> - **Guard:** `tests/test_inventory_flow.py` (34 since the flow-filter pass)
+>   and `tests/test_withdraw_purpose.py` (33) pin the SQL arms, the opt-in
+>   defaults, the four per-row keys, chip/Clear/print-link/colspan, the
+>   10-column print sheet, the CSS block + tokens, both restock paths, and the
+>   whole per-line purpose chain (resolver, data layer, routes, both sheets,
+>   both JS files, print, migration).
+> - **Verified 2026-11-14:** suite **442 tests OK**; a no-commit `Txn` probe
+>   ran the real CRUD (create/update withdrawal, blank line refused,
+>   all-Unserviceable return 324→325, mixed approve 325→327 and 108→109)
+>   then rolled back (no `TXPROBE-%` rows, stock restored); an HTTP probe
+>   proved the route forwards `purpose[]` per row and refuses a blank one;
+>   both roles render the three flow headers and `returned=1` (21 → 3 rows),
+>   the print sheet prints the filter label and three columns, and the Purpose
+>   column shows on `/admin/withdraw` + `/staff/withdraw`.
+> - **Known data caveat:** the 13 seeded `Return-Unserviceable` movements in
+>   today's database pre-date the restock fix and carry `quantity_change = 0`,
+>   so their `(N unserv.)` note is absent. A re-SEED (returns filed through
+>   `create_return`, qty 1) writes `+qty` rows and the note appears. That is
+>   history, not a defect — never rewrite movements to make it show.
+
+> **START HERE (2026-11-14, last — the Staff dashboard now wears the Admin
+> card contract EXACTLY).** Owner report: the two dashboards show the same
+> stock data but the Staff sheet looked different, most visibly "the table has
+> a white border" in dark mode. Root cause: the Staff sheet used its OWN classes
+> (`.kpi-section`, `.table-scroll`, `.inventory-scroll`, `.table-wrap`,
+> `.staff-duo-grid`, `.card-subtitle`) and `dark-theme.css` only themes
+> `.scroll-panel`, so the Staff tables kept a light `#eef2f5` border.
+> - **`staff_dashboard.html` now emits the Admin markup**, row for row:
+>   `transparent-section` on all four `<section>`s, `.scroll-panel` for the
+>   Watchlist, Top 10 and My Recent Activity tables, `data-table snapshot-table`
+>   / `data-table activity-table`, `.snap-name` / `.act-time` / `.ref-cell`,
+>   and the last row is `.analytics-grid.analytics-50-50` (Category + My Recent
+>   Activity) instead of `.staff-duo-grid`. Every Staff binding is untouched
+>   (`staffCategoryChart` etc., `data-yaxis-for`, `data-legend-for`,
+>   `aria-controls`, the KPI loop, the bridge JSON).
+> - **`staff_dashboard.css` (`?v=3`) is now a parity copy**: the Admin
+>   `.scroll-panel` family verbatim, `.snapshot-table` / `.activity-table` /
+>   `.snap-name` / `.act-time`, `.metric-value.asset-value` 19px, the Admin
+>   dashed `.chart-empty` + 30px `.empty-icon`, `.analytics-50-50` with
+>   `minmax(0,1fr)` tracks, and `.filter-group` / `.filter-group-title` (the
+>   shared `filter_panel` macro emitted them but only the Admin sheet styled
+>   them). The retired `.kpi-section`, `.table-scroll`, `.inventory-scroll`,
+>   `.table-wrap` and `.staff-duo-grid` rules are DELETED — do not bring them
+>   back.
+> - **Guard:** `tests/test_stock_dashboard.py::test_staff_rows_share_the_admin_card_markup`
+>   pins the shared tokens and the absence of the retired ones;
+>   `test_analytics_sections_stay_transparent` now expects **4** on Staff;
+>   `tests/test_table_sticky.py::StaffDashboardTests` parses
+>   `.scroll-panel .data-table thead th` from the Staff CSS.
+> - **Verified 2026-11-14:** suite **381 tests OK**; computed-style parity in
+>   headless/virtual-time browsing, light AND dark — identical
+>   `padding/gap/radius/border/padding` on `.dashboard-container`, row sections,
+>   `.metric-card`, `.chart-box`, `.card-header`, `.card-count`, `.scroll-panel`
+>   (dark border `rgb(29,52,72)`), `thead th` (dark `rgb(23,41,58)` on
+>   `rgb(207,228,242)`), `tbody td` (dark border `rgb(29,52,72)`), the snapshot /
+>   activity cell padding, the leader list and the filter panel. 3 scroll panels
+>   on both sheets; zero `.table-scroll` / `.table-wrap` nodes on Staff.
+
+> **START HERE (2026-11-14, later — BOTH DASHBOARDS ARE STOCK-FIRST, and the
+> IAR nav entry reads "Delivery & IAR").** Owner decision: the dashboards
+> should answer "what do I need to buy / what is moving", not "how are PRs
+> doing". The PR-stage chart, the Withdrawn-only cards and the account-state
+> donut are **removed from both dashboards**; the data still lives on the PR,
+> Withdraw, Reports and Users pages. Do not re-add them without a new decision.
+> - **Layout, both roles (Admin then Staff, identical shape):** five Stock
+>   Health KPIs (Tracked Items · In Stock · Low Stock · Out of Stock · Asset
+>   Value) → **Low Stock Watchlist (70) + Stock Status ring (30)** → **Stock In
+>   vs Out (70) + Top 10 Items Used (30)** → **Category Breakdown (50) +
+>   Recent Activity (50)**. Staff's activity card is "My Recent Activity" (the
+>   only personal-scoped panel); Admin's is the filtered system ledger.
+> - **One scope drives the period-bound cards:** `sf` (Stock Flow) drives the
+>   In/Out chart **and** the Top 10 ranking beside it. Admin additionally
+>   carries `act` (Recent Activity), which already had its own funnel. Each
+>   panel receives the OTHER scope's `params` dict whole (`filter_panel('sf',
+>   sf_scope, act_scope.params, year_options)` / `activity_filter_panel(act_scope,
+>   sf_scope.params)`), because Jinja permits only ONE `**` expansion per
+>   `url_for`. Never reintroduce route-side pre-merged `*_clear_params` dicts.
+> - **New helpers live in `App.py` next to the old bucket helpers:**
+>   `_stock_kpi_cards(summary)`, `_stock_flow_series(cur, start, end,
+>   granularity)`, `_stock_watchlist(items, limit=8)`,
+>   `_product_category_breakdown(items, limit=8)` and `_product_code(id)`.
+>   `_stock_flow_series` reads the **signed** `stock_movements.quantity_change`
+>   (IAR +, Withdrawal −, Return +, unserviceable Return 0), so one grouped
+>   query yields both directions; it reuses `_admin_bucket_keys()` /
+>   `_admin_bucket_labels()`. `_admin_period_series()` was deleted with the PR
+>   chart — `_admin_period_counts()` stays (it is tested).
+> - **Both KPI strips render the SAME list** (`{% for c in stock_kpis %}`), so
+>   the two roles can never drift; only the card LINK differs per sheet. Queue
+>   cards carry `stock_status` (`In Stock` / `Low Stock` / `Out of Stock`) and
+>   drill into the role's inventory page; Tracked and Asset Value carry `""`.
+> - **The watchlist is a table, not a chart** (code, item, category chip,
+>   on-hand, reorder, shortfall, status). Out-of-stock rows sort first, then
+>   biggest shortfall, so the list reads as a buying order. `watchlist_total`
+>   is the FULL count, so the pill can say "8 of 14" when the list is capped.
+> - **`dashboard_charts.js` was rewritten for three stock charts and serves
+>   both pages** (`dashboard_charts.js?v=8`): `drawStockStatus(canvasId, cfg)`
+>   (ring, `animation: false`, legend click moves the centre), `drawFlow(canvasId,
+>   cfg)` (GROUPED bars — never stacked, green in / sky out, pinned y-axis rail,
+>   HTML legend outside the scroll host) and `drawCategory(canvasId, cfg)`
+>   (`indexAxis: 'y'`, product purple). `firstCanvas([...])` picks whichever id
+>   exists, so neither template carries chart JS. The retired `drawPr` /
+>   `drawUsers` / `drawWithdraw` and `STAGE_COLORS` are gone.
+> - **The bridge shape changed** (`#dash-chart-data`): `{stockStatus:{labels,
+>   values}, flow:{labels, series:[{name,data}]}, category:{labels, values}}`.
+>   The ring's third state is "Out of Stock" (never a pending/rejected account
+>   bucket), and a zero total ghosts all three slices with the centre reading
+>   "Tracked" — an empty catalog still renders a deliberate chart.
+> - **All four period-bound panels keep their empty states** (`{% if
+>   flow_labels %}`, `{% if top_items %}`, `{% if watchlist %}`, `{% if
+>   category_rows %}`), so a database with no transactions (21 zeroed products)
+>   shows deliberate copy rather than a broken page. **The database currently
+>   carries demo history again (2026-11-14, owner request)** — one month per
+>   calendar month from Jan 2025 through the current month, no demo users —
+>   so the empty states are what you see after UNSEED, not today.
+> - **The pinned rail reads pixels with `getPixelForValue`, NEVER
+>   `getPixelForTick` (fixed 2026-11-14).** Chart.js v4's
+>   `getPixelForTick(index)` takes a tick INDEX, so passing the tick VALUE
+>   returned `null` past the last index; `px.toFixed()` then threw and the rail
+>   painted nothing. It only ever looked right on the clean slate, where the
+>   ticks were `0, 1, 2` — the defect appeared the moment real data produced
+>   `0, 20, 40 …`. The guard is
+>   `typeof px !== 'number' || !isFinite(px)` because `isFinite(null)` is
+>   **true**, so a bare `isFinite` would let the null through.
+>   `tests/test_stock_dashboard` pins the call, the guard and the absence of
+>   the old one.
+> - **Guard:** `tests/test_stock_dashboard.py` (46 tests) pins the KPI keys/
+>   tones/filters, the watchlist ordering + limit + skip rules, the category
+>   math, the four flow granularities (including out-of-window and garbage
+>   rows), both templates (CRLF, bridge-before-script, the three canvas ids,
+>   absence of the old ids, one scroll chart, rail/legend targets, empty
+>   states, `transparent-section`, and the Staff sheet sharing the Admin card
+>   markup), the chart module (three drawers, retired
+>   drawers absent, grouped-not-stacked, ring never animates, the rail's
+>   pixel lookup), and the routes
+>   (`default_period=DEFAULT_ADMIN_PERIOD` for Admin, `"All Time"` for Staff).
+> - **Verified 2026-11-14 (live + dark + browser, seeded data):**
+>   `python -m unittest discover -s tests` → **380 tests OK** (335 + 45) at the
+>   time of that pass; the later Staff-parity test brought it to **381**.
+>   Both sheets serve `?v=8` and draw 8 rail ticks over 23 buckets; scrolling the
+>   host pans the canvas 300px while the rail stays fixed; the dark rebuild
+>   (`cpsc:themechange`) re-creates chart, rail and legend; Admin default
+>   (This Year) reads 734 in / 84 out, Q3 2025 reads 100 / 26, and both roles
+>   render the same watchlist (8 rows of 11 flagged), ring `[10,0,11]`, three
+>   categories and five KPIs.
+
+> **START HERE (2026-11-14 — Delivery Receipt shipped as a TAB, and the demo
+> history was wiped).** The instructor's reintroduced Delivery step (PR →
+> **DR** → IAR) is now usable end to end. Owner chose **no sidebar entry**:
+> the DR lives as a **Deliveries tab inside the Delivery &amp; IAR page**
+> (`/delivery?tab=dr`, the default; the nav entry and `<h1>` were renamed
+> 2026-11-14, the route/function are still `receive_iar`). If the owner ever
+> dislikes it, the
+> fallback is a sidebar item — do not add one unprompted.
+> - **Two tabs on both IAR sheets** (`admin_delivery_dashboard.html`,
+>   `staff_delivery_dashboard.html`): `#iar-tab-btn-dr` (Deliveries, default)
+>   and `#iar-tab-btn-iar`; panels `#iar-tab-dr` / `#iar-tab-iar`;
+>   `switchIarTab()` is in `delivery_logic.js` and dispatches a synthetic
+>   `resize` so the tab's sticky mirror re-measures. **Each tab has its own
+>   `.table-scroll-mirror`** — two mirrors on one page is deliberate.
+> - **Record Delivery** (`#dr-form` → `create_delivery_receipt_action`) picks a
+>   dual-approved PR through the smart dropdown (`#dr-pr-select` hidden +
+>   `#dr-pr-smart-search` + `.custom-dropdown-item` with `data-did`/`data-pid`,
+>   `selectPRItem(el)`), loads `/delivery-receipt/remaining/<pr_id>` and caps
+>   every line at the remaining qty. `POST /delivery-receipt/create` never
+>   touches stock.
+> - **Accept** on the Deliveries row (`acceptDelivery(id)`) switches to the
+>   Acceptance tab, opens `#receive-form` and calls `loadDeliveryForIar(id)`:
+>   it fetches `/delivery-receipt/details/<id>`, fills supplier / PO reference /
+>   PO date, and renders rows into `#delivery-items-tbody` with
+>   `max = delivered qty`. The IAR POST then stores `iar.delivery_id` and
+>   `mark_delivery_receipt_received()`. **IAR approval remains the only stock
+>   step.**
+> - **`openReceiveModal()` clears supplier / PO ref / PO date first**, so a
+>   fresh open never shows the previous delivery's header while the fetch is in
+>   flight (fixed during verification; `delivery_logic.js` is `?v=7` and
+>   `tests/test_dark_mode.py` + `tests/test_delivery_receipt.py` pin it).
+> - **Two chain boundaries, both intentional:** (1) a PR that already has an
+>   IAR is **not** offered for a DR (`LEFT JOIN iar … i.iar_id IS NULL` — the
+>   one-IAR-per-PR rule wins), so a partially accepted delivery cannot receive a
+>   follow-up DR; (2) the IAR **Complete** action credits the remainder with no
+>   DR behind it. Present both as known limits, not bugs, unless the owner asks
+>   for a partial-acceptance redesign.
+> - **Demo history wiped 2026-11-14 at the owner's request.**
+>   `maintenance/PR_Delivery_Inventory_Withdraw_Return_Record_Clean.py` (now
+>   starts with `delivery_items`, `delivery`) emptied every transaction table;
+>   21 products were kept but zeroed + `is_active = 0`;
+>   `maintenance/UNSEED_Demo_Users.py --commit` (new; dry-run by default) removed
+>   DemoStaff1 / DemoStaff2 / DemoPending / DemoRejected and left **5 real
+>   accounts** (admin 1001, Staff 1002, Cj 1003, Roland 1006, BMM 1008,
+>   AUTO_INCREMENT 1009). All dashboards and registers are legitimately empty —
+>   that is the clean slate, not a break. Re-seeding goes through SEED only.
+> - **Verified 2026-11-14:** `python -m unittest discover -s tests` → **335
+>   tests OK** (26 new in `tests/test_delivery_receipt.py`); live browser
+>   prefill (supplier/PO/date/IAR number, row `max`, price, total recalc,
+>   over-delivery and over-acceptance refusals), a native POST created IAR 66 and
+>   flipped DR 5 to Received, `/delivery` served `delivery_logic.js?v=7` on both
+>   roles, and every Admin/Staff page returned 200 on the clean database.
+
 > **START HERE (2026-11-13 — user-status flow + confirmation dialogs).** Owner
 > request: approving or rejecting a sign-up now confirms first in a dialog, and
 > the status model lost its double duty.
@@ -502,9 +826,11 @@
 >   scrollports, so CSS alone pins the item-table header (`top: 0`). Covers
 >   PR create/edit, IAR, Withdraw and Return line tables.
 > - **The Staff dashboard snapshot panel** scrolls internally and had no
->   sticky header; `staff_dashboard.css` now pins `.table-scroll .data-table
->   thead th` to `top: 0` (the admin dashboard's `.scroll-panel` rule already
->   did this, unchanged).
+>   sticky header; `staff_dashboard.css` now pins `.scroll-panel .data-table
+>   thead th` to `top: 0` — the SAME rule the admin dashboard uses. (It used
+>   to pin `.table-scroll .data-table thead th`; that class was retired on
+>   2026-11-14 when the Staff sheet adopted the Admin card contract — see the
+>   Staff-parity block at the top.)
 > - **Measured live (headless Edge, 1100×800):** `/admin/inventory` computed
 >   `card overflowX: visible`, `host overflowX: clip`, mirror `is-active` at
 >   16px, `--table-sticky-top: 114px`; after `main.scrollTop = 900` the header
@@ -843,6 +1169,66 @@
   `get_approved_prs_for_delivery`). Merge-print needs director-approval only;
   PO-Rejected is locked out (checkbox + server skip); single prints stay as
   evidence for any status.
+- **PR → DR → IAR (Delivery step reinstated 2026-11-14, UI shipped).** The
+  supply office now hands goods over on a **Delivery Receipt** before the
+  production office accepts them on the IAR. The step lives INSIDE the
+  Delivery &amp; IAR page as a tab — **there is no sidebar entry**:
+  `/delivery` opens the **Deliveries** tab (default, `?tab=dr`) and
+  **Acceptance (IAR)** is the second tab (`?tab=iar`).
+  - Tables: `delivery` (header: `delivery_id`, `pr_id`, `user_id`,
+    `delivery_number` `DR-YYYY-NNN` UNIQUE, `supplier_name`, `po_number`,
+    `po_date`, `delivery_date`, `received_by`, `remarks`,
+    `status ENUM('Pending','Received','Cancelled')`, `created_at`) and
+    `delivery_items` (lines mirroring `pr_items` + `delivery_id` CASCADE,
+    `pr_item_id` nullable). `iar.delivery_id` is the nullable link back.
+    DDL lives in `maintenance/ADD_DELIVERY_TABLES.py` (shared with
+    `Database_Tables.py`) and the link in `maintenance/ADD_IAR_DELIVERY_LINK.py`.
+  - **Data layer = `crud_delivery_receipt.py`, never `crud_delivery.py`.**
+    The latter implements the IAR and kept the old delivery name.
+  - **Chain rules:** DR needs a dual-approved PR; a PR that already has an IAR
+    is not offered for a DR (old PRs recorded before this step keep working,
+    they simply never appear); delivered quantity is summed across ALL DRs, so
+    partial deliveries cannot exceed the PR; a DR snapshots the PR estimate
+    (or a quoted `unit_price`) and **never changes stock or product price**.
+  - **Status is one-way:** Pending → Received (an IAR accepted it) or
+    Pending → Cancelled. `set_delivery_receipt_status()` puts the current
+    state in the WHERE (`rowcount == 0` = refused); a DR referenced by an IAR
+    cannot be cancelled or deleted, and a Received DR is immutable history.
+  - **`get_awaiting_iar_deliveries()` is the IAR form's picker.** Its options
+    carry `data-did` (the DR) beside `data-pid` (the PR); picking one calls
+    `loadDeliveryForIar()`, which fills supplier / PO reference / PO date and
+    renders one row per DR line with `max = that DR's delivered quantity`.
+    Creating the IAR stores `iar.delivery_id` and calls
+    `mark_delivery_receipt_received()`; **IAR approval remains the only step
+    that credits stock**.
+  - **The Deliveries tab** (`?tab=dr`) carries four KPI cards (Total ·
+    Pending · Received · Cancelled), the DR table with the shared sticky
+    mirror, and **Record Delivery** (`#dr-modal`, `#dr-form`) — a smart
+    PR dropdown (`#dr-pr-select` hidden + `#dr-pr-smart-search`) that loads
+    the remaining rows and caps input at `remaining_quantity`. A Pending DR
+    row offers **Accept (IAR)** and **Delete** (Admin password gate); a
+    Received DR is read-only.
+  - **One module-audit trigger per page.** Both tabs are one document, so the
+    Audit button lives once in the page toolbar — never add a second inside a
+    tab. Two sticky mirrors exist (one per tab) and the hidden panel's mirror
+    re-measures from `switchIarTab()`'s synthetic resize.
+  - **`static/js/delivery_logic.js` (`?v=7`)** owns the IAR form;
+    **`static/js/delivery_receipt_logic.js` (`?v=1`)** owns the tabs, the DR
+    modal, the remaining feed and the DR table helpers. Both sheets load them
+    in that order. New classes added for the tab/DR surfaces are layout-only,
+    so `dark-theme.css` needed no new rules.
+  - **Verified 2026-11-14:** `python maintenance\VERIFY_Delivery_Receipt.py`
+    → **40/40**, database restored (8 table counts + product stock/price);
+    `python -m unittest discover -s tests` → **335 OK** (26 of them
+    `tests/test_delivery_receipt.py`); a live 63-check HTTP+DB probe walked
+    the whole chain (over-delivery refused, over-acceptance refused,
+    replay-locked statuses, one stock_movements row per accepted IAR,
+    Received-DR delete refused) and a browser pass confirmed tab switching,
+    DR submit, the IAR prefill and both themes.
+  - **Two known boundaries (deliberate, not bugs):** a PR whose IAR accepted
+    only part of a delivery cannot receive a follow-up DR (the one-IAR-per-PR
+    rule wins), and the IAR **Complete** action credits the remainder without
+    a DR. Changing either is a workflow decision.
 - **PR → IAR direct** (no PO tables). Tables: `iar`/`iar_items`
   (`iar_number` yearly `IAR-YYYY-001` UNIQUE, staff-typed `po_date`,
   `iar_date`, NO delivery number), `items.iar_id`, `purchase_requests.po_status`.
@@ -869,8 +1255,12 @@
 - **Stock truth:** `products.current_stock` is the ledger; approval paths
   carry `FOR UPDATE` + double-injection guards (`status`, `approved_by`,
   `stock_movements`). `reference_type='IAR'` for IAR movements.
-- **Return policy:** Unserviceable auto-approves (record only, no stock move);
-  Serviceable needs admin approval → restock. Only Tools/Equipment returnable.
+- **Return policy:** BOTH conditions restock (2026-11-14 — "back to the
+  inventory no matter the status"). Serviceable needs admin approval →
+  restock; Unserviceable auto-approves on save and restocks in the same
+  transaction. The movement label differs (`Return` / `Return-Unserviceable`)
+  and the Inventory Returned column shows the total plus `(N unserv.)`.
+  Only Tools/Equipment returnable.
 - **User account status = one action per intent (2026-11-13).** The owner
   reversed the old approve/reject pair doing double duty; the Users page now
   names what each click does.
@@ -1131,8 +1521,9 @@
   at equal specificity but loads later, which is what delivers the approved
   black icons; those hues are the flat-theme fallback if the glass link is
   ever removed.
-- **Nav (2026-10-17 rework, all 16 sheets):** Dashboard (no label) /
-  Operations: Submit PR · Receive IAR · Withdraw · Return / Inventory:
+- **Nav (2026-10-17 rework, all 16 sheets; IAR entry renamed 2026-11-14):**
+  Dashboard (no label) /
+  Operations: Submit PR · Delivery &amp; IAR · Withdraw · Return / Inventory:
   Stock Inventory / Others: Product · Report · Users · **Audit Log** · Settings
   (staff Others = Product · Report · **Settings** — no Users, no Audit Log;
   Admin's Audit Log entry was added 2026-11-03 with `#i-clock` directly after
@@ -1147,7 +1538,7 @@
   ghosts through and bitmap text snaps against live text. The panel never
   moves; only the active pill swaps.
   **Grouping is canonical (2026-10-17, owner call):** the `OTHERS` heading sits
-  directly ABOVE Product — `Dashboard / OPERATIONS: Submit PR · Receive IAR ·
+  directly ABOVE Product — `Dashboard / OPERATIONS: Submit PR · Delivery &amp; IAR ·
   Withdraw · Return / INVENTORY: Stock Inventory / OTHERS: Product · Report ·
   Users · Audit Log · Settings` (staff drops Users and Audit Log; since
   2026-11-01 staff keeps Settings). 16 of 18 sheets had Product
@@ -1243,11 +1634,25 @@
   Badge = 44px box, 8px radius, 1px bordered,
   section tint; 24px glyph; centered icon + label-over-count + sub.
   Five-in-one-line grid (inventory: four); linked to filtered queues.
-- **Demo-seed tooling (2026-10-17):** `maintenance/SEED_Dashboard_Demo_Data.py` plants 13
-  months of history so the analytics rows can be judged with real spread;
-  `maintenance/UNSEED_Dashboard_Demo_Data.py` puts the database back. Run SEED →
-  review → UNSEED, and **always UNSEED before the real demo or the defense.**
+- **Demo-seed tooling (2026-10-17; span and user rules changed 2026-11-14):**
+  `maintenance/SEED_Dashboard_Demo_Data.py` plants history so the analytics
+  rows can be judged with real spread; `maintenance/UNSEED_Dashboard_Demo_Data.py`
+  puts the database back. Run SEED → review → UNSEED, and **always UNSEED
+  before the real demo or the defense.** Since 2026-11-14 the span is **one
+  month per calendar month from January 2025 through the current month**
+  (dates on the 14th, clamped to the month), so This Year, Last Year, every
+  quarter, a named month and a week view all hold records, and it creates
+  **no demo users** — activity rides on the owner's real accounts. It also
+  dumps the database to `maintenance/backups/pre_demo_seed_<date>.sql` before
+  the first write.
   Rules that must not be broken:
+  - **Backdate the movements.** `crud_*` stamps `stock_movements.created_at`
+    at approval time, so a backdated document still lands its flow in today's
+    bucket — Last Year and Q3 read zero while the documents claim otherwise.
+    `backdate_movements(watermark)` copies `iar.iar_date` /
+    `withdraw.date_requested` / `return.date_returned` onto each seeded
+    movement after the loop. Check a non-current window before believing a
+    seed worked.
   - SEED records `MAX(pk)` per table BEFORE inserting and writes
     `maintenance/demo_seed_manifest.json` before the first write. UNSEED only ever
     issues `DELETE ... WHERE pk > watermark`, so pre-existing rows are
@@ -1260,6 +1665,11 @@
     and **keeps the manifest** so it can be retried.
   - The only pre-existing rows SEED mutates are `products`; their exact prior
     stock/price/is_active are captured and restored.
+  - **Never run an UNSEED whose manifest predates the last wipe.** The
+    2026-11-12 manifest still described pre-wipe stock, so replaying it would
+    have resurrected obsolete product values; it was moved to
+    `maintenance/backups/demo_seed_manifest.stale-2026-11-12.json` instead.
+    A manifest older than the newest clean script is stale by definition.
   - Data is created through the app's own `crud_*` helpers, never raw INSERT,
     so stock maths and weighted-average valuation stay consistent. Any read that
     follows a `crud_*` write must use a **fresh connection** (`q1()`/`x1()`) —
@@ -1268,13 +1678,24 @@
     `CURDATE()`, so without a today pass the panel is empty.
   - `maintenance/backups/`, `*.sql` and the manifest are gitignored. Never commit a
     dump or the manifest.
-- **Admin dashboard analytics (2026-10-17 redesign, owner-driven):** KPI row,
-  then three rows — **PR by stage (70%) + Active users (30%)** ·
-  **Withdrawn crypto area (70%) + Top 10 Withdrawn (30%)** · **Inventory
-  Snapshot (50%) + Recent Activity (50%)**. Return analytics are GONE from admin
-  (the Returned chart, Top Returned Products and their queries); the "Pending
-  Returns" KPI card stays, because that is a queue counter, not analytics.
-  **Return analytics are still live on the Staff dashboard** until parity.
+- **Dashboard analytics — STOCK-FIRST SINCE 2026-11-14 (authoritative; see the
+  top START HERE block).** Both dashboards are five stock KPIs → **Low Stock
+  Watchlist (70) + Stock Status ring (30)** → **Stock In vs Out (70) + Top 10
+  Items Used (30)** → **Category Breakdown (50) + Recent Activity (50)**. The
+  PR-stage chart, the Withdrawn-only cards, the Inventory Snapshot table and
+  the account-state donut were removed; the `pr` / `wd` scopes became one `sf`
+  (Stock Flow) scope, and Admin keeps a second `act` (activity) scope.
+  **The bullets below are the HISTORY of the PR-era dashboard (2026-10-17 →
+  2026-11-13).** They are kept because their shared chart/layout contracts
+  still bind today (grids, `transparent-section`, the scroll chain, the pinned
+  y-axis rail, the duplicate-key trap, the offline Chart.js rule, the
+  no-donut-sweep rule, multi-year month labels). Anything that names the PR
+  stack, the Withdrawn area, Top 10 Withdrawn or the users donut describes the
+  retired design — do not restore it. The 2026-10-17 layout it describes was
+  KPI row, then **PR by stage (70%) + Active users (30%)** · **Withdrawn crypto
+  area (70%) + Top 10 Withdrawn (30%)** · **Inventory Snapshot (50%) + Recent
+  Activity (50%)**; Return analytics had already left Admin (the "Pending
+  Returns" KPI stayed as a queue counter).
   - **Chart logic lives in ONE module:** `static/js/dashboard_charts.js`, fed by
     a JSON bridge (`<script type="application/json" id="dash-chart-data">`).
     Both dashboards share this file when Staff reaches parity — never inline
@@ -1284,18 +1705,22 @@
     The original crypto-style pass used `tension: 0.35`, which drew an S-curve
     through every point; the owner wants straight segments and sharp
     peaks/valleys. Never raise tension without asking.
-  - **Stacked series must share the count axis.** Use
-    `_admin_period_series()` / `_admin_bucket_keys()`, never a hand-rolled
-    second bucketing: they borrow `_admin_period_counts()`' labels so a stack
-    cannot drift out of line with the series beside it. PR stages reuse the
-    KPI badge colours and count rejection at EITHER gate, so a chart can never
-    contradict a card.
+  - **Every series must share the bucket axis.** Since 2026-11-14 that means
+    `_stock_flow_series()` over `_admin_bucket_keys()` / `_admin_bucket_labels()`
+    — never a hand-rolled second bucketing, or a series drifts out of line with
+    the labels beside it. (The PR-era `_admin_period_series()` was deleted;
+    `_admin_period_counts()` remains and is still tested.)
   - **Grids:** `.analytics-70-30` / `.analytics-50-50` are declared beside
     `.analytics-grid`, i.e. ABOVE the shared 1100px collapse — placed after it,
     equal specificity wins everywhere and mobile stays 70/30.
-  - **Donut:** `Approved_By = 1` active, everything else not; a faint grey
-    track renders behind an all-green ring so 100% active still reads as a
-    proportion. Centre count is drawn by a local Chart.js plugin, not HTML.
+  - **Donut:** since 2026-11-14 it is the **Stock Status ring** — In Stock /
+    Low Stock / Out of Stock, green / amber / red, matching the stock badges.
+    A faint grey track renders behind a full ring so 100% healthy still reads
+    as a proportion; an all-zero catalog ghosts all three slices and the centre
+    reads "Tracked". The centre count is drawn by a local Chart.js plugin, not
+    HTML, and the legend click rewrites its `value`/`label`/`tint`. (The PR-era
+    ring counted `Approved_By`; that surface is gone — accounts are read on the
+    Users page.)
   - **Snapshot badges:** the admin sheet needs `.status-in-stock` /
     `-low-stock` / `-out-of-stock`. `.status-badge` alone paints an invisible
     border, so without them the column renders as bare text. The snapshot reads
@@ -1335,21 +1760,22 @@
     both the pill and a drill-down link wraps them in `.card-header-side`;
     `.card-count` is capped at `190px` with an ellipsis (a custom-range label is
     long) and every period pill carries `title` for the full text.
-  - **EACH CARD CARRIES ITS OWN FILTER (owner call 2026-10-18).** The admin
-    dashboard has two **scopes**: `pr` and `wd`.
-    - `pr_*` → the **PR by Stage** card and its chart.
-    - `wd_*` → the **Withdrawn** card, its chart, **and Top 10 Withdrawn
-      Products**, which rides on it (it has no funnel of its own and its pill
-      says "Filtered by the Withdrawn filter").
-    The URL parameters are prefixed with the scope (`pr_chart_filter`,
-    `wd_chart_filter`, …), so applying one card's filter never disturbs the
-    other. `_admin_scope_filter(args, scope, today)` parses one scope and
-    returns its period, its label, its count badge and its raw values; the
-    route calls it twice. **The panel's form carries the other scope's values
-    as hidden fields** — that is what makes them survive a submit.
-    Top 10 therefore MOVES with the Withdrawn filter and does NOT move with the
-    PR filter. A Top 10 total that changed when only the PR card was filtered
-    would be a bug.
+  - **EACH CARD CARRIES ITS OWN FILTER (owner call 2026-10-18; scopes renamed
+    2026-11-14).** The admin dashboard has two **scopes**: `sf` (Stock Flow)
+    and `act` (Recent Activity); the Staff sheet has `sf` only.
+    - `sf_*` → the **Stock In vs Out** chart **and Top 10 Items Used** beside
+      it, which rides on it (it has no funnel of its own and its pill names the
+      Stock Flow window).
+    - `act_*` → the **Recent Activity** card only.
+    The URL parameters are prefixed with the scope (`sf_chart_filter`,
+    `act_period`, …), so applying one card's filter never disturbs the other.
+    `_admin_scope_filter(args, scope, today)` parses a chart scope and returns
+    its period, label, count badge and raw values; `_admin_activity_filter`
+    does the same for the activity ledger. **The panel's form carries the other
+    scope's values as hidden fields** — that is what makes them survive a
+    submit. Top 10 therefore MOVES with the Stock Flow filter and does NOT move
+    with the activity filter. A Top 10 total that changed when only the
+    activity card was filtered would be a bug.
   - **The filter panel is cut down to DEFAULTS ONLY (owner call 2026-10-18).**
     One group, three fields: **Period**, **Year** (for a month view) and
     **Week** (of that month). The By Date and By Year custom ranges are
@@ -1363,10 +1789,10 @@
       bucketed BY DAY, which the chart code already supported — no new bucket
       type. A week is ignored for a non-month period.
     - The label reads `March 2025` or `2nd Week of March 2025`.
-    - The Staff dashboard still has the three-family panel and its own
-      single-scope plumbing; it ports later. **That is why the second IIFE in
-      `filter-panel.js` (the family-exclusion machinery) still exists** — it
-      no-ops on the admin dashboard, which has no `#filter_mode_input`.
+    - Both dashboards use this panel today. The second IIFE in
+      `filter-panel.js` (the legacy family-exclusion machinery) is kept for the
+      module list pages' older panels — it no-ops on the dashboards, which have
+      no `#filter_mode_input`.
   - **Every named period spans its FULL calendar extent — never truncated at
     today (owner call 2026-10-17).** `DEFAULT_ADMIN_PERIOD = "This Year"` is the
     dashboard default, so it opens on **12 buckets**. This Year/Last Year = 12
@@ -1400,8 +1826,8 @@
     current year (owner call 2026-10-17).** Year mode resolves to
     `chart_filter="YearRange"` → `granularity="year"` → buckets labelled
     `2016`, `2017`, … handled by the `("Y", year)` tuple in
-    `_admin_bucket_keys()` and by the `if key[0] == "Y"` arm in
-    `_admin_period_series()`. The label reads `Year 2025` or
+    `_admin_bucket_keys()` and folded into the year bucket by
+    `_stock_flow_series()`. The label reads `Year 2025` or
     `Years 2020 → 2026`. **`_YEAR_MIN = now - 10`, `_YEAR_MAX = now`**, and both
     selects list the same 11 options newest-first. This span went through three
     shapes and the reason matters: it was once derived from
@@ -1437,8 +1863,8 @@
     active does not raise a warning about a filter nobody is looking at.
   - **Horizontal scroll for long ranges (owner call 2026-10-17).** A custom date
     range or a multi-year window can yield 40+ buckets, which turn the axis into
-    overlapping text in a 70%-wide column. Only the **PR stack** and the
-    **Withdrawn area** opt in via `data-chart-scroll` inside a
+    overlapping text in a 70%-wide column. Only the **Stock In vs Out** chart
+    opts in via `data-chart-scroll` inside a
     `.chart-scroll-host`; `applyScrollWidth()` sets a `min-width` on the inner
     wrap once `> 13` buckets (`SCROLL_BUCKET_PX = 44`) and sets
   `data-scrollable`, which adds 16px so the scrollbar does not clip the last
@@ -1454,9 +1880,9 @@
     and there is no scrollbar anywhere.
     (2) A Chart.js legend is painted **inside the canvas**, i.e. inside the
     scroll area, so it scrolled sideways with the plot and the scrollbar could
-    only ever land *under* it. `drawPr` therefore sets `legend: { display:false }`
+    only ever land *under* it. `drawFlow` therefore sets `legend: { display:false }`
     and renders the key as HTML into `<div class="chart-legend"
-    data-legend-for="dashPrChart">` **after** the host — giving plot → scrollbar
+    data-legend-for="dashFlowChart">` **after** the host — giving plot → scrollbar
     → legend. Use `renderHtmlLegend(canvasId, items)` for any future scrollable
     chart; the donut keeps its canvas legend because it is an interactive
     control surface, not a static key.
@@ -1469,6 +1895,12 @@
     inside the scroll area and will slide **under** the rail, putting labels on
     top of bars. Tick values and pixel positions are read back off the live scale
     in `afterDraw`, so the rail cannot drift and a resize re-renders it free.
+    **The pixel lookup is `y.getPixelForValue(value)` (fixed 2026-11-14).**
+    `getPixelForTick()` takes a tick *index* in Chart.js v4 and silently returns
+    `null` for a real value past the last index, after which `px.toFixed()`
+    throws and the rail stays blank — the symptom that only appeared once the
+    axis had more than a couple of ticks. Guard with
+    `typeof px !== 'number' || !isFinite(px)`; `isFinite(null)` is true.
     **✅ RESOLVED 2026-10-31.** The "no y-axis / blank Withdrawn card" was a
     *pre-settle timing artifact*, not a layout bug: `renderYAxisRail()` used to
     bail out when `chartArea` was absent or zero-height, and `settleCharts()`
@@ -1510,8 +1942,8 @@
     sweeping mid-transition can have its rAF loop starved, leaving a half-drawn
     ring that never completes (the owner confirmed it persisted well past a
     second, so it was a stall, not a transient frame). It is now
-    `animation: false`. Bars and the area line keep theirs — they grow along an
-    axis and read fine from a partial state. All three charts are registered in
+    `animation: false`. Bars keep theirs — they grow along an axis and read
+    fine from a partial state. All three charts are registered in
     `liveCharts` and re-fitted by `settleCharts()` (`resize()` + `update('none')`)
     on window load, after the settle, and on `visibilitychange`.
   - **NEVER bulk-edit templates with PowerShell `Get-Content`/`Set-Content`.**
@@ -1597,41 +2029,36 @@
     `value`/`label`/`tint` from `options.plugins.dashDonutCentre` rather than
     hardcoding Active. A faint `USER_GHOST` track keeps a 100%-Active ring
     readable as a proportion; the tooltip always shows the real count.
-  - **Header filter cluster (both dashboards):** active-label + white refresh
-    + funnel beside the bell (not in the toolbelt); shared `filter-panel.js`
-    binds it with zero per-page code; label + pills render black.
-    **⚠ SUPERSEDED ON THE ADMIN DASHBOARD (2026-10-18).** The filter control
-    no longer lives in the page header: the label, the refresh button and the
-    funnel all moved DOWN into the analytics cards the filter actually drives,
-    and the admin header now keeps only the bell. The Staff dashboard still
-    uses the old header cluster and ports later.
-  - **The filter lives on the cards it filters (owner call 2026-10-18).** The
-    admin dashboard carries the funnel in the card header of **PR by Stage**
-    and **Withdrawn** — immediately BEFORE the `.card-count` filter-label
-    pill, so the trigger and the value it produced sit together. A funnel
-    means "this card is filterable": **Active Users, Inventory Snapshot and
-    Recent Activity have none**, and neither does Top 10 (see below). The
-    header cluster (label + refresh + funnel) is GONE from the admin header;
-    only the bell is left.
+  - **No filter cluster in either dashboard header (2026-11-14).** Both
+    headers keep only the bell; every funnel now sits in the card it filters.
+    The shared `filter-panel.js` still binds it with zero per-page code, and
+    labels + pills render black.
+  - **The filter lives on the cards it filters (owner call 2026-10-18).** On
+    both dashboards the funnel sits in the **Stock In vs Out** card header —
+    immediately BEFORE the `.card-count` pill, so the trigger and the value it
+    produced sit together — and on Admin a second funnel sits in **Recent
+    Activity**. A funnel means "this card is filterable": the KPI strip, the
+    Low Stock Watchlist, the Stock Status ring, the Category Breakdown and Top
+    10 (which rides on Stock Flow) have none.
   - **ONE PANEL PER SCOPE, and the scope is named by `aria-controls`.** There
-    are TWO panels now — one for `pr`, one for `wd` — each rendered by the
-    same Jinja macro, so the markup is written once. A funnel points at its
-    own panel with `aria-controls="chart_filter_panel_pr"` (or `_wd`), and
-    `filter-panel.js` looks the panel up by that id. **The macro takes
-    `year_options` as an argument**: a Jinja macro sees only its own
-    parameters and the globals, never the render context, so a context
+    are two panels on Admin (`chart_filter_panel_sf` + `activity_filter_panel`)
+    and one on Staff (`chart_filter_panel_sf`), each rendered by a Jinja macro,
+    so the markup is written once. `filter-panel.js` looks a panel up by the
+    trigger's `aria-controls`. **The macros take `year_options` (and, on
+    Admin, the other scope's params) as arguments**: a Jinja macro sees only
+    its own parameters and the globals, never the render context, so a context
     variable used inside one must be passed in or it renders empty.
-  - **Top 10 Withdrawn Products RIDES ON THE WITHDRAWN FILTER (owner call
-    2026-10-18).** It has no funnel of its own; the Withdrawn card's filter
-    drives it, and its pill shows the Withdrawn label with the tooltip
-    "Filtered by the Withdrawn filter". The backend agrees:
-    `_admin_top_items(...)` is called with `bounded=True` and the **wd**
-    scope's start/end, so the ranking obeys exactly the window the label
-    claims. (It was briefly an all-time, unfiltered card with a muted "All
-    Time" pill — that was correct under the old shared-filter model, and was
-    changed back when the scopes became independent. If you ever make Top 10
-    period-bound again, the pill must follow the active label AND the query
-    must be bounded — a label that disagrees with the data is a lie.)
+  - **Top 10 Items Used RIDES ON THE STOCK FLOW FILTER (owner call 2026-10-18).**
+    It has no funnel of its own; the Stock In vs Out filter drives it, and its
+    pill names that window with the tooltip "Filtered by the Stock Flow
+    filter". The backend agrees: `_admin_top_items(...)` is called with
+    `bounded=True` and the **sf** scope's start/end, so the ranking obeys
+    exactly the window the label claims. (It was briefly an all-time,
+    unfiltered card with a muted "All Time" pill — that was correct under the
+    old shared-filter model, and was changed back when the scopes became
+    independent. If you ever make Top 10 period-bound again, the pill must
+    follow the active label AND the query must be bounded — a label that
+    disagrees with the data is a lie.)
   - **The Chart Filters panel is ONE body-level card, placed by script
     (owner call 2026-10-18).** It used to be `position:absolute` inside the
     header's `.filter-wrap`. It is now `#chart_filter_panel_<scope>` inside
@@ -1648,7 +2075,7 @@
     card's inputs. **One panel, many triggers.**
     The fixed-position override is SCOPED to `.filter-overlay-form` in
     `admin_dashboard.css` on purpose: the shared `.filter-panel` rule in
-    `modals.css` still serves the Staff dashboard, which still uses the old
+    `modals.css` still serves the module list pages, which use the legacy
     `.filter-wrap` + absolute panel.
   - **`filter-panel.js` binds TWO patterns, and BOTH must keep working.**
     (1) **LEGACY** — the module list pages and the Staff dashboard: each
@@ -1872,6 +2299,28 @@
   - Do **not** link the ledger to `/reports/stock-movement`, and do not
     merge the two endpoints: the report applies a period and prints, the
     ledger shows history in place.
+- **Inventory flow numbers + Product History pop-ups (2026-11-14).** Frozen UI
+  contract for both inventory sheets:
+  - The three flow cells are `<a class="flow-link">` pills to `?flow=<key>`,
+    and a zero renders `<span class="flow-num is-zero">0</span>` (never a
+    link). `.returned-link` is retired — do not bring it back.
+  - The PRD code is a borderless `<button class="prd-link">` (dotted
+    underline, sky text, `:focus-visible` outline). It is the ONLY cell that
+    opens a window; the numbers only filter.
+  - The window is `position: fixed` at **z-index 1200**: below every modal
+    overlay (9999), above page content. No backdrop element, no focus trap,
+    no `inset: 0` — the page must stay clickable (that is what makes it a
+    pop-up). Do not raise it to 9999 to "fix" stacking.
+  - Dock pills are `position: fixed; right/bottom: 18px`, `column-reverse`.
+    `.ih-win.is-minimized { display: none }` — the window is never unmounted,
+    so restoring keeps its tab, scroll and data.
+  - Window geometry is persisted per product in
+    `sessionStorage["cpsc.invHistory"]`; a reload restores every window.
+    Nothing is stored server-side.
+  - A record row is `<a target="_blank" rel="noopener">` — the dossier must
+    open in a NEW tab so the ledger and the window survive.
+  - All node building uses `createElement`/`textContent`; the only
+    `innerHTML` is a static template string.
 - **System-wide module tables (2026-11-02).** The same contract, generalised
   under neutral names so module pages do not borrow the report scope:
   - `static/css/table_sticky.css` + `static/js/table_sticky_scroll.js`, both
@@ -1896,14 +2345,33 @@
     because those bodies already scroll. A new add-record modal must reuse
     one of those bodies (or add its own selector) — a table inside a
     non-scrolling body cannot pin.
-  - The Staff dashboard's internal snapshot panel is covered by its own rule
-    in `staff_dashboard.css`; the Admin dashboard keeps
-    `.scroll-panel .data-table thead th`. Neither uses the wrapper.
+  - The Staff dashboard's internal panels use the SAME
+    `.scroll-panel .data-table thead th` rule as the Admin dashboard (one rule
+    copied verbatim into `staff_dashboard.css`); neither uses the wrapper.
 
 ## 5. Verification Protocol (every build)
-- **Guard inventory (checked 2026-11-02):** the committed verifiers are
-  `maintenance/VERIFY_Settings_Profile.py`, `maintenance/VERIFY_Reports.py` and
-  `maintenance/VERIFY_Inventory_Movements.py`.
+- **Guard inventory (checked 2026-11-14):** the committed verifiers are
+  `maintenance/VERIFY_Settings_Profile.py`, `maintenance/VERIFY_Reports.py`,
+  `maintenance/VERIFY_Inventory_Movements.py`,
+  `maintenance/VERIFY_Product_History.py` (**83 checks, all read-only GETs** —
+  the flow filter against SQL for all three flows, the product-history JSON's
+  guards and tab totals, the dossier URLs, the window CSS/JS contract) and
+  `maintenance/VERIFY_Delivery_Receipt.py` (40 checks; creates one marked
+  throwaway PR and deletes it again, restoring 8 table counts and the watched
+  product's stock/price).
+  **Three of them are DATA-DEPENDENT on the clean slate (2026-11-14).** With the
+  transaction tables empty and every product `is_active = 0`:
+  `VERIFY_Reports.py` reports **148** checks (counts shrink because per-record
+  loops have nothing to walk), `VERIFY_Inventory_Movements.py` asserts the
+  ledger's empty state instead of its table header,
+  `VERIFY_Product_History.py` FAILS its "a product with history exists to
+  probe" check (nothing to open a window on), and
+  `VERIFY_Delivery_Receipt.py` **prints its prerequisites and exits 2 without
+  writing anything** (it needs two active products and one non-approved PR).
+  That is the honest outcome on a clean database, not a regression — to run the
+  delivery probe, activate two products and leave one PR pending first. Use the
+  `purchase_requests`/`delivery`/`iar`/`stock_movements` counts and
+  `products.is_active` to prove the probe left the database alone.
   `verify_no_dup_keys.py`, `verify_offline.py`, `verify_filter_bindings.py` and
   `verify_plain_card.py` are referenced in §4 but are **not in the
   repository** — every mention below is marked ⚠. Do not report a build as
@@ -1912,8 +2380,46 @@
   div open/close balance on every touched template · live render via
   `test_client` (login admin/123) for new routes · `Ctrl+Shift+R` after CSS.
 - **Run `python -m unittest discover -s tests` after ANY change here**
-  (stdlib `unittest`, no pytest — the demo machine is offline). **309 tests.**
-  The major groups: 12 startup-script tests (`tests/test_startup_scripts.py`:
+  (stdlib `unittest`, no pytest — the demo machine is offline). **479 tests.**
+  The major groups: 34 inventory-flow tests (`tests/test_inventory_flow.py`:
+  the three signed-ledger aggregate arms and their opt-in defaults, the `flow`
+  resolver allowlist + the legacy `returned=1` spelling, the row drop on the
+  requested flow, the three `flow-link` cells per row, the four select options,
+  the chip / print-link / print label / colspan / per-flow empty states, the
+  PRD history trigger and the token-first CSS block, and both unserviceable
+  restock paths), 31 product-history tests (`tests/test_inventory_history.py`:
+  the route's 401/403/404 guards, the dossier URL per row, the three ledger
+  reads and their sign conditions, the window script's tabs / new-tab links /
+  dock / drag / Escape / sessionStorage memory, no `innerHTML` of server data,
+  no arrow functions, script placement before the sticky table, and the CSS
+  contract — fixed, no backdrop, z-index 1200, dark tokens, LF), 33
+  per-line-purpose tests
+  (`tests/test_withdraw_purpose.py`: `_resolve_line_purposes` precedence and
+  the distinct `"A | B"` join, the blank-line refusal, the data layer's
+  4-way INSERT and update revalidation, both routes, both sheets, both JS
+  files, the print sheet, the suggestion feed and the migration),
+  46 stock-dashboard tests
+  (`tests/test_stock_dashboard.py`: the five KPI keys/tones/`stock_status`
+  buckets and the broken-summary fallback, the Low Stock Watchlist ordering
+  (out-of-stock first, then biggest shortfall), limit-vs-total and skip rules,
+  the category math + blank→General, the four flow granularities and the
+  signed-ledger SQL (including out-of-window and garbage rows), both templates
+  (CRLF, bridge before the `?v=8` script, the three canvas ids and absence of
+  the retired ones, one `data-chart-scroll`, rail/legend targets, all four
+  empty-state guards, `transparent-section`, and the Staff sheet carrying the
+  Admin card tokens with none of its retired ones), the chart module (three drawers,
+  retired drawers absent, grouped-not-stacked, ring never animates, theme
+  rebuild, the rail's `getPixelForValue` lookup), and both routes' helper
+  calls + default periods), 26 delivery-receipt tests
+  (`tests/test_delivery_receipt.py`: DR numbering/uniqeness, the three statuses,
+  the guarded current-state transition, the Received-is-immutable rule, the
+  dual-approval + one-IAR-per-PR refusals, the cumulative cap, "a DR moves no
+  stock", the four routes (POST/GET) and their anonymous 401 JSON, the
+  password-gated delete, `mark_delivery_receipt_received` on IAR create, the
+  tab markup on both sheets, `data-did` on the picker options, both native
+  form posts, the cache-busted scripts, CRLF, the single audit trigger, the
+  shared DDL and the clean-script coverage), 12 startup-script tests
+  (`tests/test_startup_scripts.py`:
   the App.py/`run_production.py` command-line detection and what it must NOT
   match, the live port probe, the stop path's taskkill `/F` + wait, the
   "unmanaged listener is a failure" case, launch-after-stop order with
@@ -1965,7 +2471,9 @@
   the setup script, 2003 names XAMPP, `check_connection()` never raises, and
   the login remedy is in `App.py`). The remainder are medium-hardening tests.
   Add a test before changing `_admin_scope_period`, `_admin_period_counts`,
-  `_admin_activity_filter`, `report_specs.resolve_range`,
+  `_admin_activity_filter`, `_stock_kpi_cards`, `_stock_flow_series`,
+  `_stock_watchlist`, `_product_category_breakdown`,
+  `report_specs.resolve_range`,
   `_safe_report_resume`, `pagination.paginate`, the header chrome or the
   `/reports` route table.
 - **After editing a template, restart `python App.py`.** With `FLASK_DEBUG`
@@ -2080,9 +2588,14 @@
   validate-first POST + split-preview + confirm; template download),
   `/delivery/*` (IAR),
   `/withdraw`, `/withdraw/print/<id>`, `/returns`, `/returns/print/<id>`,
-  `/inventory`, `/inventory/print`, `/inventory/stock-movements` (JSON
+  `/inventory`, `/inventory/print` (`?flow=` echoes its label),
+  `/inventory/stock-movements` (JSON
   fragment for the ledger's own Stock Movement History modal — 401 JSON on an
-  expired session; NOT the Reports register), `/admin/*`, `/api/settings`,
+  expired session; NOT the Reports register),
+  `/inventory/product-history/<id>` (JSON feed for the floating Product
+  History windows: 401 JSON / 403 / 404 JSON, `{product, tabs:{delivered,
+  withdrawn, returned}}` with one Reports dossier URL per row), `/admin/*`,
+  `/api/settings`,
   `/admin/settings` (settings card only), `/staff/settings` (Staff shell,
   profile card only — presentation-only, posts to the admin endpoints),
   `/admin/settings/profile`

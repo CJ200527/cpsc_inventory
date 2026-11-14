@@ -1,0 +1,335 @@
+/* inventory_history.css — the Inventory Ledger's floating Product History.
+
+   STUDY NOTES
+   Linked by: admin_inventory_dashboard.html + staff_inventory_dashboard.html
+   Owns:      the .ih-* window chrome and the bottom-right dock. The table
+              cell links (.prd-link / .flow-link) live in the page sheets.
+   CHANGE HERE: window size, dock position, tab look.
+   WATCH OUT:
+   - This is a POP-UP, not a modal: there is NO backdrop and NO focus trap,
+     so the page behind must stay usable. The window is position:fixed and
+     only its own box receives pointer events.
+   - z-index stays BELOW the 9999 modal overlays — opening the Stock Movement
+     History modal must still cover it.
+   - Every colour goes through var(--dk-*, <light fallback>) so dark mode
+     needs no rules in dark-theme.css. */
+
+/* ---------------------------------------------------------------------------
+   THE WINDOW
+   --------------------------------------------------------------------------- */
+.ih-win {
+    position: fixed;
+    width: 470px;
+    max-width: calc(100vw - 20px);
+    max-height: min(76vh, 620px);
+    display: flex;
+    flex-direction: column;
+    background: var(--dk-surface, #ffffff);
+    border: 1px solid var(--dk-border, #d0dbe5);
+    border-radius: 12px;
+    box-shadow: 0 18px 45px rgba(13, 35, 58, 0.28);
+    z-index: 1200;
+    overflow: hidden;
+    font-size: 13px;
+    color: var(--dk-text, #333333);
+}
+.ih-win.is-minimized { display: none; }
+/* The window is focusable (tabindex=-1) so Escape can close it without
+   stealing a control's ring; the container itself shows no ring. */
+.ih-win:focus { outline: none; }
+
+/* Header doubles as the drag handle. */
+.ih-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 11px 12px 10px 14px;
+    background: var(--dk-surface-2, #f4f8fb);
+    border-bottom: 1px solid var(--dk-border-soft, #eef2f5);
+    cursor: grab;
+    user-select: none;
+    touch-action: none;
+}
+.ih-head:active { cursor: grabbing; }
+.ih-head-text { flex: 1 1 auto; min-width: 0; }
+.ih-title {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--dk-strong, #0d233a);
+    line-height: 1.2;
+}
+.ih-sub {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-top: 3px;
+    min-width: 0;
+}
+.ih-code {
+    flex: 0 0 auto;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .3px;
+    color: var(--dk-sky-text, #0277bd);
+    background: var(--dk-hover, #e1f3fe);
+    border: 1px solid var(--dk-border, #b6dcf5);
+    border-radius: 999px;
+    padding: 1px 8px;
+    font-variant-numeric: tabular-nums;
+}
+.ih-name {
+    font-size: 12px;
+    color: var(--dk-muted, #5b6b7c);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.ih-head-btns { flex: 0 0 auto; display: flex; gap: 4px; }
+.ih-icon-btn {
+    width: 24px;
+    height: 24px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--dk-muted, #5b6b7c);
+    font-size: 13px;
+    line-height: 1;
+    cursor: pointer;
+    transition: background-color .15s ease, color .15s ease, border-color .15s ease;
+}
+.ih-icon-btn:hover {
+    background: var(--dk-hover, #e1f3fe);
+    border-color: var(--dk-border, #b6dcf5);
+    color: var(--dk-sky-text, #0277bd);
+}
+.ih-icon-btn.ih-close:hover {
+    background: #fdecea;
+    border-color: #f5c6c2;
+    color: #b71c1c;
+}
+
+/* Product facts strip. */
+.ih-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--dk-border-soft, #eef2f5);
+    font-size: 11.5px;
+    color: var(--dk-muted, #5b6b7c);
+}
+.ih-meta strong { color: var(--dk-strong, #0d233a); }
+
+/* ---------------------------------------------------------------------------
+   TABS — Delivered / Withdrawn / Returned
+   --------------------------------------------------------------------------- */
+.ih-tabs {
+    display: flex;
+    gap: 4px;
+    padding: 8px 12px 0;
+    border-bottom: 1px solid var(--dk-border-soft, #eef2f5);
+    flex: 0 0 auto;
+}
+.ih-tab {
+    flex: 1 1 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 7px 8px;
+    border: 1px solid transparent;
+    border-bottom: none;
+    border-radius: 8px 8px 0 0;
+    background: transparent;
+    color: var(--dk-muted, #5b6b7c);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color .15s ease, color .15s ease;
+}
+.ih-tab:hover { background: var(--dk-hover, #f0f7fd); color: var(--dk-strong, #0d233a); }
+.ih-tab.is-active {
+    background: var(--dk-sky, #53c5f1);
+    color: #ffffff;
+}
+.ih-tab-count {
+    display: inline-block;
+    min-width: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--dk-hover, #e8eef3);
+    color: inherit;
+    font-size: 10.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+.ih-tab.is-active .ih-tab-count { background: rgba(255, 255, 255, 0.28); }
+
+/* ---------------------------------------------------------------------------
+   BODY: one anchor row per document
+   --------------------------------------------------------------------------- */
+.ih-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    padding: 6px;
+    background: var(--dk-surface, #ffffff);
+}
+.ih-note {
+    padding: 26px 10px;
+    text-align: center;
+    font-size: 12.5px;
+    color: var(--dk-muted, #6b7d8c);
+}
+.ih-note.is-error { color: #c62828; }
+
+.ih-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    text-decoration: none;
+    color: inherit;
+    transition: background-color .12s ease, border-color .12s ease;
+}
+.ih-row + .ih-row { margin-top: 2px; }
+.ih-row:hover {
+    background: var(--dk-hover, #f8fcff);
+    border-color: var(--dk-border, #d7e7f3);
+}
+.ih-row-main { flex: 1 1 auto; min-width: 0; }
+.ih-row-doc {
+    display: block;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--dk-sky-text, #0277bd);
+}
+.ih-row-party {
+    display: block;
+    margin-top: 1px;
+    font-size: 11.5px;
+    color: var(--dk-muted, #5b6b7c);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.ih-row-side {
+    flex: 0 0 auto;
+    text-align: right;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+}
+.ih-qty {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--dk-strong, #0d233a);
+    font-variant-numeric: tabular-nums;
+}
+.ih-qty.is-in { color: var(--dk-green, #155724); }
+.ih-qty.is-out { color: var(--dk-red, #b71c1c); }
+.ih-row-date {
+    font-size: 11px;
+    color: var(--dk-muted, #7b8b99);
+    font-variant-numeric: tabular-nums;
+}
+.ih-chip {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 700;
+    line-height: 1.35;
+    white-space: nowrap;
+    border: 1px solid transparent;
+}
+.ih-chip-svc { background: var(--dk-chip-ok-bg, #d4edda); color: var(--dk-chip-ok-fg, #14532d); border-color: var(--dk-chip-ok-bd, #a5d6a7); }
+/* --dk-icon-bad-* is only defined in dark mode, so light mode takes the fallbacks. */
+.ih-chip-unserv { background: var(--dk-icon-bad-bg, #fdecea); color: var(--dk-icon-bad-fg, #a12622); border-color: var(--dk-icon-bad-bd, #f0b7b2); }
+
+/* ---------------------------------------------------------------------------
+   FOOTER
+   --------------------------------------------------------------------------- */
+.ih-foot {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 14px;
+    border-top: 1px solid var(--dk-border-soft, #eef2f5);
+    background: var(--dk-surface-2, #f8fcff);
+    font-size: 11.5px;
+    color: var(--dk-muted, #5b6b7c);
+}
+.ih-foot strong { color: var(--dk-strong, #0d233a); }
+.ih-foot-hint { white-space: nowrap; }
+
+/* ---------------------------------------------------------------------------
+   DOCK — minimized windows collect bottom-right, like a taskbar
+   --------------------------------------------------------------------------- */
+.ih-dock {
+    position: fixed;
+    right: 18px;
+    bottom: 18px;
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: flex-end;
+    gap: 8px;
+    z-index: 1200;
+}
+.ih-dock[hidden] { display: none; }
+.ih-pill-wrap { display: flex; align-items: stretch; gap: 0; }
+.ih-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 280px;
+    padding: 7px 12px;
+    border: 1px solid var(--dk-border, #d0dbe5);
+    border-right: none;
+    border-radius: 10px 0 0 10px;
+    background: var(--dk-surface, #ffffff);
+    box-shadow: 0 6px 16px rgba(13, 35, 58, 0.18);
+    color: var(--dk-text, #333333);
+    font-size: 12px;
+    cursor: pointer;
+    transition: background-color .15s ease, border-color .15s ease;
+}
+.ih-pill:hover { background: var(--dk-hover, #e1f3fe); border-color: var(--dk-sky, #53c5f1); }
+.ih-pill-code {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--dk-sky-text, #0277bd);
+    font-variant-numeric: tabular-nums;
+}
+.ih-pill-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--dk-muted, #5b6b7c);
+}
+.ih-pill-x {
+    width: 30px;
+    border: 1px solid var(--dk-border, #d0dbe5);
+    border-radius: 0 10px 10px 0;
+    background: var(--dk-surface, #ffffff);
+    box-shadow: 0 6px 16px rgba(13, 35, 58, 0.18);
+    color: var(--dk-muted, #5b6b7c);
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+}
+.ih-pill-x:hover { background: #fdecea; border-color: #f5c6c2; color: #b71c1c; }
+
+@media (max-width: 620px) {
+    .ih-win { width: calc(100vw - 16px); max-height: 82vh; }
+    .ih-dock { right: 8px; bottom: 8px; }
+}

@@ -15,7 +15,9 @@
      * the product search    -> filterWithdrawHits()
 
    WATCH OUT
-     * `product_id[]` / `quantity[]` input names are the POST payload. Frozen.
+     * `product_id[]` / `quantity[]` / `purpose[]` input names are the POST
+       payload. Frozen.
+     * Purpose is typed PER LINE (2026-11-14), never in the slip header.
      * Approving a withdrawal is what deducts stock; creating it only records
        the request as Pending.
 */
@@ -109,6 +111,7 @@
                 <td><span id="w-cat-${rowId}">—</span></td>
                 <td><span id="w-stock-${rowId}" class="stock-info">—</span></td>
                 <td><div class="fx21-field" style="display:inline-block;"><input type="number" name="quantity[]" id="w-qty-${rowId}" class="effect-21" min="1" placeholder="0" style="width:90px; padding:6px; border:1.5px solid #d0dbe5; border-radius:6px;" oninput="calcWithdrawSubtotal(${rowId})" required><span class="focus-border"><i></i></span></div></td>
+                <td><div class="fx21-field" style="display:inline-block;"><input type="text" name="purpose[]" id="w-purpose-${rowId}" class="effect-21" list="purpose-options" data-remember="purpose-options" placeholder="e.g. Repair" autocomplete="off" required style="width:150px; padding:6px; border:1.5px solid #d0dbe5; border-radius:6px;"><span class="focus-border"><i></i></span></div></td>
                 <td><button type="button" class="btn-action btn-delete" title="Remove row" onclick="this.closest('tr').remove()"><svg class="act-icon" aria-hidden="true"><use href="#i-x"/></svg></button></td>
             `;
             tbody.appendChild(tr);
@@ -218,6 +221,8 @@
                 const qtyInput=tr.querySelector('input[name="quantity[]"]');
                 if(!hidden || !qtyInput) return;
                 if(!hidden.value){ ok=false; msg='Select product for each row.'; return; }
+                const purposeInput=tr.querySelector('input[name="purpose[]"]');
+                if(purposeInput && !(purposeInput.value||'').trim()){ ok=false; msg='Purpose is required for every item line.'; }
                 const qty=parseInt(qtyInput.value||0);
                 const prod=availableProducts.find(pp=>String(pp.id)===String(hidden.value));
                 if(prod && qty > prod.stock){ ok=false; msg=`Requested ${qty} exceeds stock ${prod.stock} for ${prod.name}`; }
@@ -246,12 +251,12 @@
                 document.getElementById('view-ris-number').innerText=shortWdNum(data.header.ris_number) + ' Details';
                 let html=`<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px 14px;background:#f8fcff;border:1px solid #e2f0fb;border-radius:8px;padding:12px;margin-bottom:12px;color:#333;">`;
                 html+=`<div><strong>WD No.:</strong> <span title="${data.header.ris_number||''}">${shortWdNum(data.header.ris_number)}</span></div><div><strong>Department:</strong> ${data.header.department||'-'}</div><div><strong>Date:</strong> ${fmtViewDate(data.header.date_requested)}</div>`;
-                html+=`<div><strong>Requested by:</strong> ${data.header.Firstname||''} ${data.header.Lastname||''}</div><div><strong>Purpose:</strong> ${data.header.purpose||'-'}</div><div><strong>Status:</strong> <span class="badge badge-${(data.header.status||'').toLowerCase()}">${data.header.status}</span></div>`;
-                if(data.header.issuer_first) html+=`<div></div><div></div><div><strong>Issued By:</strong> ${data.header.issuer_first} ${data.header.issuer_last}</div>`;
+                html+=`<div><strong>Requested by:</strong> ${data.header.Firstname||''} ${data.header.Lastname||''}</div><div><strong>Status:</strong> <span class="badge badge-${(data.header.status||'').toLowerCase()}">${data.header.status}</span></div>`;
+                if(data.header.issuer_first) html+=`<div></div><div><strong>Issued By:</strong> ${data.header.issuer_first} ${data.header.issuer_last}</div>`;
                 html+=`</div>`;
-                html+=`<table class="item-table"><thead><tr><th>Item Name</th><th>Category</th><th>Specification</th><th>Unit</th><th>QTY</th></tr></thead><tbody>`;
+                html+=`<table class="item-table"><thead><tr><th>Item Name</th><th>Category</th><th>Specification</th><th>Unit</th><th>Purpose</th><th>QTY</th></tr></thead><tbody>`;
                 data.items.forEach(i=>{
-                    html+=`<tr><td><strong>${i.item_name}</strong></td><td>${i.category||'-'}</td><td>${i.withdraw_details||i.details||'—'}</td><td>${i.unit||'pcs'}</td><td style="text-align:center;font-weight:700;">${i.quantity}</td></tr>`;
+                    html+=`<tr><td><strong>${i.item_name}</strong></td><td>${i.category||'-'}</td><td>${i.withdraw_details||i.details||'—'}</td><td>${i.unit||'pcs'}</td><td style="max-width:200px;white-space:normal;">${i.purpose||'—'}</td><td style="text-align:center;font-weight:700;">${i.quantity}</td></tr>`;
                 });
                 html+=`</tbody></table>`;
                 if(data.header.status==='Pending'){
@@ -272,11 +277,11 @@
         /* ===== PENDING-EDIT (v1): header fields + per-line quantities, native POST ===== */
         function openEditWithdrawModal(id){
             const tbody=document.getElementById('withdraw-edit-items-body');
-            tbody.innerHTML='<tr><td colspan="5" style="text-align:center;padding:12px;color:#888;">Loading...</td></tr>';
+            tbody.innerHTML='<tr><td colspan="6" style="text-align:center;padding:12px;color:#888;">Loading...</td></tr>';
             document.getElementById('edit-withdraw-modal').classList.remove('hidden');
             document.getElementById('withdraw-edit-form').action='/withdraw/update/'+id;
             fetch('/withdraw/details/'+id).then(r=>r.json()).then(data=>{
-                if(data.error){ tbody.innerHTML='<tr><td colspan="5" style="text-align:center;color:#c62828;">'+escHtml(data.error)+'</td></tr>'; return; }
+                if(data.error){ tbody.innerHTML='<tr><td colspan="6" style="text-align:center;color:#c62828;">'+escHtml(data.error)+'</td></tr>'; return; }
                 if(data.header.status!=='Pending'){
                     alert('Withdrawal is '+data.header.status+' and locked as an immutable record. Only Pending withdrawals can be edited.');
                     closeEditWithdrawModal();
@@ -287,7 +292,6 @@
                 setVal('edit-withdraw-number', shortWdNum(h.ris_number));
                 setVal('edit-withdraw-department', h.department);
                 setVal('edit-withdraw-received-by', h.received_by);
-                setVal('edit-withdraw-purpose', h.purpose);
                 setVal('edit-withdraw-date', String(h.date_requested||'').slice(0,10));
                 tbody.innerHTML='';
                 (data.items||[]).forEach(i=>{
@@ -297,10 +301,11 @@
                         +`<td>${escHtml(i.withdraw_details||i.details||'—')}</td>`
                         +`<td>${escHtml(i.unit||'pcs')}</td>`
                         +`<td><span class="stock-info">${maxStock}</span></td>`
-                        +`<td><div class="fx21-field" style="display:inline-block;"><input type="number" name="quantity[]" class="effect-21" min="1" max="${maxStock}" value="${i.quantity}" data-max="${maxStock}" style="width:90px; padding:6px; border:1.5px solid #d0dbe5; border-radius:6px;" required><span class="focus-border"><i></i></span></div></td>`;
+                        +`<td><div class="fx21-field" style="display:inline-block;"><input type="number" name="quantity[]" class="effect-21" min="1" max="${maxStock}" value="${i.quantity}" data-max="${maxStock}" style="width:90px; padding:6px; border:1.5px solid #d0dbe5; border-radius:6px;" required><span class="focus-border"><i></i></span></div></td>`
+                        +`<td><div class="fx21-field" style="display:inline-block;"><input type="text" name="purpose[]" class="effect-21" list="purpose-options" data-remember="purpose-options" value="${escHtml(i.purpose||'')}" placeholder="e.g. Repair" autocomplete="off" required style="width:150px; padding:6px; border:1.5px solid #d0dbe5; border-radius:6px;"><span class="focus-border"><i></i></span></div></td>`;
                     tbody.appendChild(tr);
                 });
-            }).catch(()=>{ tbody.innerHTML='<tr><td colspan="5" style="text-align:center;color:#c62828;">Failed to load withdrawal.</td></tr>'; });
+            }).catch(()=>{ tbody.innerHTML='<tr><td colspan="6" style="text-align:center;color:#c62828;">Failed to load withdrawal.</td></tr>'; });
         }
         function closeEditWithdrawModal(){ document.getElementById('edit-withdraw-modal').classList.add('hidden'); }
         function validateEditWithdrawForm(){
@@ -309,6 +314,8 @@
             for(const tr of rows){
                 const qtyInput=tr.querySelector('input[name="quantity[]"]');
                 if(!qtyInput) continue;
+                const purposeInput=tr.querySelector('input[name="purpose[]"]');
+                if(purposeInput && !(purposeInput.value||'').trim()){ alert('Purpose is required for every item line.'); return false; }
                 const qty=parseInt(qtyInput.value||0);
                 const max=parseInt(qtyInput.dataset.max||0);
                 if(!(qty>0)){ alert('Quantity must be >0.'); return false; }

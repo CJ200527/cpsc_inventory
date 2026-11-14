@@ -397,6 +397,11 @@
         .metric-badge.badge-red { background: #fdecea; border-color: #f5c6cb; color: #c62828; }
         .metric-badge.badge-blue { background: #e1f3fe; border-color: #b6dcf5; color: #0277bd; }
         .metric-badge.badge-amber { background: #fef6e0; border-color: #ffe082; color: #b26a00; }
+        /* Stock Health KPIs (2026-11-14) use two tones the old PR/queue strip
+           never emitted. Same bordered-box language; dark-theme.css already
+           carries matching overrides for both. */
+        .metric-badge.badge-green { background: #e8f5e9; border-color: #a5d6a7; color: #1b5e20; }
+        .metric-badge.badge-purple { background: #f3e5f5; border-color: #ce93d8; color: #6a1b9a; }
 
         .metric-warning .metric-icon-box { color: #b26a00; }
 

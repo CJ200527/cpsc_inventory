@@ -131,13 +131,16 @@ check("admin fragment renders", status == 200 and payload.get("ok") is True, sta
 check("fragment count matches the ledger table",
       payload.get("count") == expected, [payload.get("count"), expected])
 html = payload.get("html", "")
-check("fragment carries the ledger table", 'class="sm-table"' in html)
+check("fragment carries the ledger table",
+      'class="sm-table"' in html if expected else 'class="sm-empty"' in html)
 if expected:
     check("fragment rows carry source chips and signed quantities",
           'class="sm-source' in html and ("sm-in" in html or "sm-out" in html))
 else:
     check("fragment shows the empty state", 'class="sm-empty"' in html)
-check("fragment columns start with Date & Time", "Date &amp; Time" in html)
+check("fragment columns start with Date & Time",
+      "Date &amp; Time" in html if expected
+      else "Approve a delivery to ingest stock" in html)
 check("fragment totals footer names the movement count",
       ("TOTAL — %d movement" % expected) in html if expected else "No stock movements yet" in html)
 check("fragment has no report chrome (separation)",

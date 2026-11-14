@@ -22,8 +22,8 @@
     <style>
         /* Inventory print sheet — system-designed (no office paper exists):
            centered header block, full-grid items table
-           (#/Item Name/Specs/Unit/Category/Current Stock/Status).
-           Prints the live ledger as filtered on screen.
+           (#/Item Name/Specs/Unit/Category/Delivered/Withdrawn/Returned/
+           Current Stock/Status). Prints the live ledger as filtered on screen.
            Screen toolbar hidden on paper. */
         @page { size: A4 portrait; margin: 10mm 9mm 12mm 9mm; }
         * { box-sizing: border-box; }
@@ -48,11 +48,14 @@
         table.inv-table td.item { text-align: left; }
         col.c-no { width: 8mm; }
         col.c-item { width: auto; }
-        col.c-specs { width: 52mm; }
-        col.c-unit { width: 14mm; }
-        col.c-cat { width: 24mm; }
-        col.c-stock { width: 18mm; }
-        col.c-status { width: 24mm; }
+        col.c-specs { width: 32mm; }
+        col.c-unit { width: 10mm; }
+        col.c-cat { width: 18mm; }
+        col.c-flow { width: 14mm; }
+        col.c-returned { width: 17mm; }
+        col.c-stock { width: 14mm; }
+        col.c-status { width: 18mm; }
+        table.inv-table .sub { font-size: 8.5px; color: #333; }
         .empty-note { text-align: center; color: #333; padding: 12px; font-size: 11px; }
         @media print {
             body { background: #fff; padding: 0; }
@@ -79,7 +82,7 @@
         {% if items %}
         <table class="inv-table">
             <colgroup>
-                <col class="c-no"><col class="c-item"><col class="c-specs"><col class="c-unit"><col class="c-cat"><col class="c-stock"><col class="c-status">
+                <col class="c-no"><col class="c-item"><col class="c-specs"><col class="c-unit"><col class="c-cat"><col class="c-flow"><col class="c-flow"><col class="c-returned"><col class="c-stock"><col class="c-status">
             </colgroup>
             <thead>
                 <tr>
@@ -88,6 +91,9 @@
                     <th>Specs</th>
                     <th class="ctr">Unit</th>
                     <th>Category</th>
+                    <th class="ctr">Delivered</th>
+                    <th class="ctr">Withdrawn</th>
+                    <th class="ctr">Returned</th>
                     <th class="ctr">Current Stock</th>
                     <th class="ctr">Status</th>
                 </tr>
@@ -100,6 +106,9 @@
                     <td class="item">{{ it.details or '-' }}{% if it.size and it.size != 'N/A' %} ({{ it.size }}){% endif %}</td>
                     <td class="ctr">{{ it.unit or '' }}</td>
                     <td>{{ it.category or '-' }}</td>
+                    <td class="ctr">{{ it.total_delivered or 0 }}</td>
+                    <td class="ctr">{{ it.total_withdrawn or 0 }}</td>
+                    <td class="ctr">{{ it.total_returned or 0 }}{% if it.returned_unserviceable %}<br><span class="sub">({{ it.returned_unserviceable }} unserv.)</span>{% endif %}</td>
                     <td class="ctr">{{ it.current_stock }}</td>
                     <td class="ctr">{{ it.stock_status }}</td>
                 </tr>

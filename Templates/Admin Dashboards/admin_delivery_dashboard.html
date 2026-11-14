@@ -91,7 +91,7 @@
                 <a href="{{ url_for('admin_dashboard') }}" class="nav-btn nav-sec-admin"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-dashboard"/></svg></span><span>Dashboard</span></a>
                 <div class="nav-group-label">Operations</div>
                 <a href="{{ url_for('pr_management') }}" class="nav-btn nav-sec-procurement"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-pr"/></svg></span><span>Submit PR</span></a>
-                <a href="{{ url_for('delivery_dashboard') }}" class="nav-btn nav-sec-procurement active"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-iar"/></svg></span><span>Receive IAR</span></a>
+                <a href="{{ url_for('delivery_dashboard') }}" class="nav-btn nav-sec-procurement active"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-iar"/></svg></span><span>Delivery &amp; IAR</span></a>
                 <a href="{{ url_for('admin_withdraw_dashboard') }}" class="nav-btn nav-sec-operations"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-withdraw"/></svg></span><span>Withdraw</span></a>
                 <a href="{{ url_for('admin_return_dashboard') }}" class="nav-btn nav-sec-operations"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-return"/></svg></span><span>Return</span></a>
                 <div class="nav-group-label">Inventory</div>
@@ -115,7 +115,7 @@
         {# ---- PAGE HEADER: page title, live clock, notification bell, avatar ---- #}
         <div class="top-header">
             <div class="header-title-box">
-                <h1>Inspection and Acceptance Report (IAR)</h1>
+                <h1>Delivery and IAR</h1>
                 <div class="date-time-box" id="live-clock">Loading Date & Time...</div>
             </div>
             <div class="user-profile-box">
@@ -143,6 +143,172 @@
 
         {# ---- PAGE BODY: everything below sits in this scroll container ---- #}
         <div class="dashboard-container">
+
+            {# ---- VIEW TABS: Deliveries (DR) first, then Acceptance (IAR).
+                 The DR records what the supply office handed over; the IAR
+                 accepts it. Switching is JS-only and rewrites ?tab=. ---- #}
+            {# ---- Page toolbar: the two views, plus the module audit entry (one per page). ---- #}
+            <div class="iar-toolbar">
+                <div class="iar-tabs" role="tablist" aria-label="Receive module views">
+                <button type="button" class="iar-tab{% if active_tab == 'dr' %} btn-add-primary{% else %} icon-btn{% endif %}" id="iar-tab-btn-dr" role="tab" aria-selected="{{ 'true' if active_tab == 'dr' else 'false' }}" aria-controls="iar-tab-dr" onclick="switchIarTab('dr')">Deliveries{% if dr_kpi.Total %} ({{ dr_kpi.Total }}){% endif %}</button>
+                <button type="button" class="iar-tab{% if active_tab == 'iar' %} btn-add-primary{% else %} icon-btn{% endif %}" id="iar-tab-btn-iar" role="tab" aria-selected="{{ 'true' if active_tab == 'iar' else 'false' }}" aria-controls="iar-tab-iar" onclick="switchIarTab('iar')">Acceptance (IAR)</button>
+                </div>
+                <button type="button" class="btn-action btn-audit" data-audit-open="iar" title="Audit trail for this module" aria-label="Audit trail for this module"><svg class="act-icon" aria-hidden="true"><use href="#i-clock"/></svg></button>
+            </div>
+
+            <!-- ===== TAB 1: DELIVERIES (DR) ===== -->
+            <div id="iar-tab-dr" class="iar-tab-panel{% if active_tab != 'dr' %} hidden{% endif %}" role="tabpanel" aria-labelledby="iar-tab-btn-dr">
+                <!-- DR KPI Cards (4-in-line, click filters the DR ledger) -->
+                <section class="dashboard-card-container transparent-section">
+                    <div class="cards-grid dr-cards-grid">
+                        <a href="{{ url_for('delivery_dashboard', tab='dr') }}" class="metric-card" style="text-decoration:none;color:inherit;cursor:pointer;" title="View all deliveries">
+                            <div class="metric-main">
+                                <div class="metric-icon-box"><span class="metric-badge badge-blue"><svg class="kpi-icon" aria-hidden="true"><use href="#k-iar"/></svg></span></div>
+                                <div class="metric-text">
+                                    <div class="metric-title">Delivery Count</div>
+                                    <div class="metric-value">{{ dr_kpi.Total | default(0) }}</div>
+                                </div>
+                            </div>
+                            <div class="metric-sub">Count of all delivery receipts</div>
+                        </a>
+                        <a href="{{ url_for('delivery_dashboard', tab='dr', dr_status='Pending') }}" class="metric-card" style="text-decoration:none;color:inherit;cursor:pointer;" title="View pending deliveries">
+                            <div class="metric-main">
+                                <div class="metric-icon-box"><span class="metric-badge badge-amber"><svg class="kpi-icon" aria-hidden="true"><use href="#k-pending"/></svg></span></div>
+                                <div class="metric-text">
+                                    <div class="metric-title">Pending Delivery</div>
+                                    <div class="metric-value">{{ dr_kpi.Pending | default(0) }}</div>
+                                </div>
+                            </div>
+                            <div class="metric-sub">Handed over — awaiting an IAR</div>
+                        </a>
+                        <a href="{{ url_for('delivery_dashboard', tab='dr', dr_status='Received') }}" class="metric-card" style="text-decoration:none;color:inherit;cursor:pointer;" title="View accepted deliveries">
+                            <div class="metric-main">
+                                <div class="metric-icon-box"><span class="metric-badge badge-green"><svg class="kpi-icon" aria-hidden="true"><use href="#k-checks"/></svg></span></div>
+                                <div class="metric-text">
+                                    <div class="metric-title">Received Delivery</div>
+                                    <div class="metric-value">{{ dr_kpi.Received | default(0) }}</div>
+                                </div>
+                            </div>
+                            <div class="metric-sub">Accepted by an IAR — immutable</div>
+                        </a>
+                        <a href="{{ url_for('delivery_dashboard', tab='dr', dr_status='Cancelled') }}" class="metric-card" style="text-decoration:none;color:inherit;cursor:pointer;" title="View cancelled deliveries">
+                            <div class="metric-main">
+                                <div class="metric-icon-box"><span class="metric-badge badge-red"><svg class="kpi-icon" aria-hidden="true"><use href="#i-x"/></svg></span></div>
+                                <div class="metric-text">
+                                    <div class="metric-title">Cancelled Delivery</div>
+                                    <div class="metric-value">{{ dr_kpi.Cancelled | default(0) }}</div>
+                                </div>
+                            </div>
+                            <div class="metric-sub">Voided before acceptance</div>
+                        </a>
+                    </div>
+                </section>
+
+                <!-- DR CONTROL BAR (Search + Date/Status filter + Record Delivery) -->
+                <div class="control-card">
+                    <form method="GET" action="{{ url_for('delivery_dashboard') }}" class="search-form" id="dr-filter-form">
+                        <input type="hidden" name="tab" value="dr">
+                        <div class="search-input-box fx21-field">
+                            <span class="search-ico"><svg class="act-icon" aria-hidden="true"><use href="#i-view"/></svg></span>
+                            <input type="text" name="dr_search" class="effect-21" value="{{ dr_search }}" placeholder="Search DR Number, PR Number, Supplier, PO Number..." autocomplete="off">
+                            <span class="focus-border"><i></i></span>
+                        </div>
+                        <button type="submit" class="icon-btn">Search</button>
+                        <a href="{{ url_for('delivery_dashboard', tab='dr') }}" class="btn-action btn-view" title="Refresh"><svg class="act-icon" aria-hidden="true"><use href="#i-refresh"/></svg></a>
+                    </form>
+                    <div class="filter-controls">
+                        <div class="filter-wrap">
+                            <button type="button" class="btn-action btn-view filter-btn" title="Filters" aria-expanded="false" aria-label="Filters"><svg class="act-icon" aria-hidden="true"><use href="#i-filter"/></svg>{% if dr_filter_count %}{% if dr_pager and dr_pager.total %}<span class="filter-count">{{ dr_pager.total }}</span>{% else %}<span class="filter-dot"></span>{% endif %}{% endif %}</button>
+                            <div class="filter-panel">
+                                <form method="GET" action="{{ url_for('delivery_dashboard') }}">
+                                    <input type="hidden" name="tab" value="dr">
+                                    <input type="hidden" name="dr_search" value="{{ dr_search }}">
+                                    <div class="filter-panel-head"><span class="filter-panel-title">Delivery Filters</span><a class="filter-clear-link" href="{{ url_for('delivery_dashboard', tab='dr', dr_search=dr_search) }}">Clear</a></div>
+                                    <div class="filter-field">
+                                        <label for="fStart-dr">Start Date</label>
+                                        <div class="fx21-field"><input type="date" id="fStart-dr" name="dr_date_from" class="effect-21" value="{{ dr_date_from }}" max="{{ current_date }}"><span class="focus-border"><i></i></span></div>
+                                    </div>
+                                    <div class="filter-field">
+                                        <label for="fEnd-dr">End Date</label>
+                                        <div class="fx21-field"><input type="date" id="fEnd-dr" name="dr_date_to" class="effect-21" value="{{ dr_date_to }}" max="{{ current_date }}"><span class="focus-border"><i></i></span></div>
+                                    </div>
+                                    <div class="filter-field">
+                                        <label for="fStatus-dr">Status</label>
+                                        <div class="fx21-field"><select id="fStatus-dr" name="dr_status" class="effect-21">
+                                            <option value="All" {% if dr_status == 'All' %}selected{% endif %}>All</option>
+                                            <option value="Pending" {% if dr_status == 'Pending' %}selected{% endif %}>Pending</option>
+                                            <option value="Received" {% if dr_status == 'Received' %}selected{% endif %}>Received</option>
+                                            <option value="Cancelled" {% if dr_status == 'Cancelled' %}selected{% endif %}>Cancelled</option>
+                                        </select><span class="focus-border"><i></i></span></div>
+                                    </div>
+                                    <div class="filter-actions">
+                                        <button type="button" class="btn-modal-cancel" data-filter-cancel>Cancel</button>
+                                        <button type="submit" class="btn-modal-save btn-confirm-go">Apply Filters</button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                        <button type="button" class="btn-add-primary" onclick="openDRModal()">+ Record Delivery</button>
+                    </div>
+                </div>
+
+                <!-- DR RECORDS TABLE -->
+                <div class="table-card table-scroll-card">
+                    <div class="table-scroll-mirror" data-table-scroll-mirror aria-hidden="true"><div class="table-scroll-spacer"></div></div>
+                    <div class="table-scroll-host" data-table-scroll>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>DR Number</th>
+                                <th>PR Number</th>
+                                <th>Supplier</th>
+                                <th>PO Number</th>
+                                <th>Delivery Date</th>
+                                <th>Qty</th>
+                                <th>Amount</th>
+                                <th>Status</th>
+                                <th>IAR</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% if dr_rows %}
+                                {% for d in dr_rows %}
+                                <tr>
+                                    <td><strong title="{{ d.delivery_number }}">{{ d.delivery_number | short_pr }}</strong></td>
+                                    <td><strong title="{{ d.pr_number }}">{{ d.pr_number | short_pr }}</strong></td>
+                                    <td>{{ d.supplier_name or 'N/A' }}</td>
+                                    <td>{{ d.po_number or '-' }}</td>
+                                    <td>{{ d.delivery_date | ph_datetime }}</td>
+                                    <td style="text-align:center;">{{ d.total_qty | int }}</td>
+                                    <td>{{ '₱ {:,.2f}'.format(d.total_amount|float) }}</td>
+                                    <td><span class="badge {% if d.status == 'Pending' %}badge-pending{% elif d.status == 'Received' %}badge-received{% else %}badge-partial{% endif %}">{{ d.status }}</span></td>
+                                    <td>{% if d.iar_number %}<strong title="{{ d.iar_number }}">{{ d.iar_number | short_pr }}</strong>{% else %}<span style="color:#888;">—</span>{% endif %}</td>
+                                    <td>
+                                        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                                            <button type="button" class="btn-action btn-view" title="View delivery" onclick="openDRViewModal({{ d.delivery_id }})"><svg class="act-icon" aria-hidden="true"><use href="#i-view"/></svg></button>
+                                            {% if d.status == 'Pending' and not d.iar_id %}
+                                            <button type="button" class="btn-action btn-approve" title="Accept this delivery (create IAR)" onclick="acceptDelivery({{ d.delivery_id }})"><svg class="act-icon" aria-hidden="true"><use href="#i-check"/></svg></button>
+                                            {% endif %}
+                                            {% if user.role == 'Admin' and d.status != 'Received' and not d.iar_id %}
+                                            <button type="button" class="btn-action btn-delete" title="Delete delivery" onclick="openDRDeleteModal({{ d.delivery_id }}, '{{ d.delivery_number }}')"><svg class="act-icon" aria-hidden="true"><use href="#i-trash"/></svg></button>
+                                            {% endif %}
+                                        </div>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            {% else %}
+                                <tr><td colspan="10" style="text-align:center; color:#888; padding:25px;">No deliveries. Record one with "+ Record Delivery" for a dual-approved PR, then accept it on the Acceptance (IAR) tab.</td></tr>
+                            {% endif %}
+                        </tbody>
+                    </table>
+                    </div>
+                    {% with pager = dr_pager %}{% include "_pager.html" %}{% endwith %}
+                </div>
+            </div>
+
+            <!-- ===== TAB 2: ACCEPTANCE (IAR) ===== -->
+            <div id="iar-tab-iar" class="iar-tab-panel{% if active_tab != 'iar' %} hidden{% endif %}" role="tabpanel" aria-labelledby="iar-tab-btn-iar">
 
             <!-- ROW 0: IAR KPI Cards (5-in-line, click filters the ledger) -->
             <section class="dashboard-card-container transparent-section">
@@ -217,7 +383,6 @@
                 </form>
                 {# ---- TOOLBAR: search box, filter funnel, Audit log button, Print ---- #}
                 <div class="filter-controls">
-                    <button type="button" class="btn-action btn-audit" data-audit-open="iar" title="Audit trail for this module" aria-label="Audit trail for this module"><svg class="act-icon" aria-hidden="true"><use href="#i-clock"/></svg></button>
                     <div class="filter-wrap">
                         <button type="button" class="btn-action btn-view filter-btn" title="Filters" aria-expanded="false" aria-label="Filters"><svg class="act-icon" aria-hidden="true"><use href="#i-filter"/></svg>{% if active_filter_count %}{% if pager and pager.total %}<span class="filter-count">{{ pager.total }}</span>{% else %}<span class="filter-dot"></span>{% endif %}{% endif %}</button>
                         <div class="filter-panel">
@@ -317,6 +482,7 @@
                 </div>
                 {% include "_pager.html" %}
             </div>
+            </div>{# /#iar-tab-iar #}
         </div>
     </div>
 
@@ -342,16 +508,17 @@
                         <span class="focus-border"><i></i></span>
                         <span class="dd-caret">▾</span>
                         <input type="hidden" name="pr_id" id="pr-id-hidden">
+                        <input type="hidden" name="delivery_id" id="delivery-id-hidden" value="">
                         <div class="custom-dropdown-list hidden" id="pr-dropdown-list"></div>
                         </div>
                         </div>
                     </div>
                         <select id="pr-select" style="display:none;" aria-hidden="true" tabindex="-1">
-                            <option value="" disabled selected>— Choose Dual-Approved PR —</option>
-                            {% for pr in deliverable_prs|default(deliverable_pos) %}
-                            <option value="{{ pr.pr_id }}" data-pr="{{ pr.pr_number }}" data-req="{{ pr.Firstname|default('') }} {{ pr.Lastname|default('') }}" data-status="{{ pr.status }}" data-total="{{ pr.total_amount or 0 }}">{{ pr.pr_number }} — {{ pr.Firstname|default('') }} {{ pr.Lastname|default('') }} — {{ pr.status }}</option>
+                            <option value="" disabled selected>— Choose a Delivery —</option>
+                            {% for dr in iar_delivery_options %}
+                            <option value="{{ dr.pr_id }}" data-did="{{ dr.delivery_id }}" data-pid="{{ dr.pr_id }}" data-pr="{{ dr.pr_number }}" data-req="{{ dr.Firstname|default('') }} {{ dr.Lastname|default('') }}" data-status="DR {{ dr.delivery_number }}" data-total="{{ dr.total_amount or 0 }}">{{ dr.pr_number }} — {{ dr.Firstname|default('') }} {{ dr.Lastname|default('') }} — DR {{ dr.delivery_number }}</option>
                             {% else %}
-                            <option disabled>No eligible dual-approved PRs</option>
+                            <option disabled>No deliveries awaiting an IAR</option>
                             {% endfor %}
                         </select>
                         <div id="receive-no-results" class="hidden" style="font-size:11px;color:#c62828;margin-top:6px;margin-left:162px;">No matching PRs.</div>
@@ -630,6 +797,174 @@
         </div>
     </div>
 
+    <!-- DELIVERY (DR) CREATE MODAL — supply-office hand-over, no stock change -->
+    <div id="dr-modal" class="modal-overlay hidden delivery-modal">
+        <div class="modal-box delivery-modal-large">
+            <form method="POST" action="{{ url_for('create_delivery_receipt_action') }}" id="dr-form" onsubmit="return validateDRForm()">
+                <div class="delivery-modal-header">
+                    <h3>Record Delivery</h3>
+                <div class="form-section-card section-1" style="margin-top:12px;margin-bottom:0;">
+                    <h4>Section 1: Delivery Header</h4>
+                <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;">
+                    <div style="display:flex;flex-direction:column;gap:14px;">
+                    <div class="fx21-field fx21-inline">
+                        <label for="dr-pr-smart-search">Purchase Request:</label>
+                        <div class="fx21-box">
+                        <div class="custom-dropdown-wrap">
+                        <input type="text" id="dr-pr-smart-search" class="effect-21" placeholder="Dropdown" autocomplete="off" oninput="filterDRPRDropdown(this);this.classList.toggle('has-content',this.value.trim()!=='')" onfocus="showDRPRDropdown(this)" onblur="hideDRPRDropdown(this)" style="width:100%;padding:8px 28px 8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
+                        <span class="focus-border"><i></i></span>
+                        <span class="dd-caret">▾</span>
+                        <input type="hidden" name="pr_id" id="dr-pr-id-hidden">
+                        <div class="custom-dropdown-list hidden" id="dr-pr-dropdown-list"></div>
+                        </div>
+                        </div>
+                    </div>
+                        <select id="dr-pr-select" style="display:none;" aria-hidden="true" tabindex="-1">
+                            <option value="" disabled selected>— Choose a dual-approved PR —</option>
+                            {% for pr in dr_prs %}
+                            <option value="{{ pr.pr_id }}" data-pid="{{ pr.pr_id }}" data-pr="{{ pr.pr_number }}" data-req="{{ pr.Firstname|default('') }} {{ pr.Lastname|default('') }}" data-status="{{ pr.ordered_qty|int - pr.delivered_qty|int }} left" data-total="{{ pr.total_price or 0 }}">{{ pr.pr_number }}</option>
+                            {% else %}
+                            <option disabled>No dual-approved PRs available</option>
+                            {% endfor %}
+                        </select>
+                        <div id="dr-pr-no-results" class="hidden" style="font-size:11px;color:#c62828;margin-top:6px;margin-left:162px;">No matching PRs.</div>
+                    <div class="fx21-field fx21-inline">
+                        <label for="dr-number">Delivery Number:</label>
+                        <div class="fx21-box">
+                        <input type="text" name="delivery_number" id="dr-number" class="effect-21 has-content" value="{{ dr_next_number }}" readonly tabindex="-1" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background-color:#e9ecef;cursor:not-allowed;">
+                        <span class="focus-border"><i></i></span>
+                        </div>
+                    </div>
+                    <div class="fx21-field fx21-inline">
+                        <label for="dr-date">Delivery Date:</label>
+                        <div class="fx21-box">
+                        <input type="date" name="delivery_date" id="dr-date" class="effect-21 has-content" max="{{ current_date }}" required oninput="this.classList.toggle('has-content',this.value.trim()!=='')" onchange="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
+                        <span class="focus-border"><i></i></span>
+                        </div>
+                    </div>
+                    </div>
+                    <div style="display:flex;flex-direction:column;gap:14px;">
+                    <div class="fx21-field fx21-inline">
+                        <label for="dr-po-number">P.O. Number:</label>
+                        <div class="fx21-box">
+                        <input type="text" name="po_number" id="dr-po-number" list="poref-options" data-remember="poref-options" class="effect-21" placeholder="e.g. 2026-0192" autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
+                        <span class="focus-border"><i></i></span>
+                        </div>
+                    </div>
+                    <div class="fx21-field fx21-inline">
+                        <label for="dr-po-date">P.O. Date:</label>
+                        <div class="fx21-box">
+                        <input type="date" name="po_date" id="dr-po-date" class="effect-21" max="{{ current_date }}" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" onchange="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
+                        <span class="focus-border"><i></i></span>
+                        </div>
+                    </div>
+                    <div class="fx21-field fx21-inline">
+                        <label for="dr-received-by">Received By:</label>
+                        <div class="fx21-box">
+                        <input type="text" name="received_by" id="dr-received-by" list="inspected-options" data-remember="inspected-options" class="effect-21" placeholder="Receiving staff name" autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
+                        <span class="focus-border"><i></i></span>
+                        </div>
+                    </div>
+                    </div>
+                    <div style="display:flex;flex-direction:column;gap:14px;">
+                    <div class="fx21-field fx21-inline">
+                        <label for="dr-supplier">Supplier Name:</label>
+                        <div class="fx21-box">
+                        <input type="text" name="supplier_name" id="dr-supplier" list="supplier-options" data-remember="supplier-options" class="effect-21" placeholder="e.g. Bonita *" required autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
+                        <span class="focus-border"><i></i></span>
+                        </div>
+                    </div>
+                    <div class="fx21-field fx21-inline">
+                        <label for="dr-remarks">Remarks:</label>
+                        <div class="fx21-box">
+                        <input type="text" name="remarks" id="dr-remarks" class="effect-21" placeholder="Optional note" autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
+                        <span class="focus-border"><i></i></span>
+                        </div>
+                    </div>
+                    </div>
+                </div>
+                </div>
+                </div>
+
+                <div class="delivery-modal-body">
+                <div class="form-section-card section-2">
+                    <h4>Section 2: Delivered Items</h4>
+                <div id="dr-items-wrap">
+                    <p id="dr-items-empty" style="font-size:12px;color:#666;text-align:center;padding:14px;">Select a dual-approved purchase request above to load the remaining lines.</p>
+                    <table class="item-table">
+                        <thead><tr><th>Item / Specs</th><th style="width:110px;text-align:center;">Category</th><th style="width:70px;text-align:center;">Unit</th><th style="width:115px;text-align:center;">Unit Price</th><th style="width:80px;text-align:center;">Remaining</th><th style="width:95px;text-align:center;">Delivered *</th><th style="width:110px;text-align:center;">Total</th></tr></thead>
+                        <tbody id="dr-items-tbody"></tbody>
+                    </table>
+                </div>
+                </div>
+                </div>
+                <div class="modal-buttons" style="display:flex;justify-content:space-between;align-items:center;">
+                    <div class="footer-total-display">Total Amount: <span id="dr-total-price">₱ 0.00</span></div>
+                    <div style="display:flex;gap:10px;">
+                    <button type="button" class="btn-modal-cancel" onclick="closeDRModal()">Cancel</button>
+                    <button type="submit" class="btn-modal-save">Record Delivery (Pending)</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- DELIVERY (DR) VIEW MODAL -->
+    <div id="dr-view-modal" class="modal-overlay hidden delivery-modal">
+        <div class="modal-box" style="width:1320px;max-width:94vw;">
+            <div class="modal-header">
+                <h3 id="dr-view-title">Delivery Details</h3>
+            </div>
+            <div id="dr-view-content" style="color:#333;">Loading...</div>
+            <div class="modal-buttons" style="display:flex;justify-content:space-between;align-items:center;">
+                <div class="footer-total-display" id="dr-view-grand-total">Total Amount: <span>₱ 0.00</span></div>
+                <button type="button" class="btn-modal-cancel" onclick="closeDRViewModal()">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- DELIVERY (DR) DELETE CONFIRM (step 1) -->
+    <div id="dr-delete-modal" class="modal-overlay hidden" data-bs-backdrop="static" data-bs-keyboard="false">
+        <div class="modal-box" style="width:520px; max-width:95%;">
+            <div class="modal-header">
+                <div style="display:flex; align-items:center; gap:10px;">
+                    <div style="width:38px; height:38px; background:#fdecea; border:1px solid #f5c6cb; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:18px; color:#c62828;"><svg class="act-icon" aria-hidden="true"><use href="#i-trash"/></svg></div>
+                    <div>
+                        <h3 style="font-size:17px; margin:0;">Delete Delivery</h3>
+                        <p style="font-size:11px; color:#666; margin:0;">Pending records only — this is permanent</p>
+                    </div>
+                </div>
+            </div>
+            <div style="font-size:12.5px;color:#333;background:#fff8e1;border:1px solid #ffe082;border-radius:8px;padding:14px;margin-bottom:6px;">
+                <p style="margin:0;">Are you sure you want to delete <strong id="dr-delete-number-text">DR-000</strong>? Its delivered lines go with it. This cannot be undone.</p>
+            </div>
+            <div class="modal-buttons" style="justify-content:flex-end;">
+                <button type="button" class="btn-modal-cancel" onclick="closeDRDeleteModal()">Cancel</button>
+                <button type="button" class="btn-modal-save btn-confirm-go" onclick="confirmDRDelete()">Yes, Delete</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- DELIVERY (DR) DELETE PASSWORD (step 2) -->
+    <div id="dr-delete-password-modal" class="modal-overlay hidden" data-bs-backdrop="static" data-bs-keyboard="false">
+        <div class="modal-box" style="width:520px; max-width:95%;">
+            <div class="modal-header">
+                <h3>Admin Password Required</h3>
+            </div>
+            <form method="POST" action="" id="dr-delete-form">
+                <div style="font-size:12.5px;color:#333;background:#f8fcff;border:1px solid #e2f0fb;border-radius:8px;padding:14px;margin-bottom:14px;">
+                    <p style="margin:0;">Enter an admin password to delete <strong id="dr-delete-password-number-text">DR-000</strong>.</p>
+                </div>
+                <label for="dr-delete-password" style="display:block;font-size:12px;font-weight:600;color:#333;margin-bottom:6px;">Admin password</label>
+                <div class="auth-box fx21-field" style="margin-bottom:6px;"><input type="password" id="dr-delete-password" name="admin_password" class="effect-21" required autocomplete="new-password"><span class="focus-border"><i></i></span><button type="button" class="pw-toggle" title="Show password" aria-label="Show password" onmousedown="event.preventDefault()" onclick="togglePwVisibility(this)"><svg class="act-icon" aria-hidden="true"><use href="#i-eye"/></svg></button></div>
+                <div class="modal-buttons" style="justify-content:flex-end;">
+                    <button type="button" class="btn-modal-cancel" onclick="backToDRDeleteModal()">Cancel</button>
+                    <button type="submit" class="btn-modal-save btn-confirm-go">Confirm</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- VIEW MODAL (delivery-modal scope: footer-total style + button hovers) -->
     <div id="view-modal" class="modal-overlay hidden delivery-modal">
         <div class="modal-box" style="width:1320px;max-width:94vw;">
@@ -651,7 +986,8 @@
     
     <script src="{{ url_for('static', filename='js/ui_helpers.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/filter-panel.js') }}?v=4"></script>
-    <script src="{{ url_for('static', filename='js/delivery_logic.js') }}?v=5"></script>
+    <script src="{{ url_for('static', filename='js/delivery_logic.js') }}?v=7"></script>
+    <script src="{{ url_for('static', filename='js/delivery_receipt_logic.js') }}?v=1"></script>
 
     {% include "_module_audit_modal.html" %}
     <script src="{{ url_for('static', filename='js/module_audit.js') }}?v=1"></script>

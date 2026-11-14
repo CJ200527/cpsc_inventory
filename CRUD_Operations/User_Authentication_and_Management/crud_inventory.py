@@ -13,8 +13,13 @@ FUNCTION MAP
     1. _stock_expr() .............. the ONE definition of "current stock"
     2. get_inventory_summary() .... the four KPI cards (unique, asset value,
                                     low, out of stock)
-    3. get_inventory_items() ...... the table rows (search/category/status)
+    3. get_inventory_items() ...... the table rows (search/category/status),
+                                    plus the opt-in Delivered / Withdrawn /
+                                    Returned ledger aggregates and the
+                                    flow filter (delivered/withdrawn/returned)
     4. get_inventory_categories() . category dropdown options
+    5. get_product_history() ...... the documents behind one product's three
+                                    flow totals (the Product History window)
 
 WHY "CURRENT STOCK" COMES FROM A FUNCTION
     products has two quantity columns: `quantity` (legacy, set when a product
@@ -44,6 +49,12 @@ WATCH OUT
       (is_active = 0) stays hidden until an IAR approval wakes it.
     * Asset value is stock x unit price, computed per row. It is a snapshot,
       not history.
+    * The Delivered/Withdrawn/Returned columns are NOT stored on products:
+      they are summed from the signed `stock_movements` ledger and only read
+      when include_flow/flow_filter is passed. The dashboards' snapshot
+      calls pass neither, so their query cost is unchanged.
+    * The flow filter and the Product History window both read that SAME
+      ledger, so a tab's rows always add up to the number that opened it.
     * Functions never raise: a database problem returns zeros / an empty list
       so the page still renders.
 """
@@ -124,18 +135,37 @@ def get_inventory_summary():
             try: conn.close()
             except: pass
 
-def get_inventory_items(search_query="", category_filter="All", stock_status="All"):
+def get_inventory_items(search_query="", category_filter="All", stock_status="All",
+                        returned_only=False, include_flow=False, flow_filter="all"):
     """Table rows for the Inventory page (and the print sheet).
 
     Every row carries: product identity, current_stock, reorder_level (already
     resolved from Settings), price, total_value and a derived stock_status
     ("In Stock" / "Low Stock" / "Out of Stock") used by the status badges
     and by the Reports inventory register.
+
+    include_flow=True adds the ledger aggregates the Inventory table shows:
+    total_delivered (approved IAR receipts), total_withdrawn (approved RIS
+    issuances), total_returned (both return conditions) and
+    returned_unserviceable (the broken-goods slice of that total).
+
+    flow_filter narrows the list to products whose matching total is above
+    zero: "delivered", "withdrawn" or "returned". Anything else (including the
+    default "all") keeps every row. returned_only=True is the legacy spelling
+    of flow_filter="returned". Any flow filter implies include_flow. Both
+    extra reads are OPT-IN so the dashboards' snapshot queries stay unchanged.
     """
     conn=None; cur=None
     try:
         conn=get_db_connection()
         cur=conn.cursor(dictionary=True)
+        # CHANGE HERE: the flow filter vocabulary shared by the UI and routes.
+        flow_filter = (flow_filter or "all").strip().lower()
+        if returned_only and flow_filter == "all":
+            flow_filter = "returned"
+        if flow_filter not in ("delivered", "withdrawn", "returned"):
+            flow_filter = "all"
+        include_flow = bool(include_flow or flow_filter != "all")
         stock_expr = _stock_expr()
         sql = f"""
             SELECT
@@ -212,6 +242,37 @@ def get_inventory_items(search_query="", category_filter="All", stock_status="Al
                 r['stock_status']="Low Stock"
             else:
                 r['stock_status']="In Stock"
+        # ---- Ledger aggregates (opt-in): Delivered / Withdrawn / Returned ----
+        # One grouped read over the SIGNED stock ledger, so the columns always
+        # reconcile with the Stock Movement modal and the dashboard charts.
+        # Reference types: IAR +, Withdrawal -, Return/Return-Unserviceable +.
+        if include_flow:
+            cur.execute("""
+                SELECT sm.product_id,
+                       SUM(CASE WHEN sm.reference_type = 'IAR' AND sm.quantity_change > 0
+                                THEN sm.quantity_change ELSE 0 END) AS delivered,
+                       SUM(CASE WHEN sm.reference_type = 'Withdrawal' AND sm.quantity_change < 0
+                                THEN -sm.quantity_change ELSE 0 END) AS withdrawn,
+                       SUM(CASE WHEN sm.reference_type IN ('Return','Return-Unserviceable')
+                                THEN sm.quantity_change ELSE 0 END) AS returned,
+                       SUM(CASE WHEN sm.reference_type = 'Return-Unserviceable'
+                                THEN sm.quantity_change ELSE 0 END) AS returned_unserv
+                FROM stock_movements sm
+                GROUP BY sm.product_id
+            """)
+            flow = {int(f['product_id']): f for f in (cur.fetchall() or [])}
+            merged=[]
+            for r in rows:
+                f = flow.get(int(r['product_id'])) or {}
+                r['total_delivered'] = int(f.get('delivered') or 0)
+                r['total_withdrawn'] = int(f.get('withdrawn') or 0)
+                r['total_returned'] = int(f.get('returned') or 0)
+                r['returned_unserviceable'] = int(f.get('returned_unserv') or 0)
+                # CHANGE HERE: what an active flow filter keeps.
+                if flow_filter != "all" and r['total_%s' % flow_filter] <= 0:
+                    continue
+                merged.append(r)
+            rows = merged
         return rows
     except Exception as e:
         print(f"[get_inventory_items] {e}")
@@ -241,3 +302,120 @@ def get_inventory_categories():
         if conn:
             try: conn.close()
             except: pass
+
+def _iso_date(value):
+    """Render a DATE/DATETIME as YYYY-MM-DD (the window formats it for display)."""
+    if hasattr(value, "strftime"):
+        return value.strftime("%Y-%m-%d")
+    return str(value or "")[:10]
+
+def get_product_history(product_id):
+    """Documents behind one product's Delivered / Withdrawn / Returned totals.
+
+    Reads the SAME signed `stock_movements` rows that feed the three Inventory
+    columns, joined back to the document that wrote them, so a tab's rows
+    always add up to the number that opened the window. Only ledger entries
+    appear: a Pending IAR / RIS / Return has not moved stock yet.
+
+    Returns None when the product does not exist (the route answers 404) and
+    an empty-history shape when it exists but has never moved.
+    """
+    conn=None; cur=None
+    try:
+        pid=int(product_id)
+    except (TypeError, ValueError):
+        return None
+    try:
+        conn=get_db_connection()
+        cur=conn.cursor(dictionary=True)
+        cur.execute(f"""
+            SELECT p.product_id, p.product_name, p.category, p.unit,
+                   {_stock_expr()} AS current_stock
+            FROM products p
+            WHERE p.product_id = %s
+        """, (pid,))
+        product = cur.fetchone()
+        if not product:
+            return None
+        # ---- Delivered: one row per IAR receipt of this product ----
+        cur.execute("""
+            SELECT sm.movement_id, sm.reference_id AS doc_id,
+                   i.iar_number AS number, i.iar_date AS rec_date,
+                   i.supplier_name AS party, ABS(sm.quantity_change) AS qty,
+                   i.status AS status
+            FROM stock_movements sm
+            JOIN iar i ON i.iar_id = sm.reference_id
+            WHERE sm.product_id = %s AND sm.reference_type = 'IAR'
+              AND sm.quantity_change > 0
+            ORDER BY i.iar_date DESC, sm.movement_id DESC
+        """, (pid,))
+        delivered = cur.fetchall() or []
+        # ---- Withdrawn: one row per RIS issuance of this product ----
+        cur.execute("""
+            SELECT sm.movement_id, sm.reference_id AS doc_id,
+                   w.ris_number AS number, w.date_requested AS rec_date,
+                   w.department AS party, ABS(sm.quantity_change) AS qty,
+                   w.status AS status,
+                   (SELECT GROUP_CONCAT(DISTINCT wi.purpose SEPARATOR ' | ')
+                      FROM withdraw_items wi
+                     WHERE wi.withdraw_id = w.withdraw_id
+                       AND wi.product_id = sm.product_id) AS purpose
+            FROM stock_movements sm
+            JOIN `withdraw` w ON w.withdraw_id = sm.reference_id
+            WHERE sm.product_id = %s AND sm.reference_type = 'Withdrawal'
+              AND sm.quantity_change < 0
+            ORDER BY w.date_requested DESC, sm.movement_id DESC
+        """, (pid,))
+        withdrawn = cur.fetchall() or []
+        # ---- Returned: both conditions; the condition rides along ----
+        cur.execute("""
+            SELECT sm.movement_id, sm.reference_id AS doc_id,
+                   r.return_number AS number, r.date_returned AS rec_date,
+                   r.department AS party, ABS(sm.quantity_change) AS qty,
+                   r.status AS status,
+                   COALESCE(ri.condition_status,
+                            CASE WHEN sm.reference_type = 'Return'
+                                 THEN 'Serviceable' ELSE 'Unserviceable' END) AS condition_status
+            FROM stock_movements sm
+            JOIN `return` r ON r.return_id = sm.reference_id
+            LEFT JOIN return_items ri
+                   ON ri.return_id = sm.reference_id
+                  AND ri.product_id = sm.product_id
+                  AND ri.condition_status = (CASE WHEN sm.reference_type = 'Return'
+                                                  THEN 'Serviceable' ELSE 'Unserviceable' END)
+            WHERE sm.product_id = %s
+              AND sm.reference_type IN ('Return','Return-Unserviceable')
+            ORDER BY r.date_returned DESC, sm.movement_id DESC
+        """, (pid,))
+        returned = cur.fetchall() or []
+        for rows in (delivered, withdrawn, returned):
+            for row in rows:
+                try: row['qty'] = int(row.get('qty') or 0)
+                except (TypeError, ValueError): row['qty'] = 0
+                row['date'] = _iso_date(row.get('rec_date'))
+                row.pop('rec_date', None)
+        try: product['current_stock'] = int(product.get('current_stock') or 0)
+        except (TypeError, ValueError): product['current_stock'] = 0
+        product['product_name'] = product.get('product_name') or ""
+        return {
+            "product": product,
+            "delivered": delivered,
+            "withdrawn": withdrawn,
+            "returned": returned,
+            "totals": {
+                "delivered": sum(r['qty'] for r in delivered),
+                "withdrawn": sum(r['qty'] for r in withdrawn),
+                "returned": sum(r['qty'] for r in returned),
+            },
+        }
+    except Exception as e:
+        print(f"[get_product_history] {e}")
+        return None
+    finally:
+        if cur:
+            try: cur.close()
+            except: pass
+        if conn:
+            try: conn.close()
+            except: pass
+

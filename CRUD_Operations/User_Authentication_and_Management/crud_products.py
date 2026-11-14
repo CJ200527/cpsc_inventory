@@ -256,8 +256,31 @@ def get_distinct_departments():
 
 
 def get_distinct_purposes():
-    """Previously typed withdrawal purposes (suggestion feed)."""
-    return get_distinct_values("withdraw", "purpose")
+    """Previously typed withdrawal purposes (suggestion feed).
+
+    Purpose is per line since 2026-11-14, so `withdraw_items.purpose` is the
+    real vocabulary. The slip header is only a fallback for a database that has
+    not run maintenance/ADD_WITHDRAW_ITEM_PURPOSE.py yet.
+    """
+    conn = None
+    cursor = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT DISTINCT purpose FROM `withdraw_items` "
+            "WHERE purpose IS NOT NULL AND purpose != '' "
+            "ORDER BY purpose ASC LIMIT 100")
+        return [row[0] for row in cursor.fetchall()]
+    except Exception:
+        return get_distinct_values("withdraw", "purpose")
+    finally:
+        if cursor is not None:
+            try: cursor.close()
+            except: pass
+        if conn is not None:
+            try: conn.close()
+            except: pass
 
 
 def get_distinct_received_by():

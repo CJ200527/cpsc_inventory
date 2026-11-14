@@ -288,7 +288,7 @@ def _normalize_po_date(po_date):
 def create_delivery(pr_id, user_id, iar_number, inspected_by, supply_officer,
                     iar_date, received_items,
                     po_reference_number=None, po_date=None, supplier_name=None,
-                    is_partial=None, **kwargs):
+                    is_partial=None, delivery_id=None, **kwargs):
     """
     Creates iar + iar_items with status Pending (NO stock change).
     - Links DIRECTLY to purchase_requests via pr_id (no PO required).
@@ -300,6 +300,10 @@ def create_delivery(pr_id, user_id, iar_number, inspected_by, supply_officer,
     - received_items: [{product_id, received_quantity, unit_price?}] — received
       must be <= ordered; unit_price is the actual invoice cost (falls back to
       the PR estimate when blank) and is stored as the line's true cost.
+    - delivery_id (optional): the DR this IAR accepts. When present the DR
+      must be Pending, belong to the same PR, and carry no other IAR; accepted
+      quantities are capped by what that DR actually delivered. The caller
+      marks the DR Received after this returns.
     - Returns (True, iar_id) or (False, error_msg)
 
     Backwards compat: also accepts po_id= kwarg (treated as pr_id),
@@ -333,6 +337,38 @@ def create_delivery(pr_id, user_id, iar_number, inspected_by, supply_officer,
             return False, (f"PR not eligible (Director: {pr.get('status')}, "
                            f"Procurement: {pr.get('po_status')}). "
                            "Only dual-approved PRs can be received.")
+
+        # --- Delivery Receipt link (new flow: the IAR accepts a DR) ---
+        # delivered_map holds what THIS DR handed over, per product. It caps
+        # the accepted quantity and is empty for legacy PR-direct IARs.
+        delivered_map = {}
+        if delivery_id not in (None, ""):
+            try:
+                delivery_id = int(delivery_id)
+            except Exception:
+                return False, "Invalid Delivery selected."
+            cursor.execute("SELECT * FROM delivery WHERE delivery_id = %s FOR UPDATE",
+                           (delivery_id,))
+            dr = cursor.fetchone()
+            if not dr:
+                return False, "Delivery not found."
+            if int(dr.get('pr_id') or 0) != pr_id:
+                return False, "The selected Delivery belongs to a different Purchase Request."
+            if dr.get('status') != 'Pending':
+                return False, (f"Delivery {dr.get('delivery_number')} is '{dr.get('status')}' "
+                               "and can no longer be accepted.")
+            cursor.execute("SELECT iar_id FROM iar WHERE delivery_id = %s LIMIT 1",
+                           (delivery_id,))
+            if cursor.fetchone():
+                return False, "This Delivery has already been accepted by an IAR."
+            cursor.execute("""
+                SELECT product_id, COALESCE(SUM(quantity), 0) AS delivered
+                FROM delivery_items WHERE delivery_id = %s GROUP BY product_id
+            """, (delivery_id,))
+            delivered_map = {int(r['product_id']): int(r['delivered'])
+                             for r in cursor.fetchall()}
+        else:
+            delivery_id = None
 
         if not iar_number or not inspected_by or not supply_officer:
             return False, "IAR Number, Inspected By and Supply Officer are required."
@@ -372,6 +408,15 @@ def create_delivery(pr_id, user_id, iar_number, inspected_by, supply_officer,
             ordered_qty = int(pr_item['quantity'])
             if recv_qty > ordered_qty:
                 return False, f"Received quantity ({recv_qty}) cannot exceed ordered quantity ({ordered_qty}) for '{pr_item['item_name']}'."
+            if delivery_id is not None:
+                # Accept only what the DR handed over — never the PR estimate.
+                delivered_qty = int(delivered_map.get(pid, 0))
+                if delivered_qty <= 0:
+                    return False, (f"'{pr_item['item_name']}' was not part of this Delivery, "
+                                   "so it cannot be accepted from it.")
+                if recv_qty > delivered_qty:
+                    return False, (f"Accepted quantity ({recv_qty}) cannot exceed the delivered "
+                                   f"quantity ({delivered_qty}) for '{pr_item['item_name']}'.")
             try:
                 _resolve_actual_price(it, pr_item)
             except ValueError as verr:
@@ -410,13 +455,13 @@ def create_delivery(pr_id, user_id, iar_number, inspected_by, supply_officer,
         sql_header = """
             INSERT INTO iar
             (pr_id, user_id, iar_number, po_reference_number, po_date, supplier_name,
-             inspected_by, supply_officer, is_partial, iar_date, status)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'Pending')
+             inspected_by, supply_officer, is_partial, iar_date, status, delivery_id)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'Pending',%s)
         """
         cursor.execute(sql_header, (pr_id, user_id, iar_number,
                                     po_reference_number, po_date_val, supplier_name,
                                     inspected_by, supply_officer,
-                                    is_partial_flag, iar_date))
+                                    is_partial_flag, iar_date, delivery_id))
         iar_id = cursor.lastrowid
 
         sql_item = """

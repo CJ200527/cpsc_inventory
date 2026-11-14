@@ -240,8 +240,8 @@ class ActivityFilterTests(unittest.TestCase):
 
 
 class ActivityCardTemplateTests(unittest.TestCase):
-    """The card renders one funnel, one body-level panel and no hardcoded
-    'Today' label - the whole point of the 2026-11-03 change."""
+    """The two dashboard scopes ('sf' stock flow + 'act' activity) each own a
+    funnel and a body-level panel, and neither submit may disturb the other."""
 
     @classmethod
     def setUpClass(cls):
@@ -255,27 +255,25 @@ class ActivityCardTemplateTests(unittest.TestCase):
         self.assertIn('aria-controls="activity_filter_panel"', self.doc)
         self.assertIn('id="activity_filter_panel"', self.doc)
 
-    def test_panel_is_rendered_once_and_carries_both_chart_scopes(self):
-        self.assertEqual(
-            self.doc.count("{{ activity_filter_panel("), 1)
-        self.assertIn("{% for k, v in pr_scope.params.items() %}", self.doc)
-        self.assertIn("{% for k, v in wd_scope.params.items() %}", self.doc)
+    def test_panels_are_rendered_once_each(self):
+        self.assertEqual(self.doc.count("{{ activity_filter_panel("), 1)
+        self.assertEqual(self.doc.count("{{ filter_panel("), 1)
+        self.assertEqual(self.doc.count("aria-controls=\"chart_filter_panel_sf\""), 1)
 
-    def test_chart_panels_carry_the_activity_filter_through(self):
+    def test_each_panel_receives_the_other_scopes_params(self):
         self.assertIn(
-            "filter_panel('pr', pr_scope, wd_scope, year_options, act_scope, pr_clear_params)",
+            "filter_panel('sf', sf_scope, act_scope.params, year_options)",
             self.doc)
         self.assertIn(
-            "filter_panel('wd', wd_scope, pr_scope, year_options, act_scope, wd_clear_params)",
-            self.doc)
+            "activity_filter_panel(act_scope, sf_scope.params)", self.doc)
 
-    def test_clear_links_use_premerged_params(self):
-        """Jinja allows only one ** expansion per call, so the route merges."""
-        self.assertNotIn("**other.params, **act.params", self.doc)
-        self.assertNotIn("**pr_scope.params, **wd_scope.params", self.doc)
-        self.assertIn("act_clear_params", self.app_src)
-        self.assertIn("pr_clear_params", self.app_src)
-        self.assertIn("wd_clear_params", self.app_src)
+    def test_clear_links_expand_exactly_one_param_dict(self):
+        """Jinja allows only one ** expansion per url_for call, so each panel
+        receives the other scope's dict whole and expands it once."""
+        self.assertIn("url_for('admin_dashboard', **other_params)", self.doc)
+        self.assertNotIn("**other_params, **", self.doc)
+        self.assertNotIn("act_clear_params", self.app_src)
+        self.assertNotIn("sf_clear_params", self.app_src)
 
     def test_label_and_empty_state_follow_the_filter(self):
         self.assertIn("{{ act_scope.label }}", self.doc)

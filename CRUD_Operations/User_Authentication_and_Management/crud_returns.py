@@ -26,12 +26,17 @@ THE CONDITION RULE (the one thing to understand here)
     Serviceable   -> NO stock change at creation. An Admin approval adds the
                      quantity back: current_stock += qty, stock_movements row
                      with reference_type='Return' and quantity_change = +qty.
-    Unserviceable -> the items are broken/consumed; they never enter stock.
+    Unserviceable -> the goods come back to the stockroom too (owner decision,
+                     2026-11-14: "back to the inventory no matter the status").
                      The slip AUTO-APPROVES at creation (no Admin click) and
-                     still logs a stock_movements row with
-                     reference_type='Return-Unserviceable' and change 0, so the
-                     event is traceable without inflating stock.
+                     credits the same quantity: current_stock += qty, with
+                     reference_type='Return-Unserviceable' and change = +qty.
+                     The distinct reference type keeps usable vs broken visible
+                     in the ledger and the Inventory page's Returned split.
     If EVERY line is Unserviceable the whole slip auto-approves.
+    BOTH conditions obey the same quantity caps (issued minus already-returned
+    when linked to an RIS, current stock when direct), because both now add
+    stock. Skipping the cap for Unserviceable would let a slip inflate stock.
 
 CHANGE HERE (values you are most likely to want to change)
     * STOCK_COL ...................... the products column that holds stock.
@@ -44,11 +49,12 @@ CHANGE HERE (values you are most likely to want to change)
 WATCH OUT
     * Only Pending slips can be edited, rejected or deleted. An approved slip
       has already changed stock, so it is immutable history.
-    * A Serviceable return can never exceed: issued quantity minus what was
-      already returned (when linked to an RIS), or the current stock (when
-      returning directly).
-    * quantity_change is POSITIVE (+qty) for Serviceable returns and exactly 0
-      for Unserviceable ones. The stock movement report depends on this.
+    * A return can never exceed: issued quantity minus what was already
+      returned (when linked to an RIS), or the current stock (when returning
+      directly). This applies to BOTH conditions now that both add stock.
+    * quantity_change is POSITIVE (+qty) for both conditions: 'Return' for
+      Serviceable and 'Return-Unserviceable' for broken goods. The stock
+      movement report and the Inventory Returned split depend on the sign.
     * No DDL here: tables are `return` and `return_items`.
 """
 
@@ -167,8 +173,8 @@ def create_return(user_id, return_number, withdraw_id, department, reason, date_
     """
     items_list: [{'product_id':1,'returned_quantity':2,'condition_status':'Serviceable'}, ...]
     withdraw_id: optional reference to an Approved `withdraw` row (kept for traceability).
-    Unserviceable: record only, no stock check.
-    Serviceable: must not exceed issued minus already-returned (linked) or current stock (direct).
+    Both conditions restock, so both obey the same quantity caps: issued minus
+    already-returned (linked) or current stock (direct).
     """
     conn=None; cur=None
     try:
@@ -193,8 +199,8 @@ def create_return(user_id, return_number, withdraw_id, department, reason, date_
                 return False, "Invalid RIS reference."
         else:
             wid=None
-        # Validate items — Unserviceable: record only, no stock check.
-        # Serviceable: must not exceed what was issued (linked) or current stock (direct).
+        # Validate items — both conditions add stock, so both share one rule:
+        # never exceed what was issued (linked) or current stock (direct).
         for it in items_list:
             try:
                 pid=int(it['product_id']); qty=int(it['returned_quantity']); cond=it.get('condition_status','Serviceable')
@@ -208,8 +214,6 @@ def create_return(user_id, return_number, withdraw_id, department, reason, date_
             prod = cur.fetchone()
             if not prod:
                 return False, f"Product {pid} not found."
-            if cond == 'Unserviceable':
-                continue
             cur_stock = int(prod['cur_stock'] or 0)
             if wid:
                 cur.execute("SELECT quantity AS issued_quantity FROM withdraw_items WHERE withdraw_id=%s AND product_id=%s LIMIT 1", (wid, pid))
@@ -268,20 +272,25 @@ def create_return(user_id, return_number, withdraw_id, department, reason, date_
                     VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
                 """, (rid, pid, iname, qty, cond, unit, price, total))
         conn.commit()
-        # Unserviceable items never re-enter stock, so an all-Unserviceable slip
-        # is history the moment it is saved: auto-approve it and log a 0-change
-        # movement per line. (Serviceable slips stay Pending for Admin approval.)
+        # An all-Unserviceable slip is approved the moment it is saved (no
+        # Admin click), and it credits stock like a Serviceable one — broken
+        # goods return to the stockroom too. (Mixed/Serviceable slips stay
+        # Pending for Admin approval.)
         all_unserv = all(it.get('condition_status','Serviceable')=='Unserviceable' for it in items_list)
         if all_unserv:
             cur.execute("UPDATE `return` SET status='Approved', approved_by=%s WHERE return_id=%s", (user_id, rid))
             for it in items_list:
                 pid=int(it['product_id']); qty=int(it['returned_quantity'])
+                cur.execute(f"UPDATE products SET {STOCK_COL} = {STOCK_COL} + %s WHERE product_id=%s", (qty, pid))
+                try:
+                    cur.execute("UPDATE products SET quantity = current_stock WHERE product_id=%s", (pid,))
+                except: pass
                 cur.execute(f"SELECT COALESCE({STOCK_COL},0) AS bal FROM products WHERE product_id=%s", (pid,))
                 bal=int(cur.fetchone()['bal'] or 0)
                 cur.execute("""
                     INSERT INTO stock_movements (product_id, reference_type, reference_id, quantity_change, balance_after, user_id)
-                    VALUES (%s,'Return-Unserviceable',%s,0,%s,%s)
-                """, (pid, rid, bal, user_id))
+                    VALUES (%s,'Return-Unserviceable',%s,%s,%s,%s)
+                """, (pid, rid, qty, bal, user_id))
             conn.commit()
         return True, rid, all_unserv
     except Exception as e:
@@ -399,10 +408,11 @@ def get_return_details(return_id):
             except: pass
 
 def approve_return(return_id, admin_user_id):
-    """Approve a Pending return: restock Serviceable lines, log every line.
+    """Approve a Pending return: restock every line, log every line.
 
     Serviceable   -> current_stock += qty, movement +qty ('Return').
-    Unserviceable -> stock untouched, movement 0 ('Return-Unserviceable').
+    Unserviceable -> current_stock += qty too, movement +qty
+                     ('Return-Unserviceable') so the split stays visible.
     """
     conn=None; cur=None
     try:
@@ -420,27 +430,20 @@ def approve_return(return_id, admin_user_id):
             return False, "No items."
         for it in items:
             pid=int(it['product_id']); qty=int(it['returned_quantity']); cond=it['condition_status']
-            if cond == 'Serviceable':
-                cur.execute(f"UPDATE products SET {STOCK_COL} = {STOCK_COL} + %s WHERE product_id=%s", (qty, pid))
-                try:
-                    cur.execute("UPDATE products SET quantity = current_stock WHERE product_id=%s", (pid,))
-                except: pass
-                cur.execute(f"SELECT COALESCE({STOCK_COL},0) AS bal FROM products WHERE product_id=%s", (pid,))
-                bal=int(cur.fetchone()['bal'] or 0)
-                cur.execute("""
-                    INSERT INTO stock_movements (product_id, reference_type, reference_id, quantity_change, balance_after, user_id)
-                    VALUES (%s,'Return',%s,%s,%s,%s)
-                """, (pid, return_id, qty, bal, admin_user_id))
-            else:
-                cur.execute(f"SELECT COALESCE({STOCK_COL},0) AS bal FROM products WHERE product_id=%s", (pid,))
-                bal=int(cur.fetchone()['bal'] or 0)
-                cur.execute("""
-                    INSERT INTO stock_movements (product_id, reference_type, reference_id, quantity_change, balance_after, user_id)
-                    VALUES (%s,'Return-Unserviceable',%s,0,%s,%s)
-                """, (pid, return_id, bal, admin_user_id))
+            cur.execute(f"UPDATE products SET {STOCK_COL} = {STOCK_COL} + %s WHERE product_id=%s", (qty, pid))
+            try:
+                cur.execute("UPDATE products SET quantity = current_stock WHERE product_id=%s", (pid,))
+            except: pass
+            cur.execute(f"SELECT COALESCE({STOCK_COL},0) AS bal FROM products WHERE product_id=%s", (pid,))
+            bal=int(cur.fetchone()['bal'] or 0)
+            ref_type = 'Return' if cond == 'Serviceable' else 'Return-Unserviceable'
+            cur.execute("""
+                INSERT INTO stock_movements (product_id, reference_type, reference_id, quantity_change, balance_after, user_id)
+                VALUES (%s,%s,%s,%s,%s,%s)
+            """, (pid, ref_type, return_id, qty, bal, admin_user_id))
         cur.execute("UPDATE `return` SET status='Approved', approved_by=%s WHERE return_id=%s", (admin_user_id, return_id))
         conn.commit()
-        return True, f"Return {header['return_number']} approved. Serviceable items restocked."
+        return True, f"Return {header['return_number']} approved. All items restocked."
     except Exception as e:
         if conn:
             try: conn.rollback()
@@ -535,8 +538,6 @@ def update_return(return_id, department, reason, date_returned, items_list, user
             prod = cur.fetchone()
             if not prod:
                 return False, f"Product {pid} not found."
-            if cond == 'Unserviceable':
-                continue
             cur_stock = int(prod['cur_stock'] or 0)
             if wid:
                 cur.execute("SELECT quantity AS issued_quantity FROM withdraw_items WHERE withdraw_id=%s AND product_id=%s LIMIT 1", (wid, pid))
@@ -600,12 +601,16 @@ def update_return(return_id, department, reason, date_returned, items_list, user
             cur.execute("UPDATE `return` SET status='Approved', approved_by=%s WHERE return_id=%s", (approver, return_id))
             for it in items_list:
                 pid=int(it['product_id']); qty=int(it['returned_quantity'])
+                cur.execute(f"UPDATE products SET {STOCK_COL} = {STOCK_COL} + %s WHERE product_id=%s", (qty, pid))
+                try:
+                    cur.execute("UPDATE products SET quantity = current_stock WHERE product_id=%s", (pid,))
+                except: pass
                 cur.execute(f"SELECT COALESCE({STOCK_COL},0) AS bal FROM products WHERE product_id=%s", (pid,))
                 bal=int((cur.fetchone() or {}).get('bal') or 0)
                 cur.execute("""
                     INSERT INTO stock_movements (product_id, reference_type, reference_id, quantity_change, balance_after, user_id)
-                    VALUES (%s,'Return-Unserviceable',%s,0,%s,%s)
-                """, (pid, return_id, bal, approver))
+                    VALUES (%s,'Return-Unserviceable',%s,%s,%s,%s)
+                """, (pid, return_id, qty, bal, approver))
             conn.commit()
         return True, return_id, all_unserv
     except Exception as e:

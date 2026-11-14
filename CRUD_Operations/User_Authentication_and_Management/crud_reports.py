@@ -394,7 +394,8 @@ def get_merged_comparison(pr_ids):
 #   IAR                   receipt, positive quantity_change
 #   Withdrawal            issuance, negative
 #   Return                restock, positive
-#   Return-Unserviceable  record-only, quantity_change = 0
+#   Return-Unserviceable  broken goods back to the stockroom, also positive
+#                         (record-only with 0 before 2026-11-14)
 # It is the only place a running balance survives, so the ledger report reads
 # it directly instead of replaying `items`.
 

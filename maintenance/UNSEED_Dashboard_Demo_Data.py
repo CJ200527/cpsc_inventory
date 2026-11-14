@@ -156,8 +156,8 @@ def main():
     os.remove(MANIFEST)
     print("")
     print("RESULT: database restored. Manifest cleared.")
-    print("If anything looks off, the full dump is still at")
-    print("  maintenance/backups/pre_demo_seed_2026-10-17.sql")
+    print("If anything looks off, the dump taken before the seed is in")
+    print("  maintenance/backups/  (pre_demo_seed_<date>.sql)")
     return 0
 
 

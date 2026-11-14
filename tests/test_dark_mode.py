@@ -416,7 +416,7 @@ class JsStateColourTests(unittest.TestCase):
     def test_theme_aware_scripts_are_cache_busted(self):
         self.assertIn("js/pr_logic.js') }}?v=6",
                       read(ADMIN_DIR / "admin_pr_management.html"))
-        self.assertIn("js/delivery_logic.js') }}?v=5",
+        self.assertIn("js/delivery_logic.js') }}?v=7",
                       read(ADMIN_DIR / "admin_delivery_dashboard.html"))
 
 
@@ -437,7 +437,7 @@ class ChartThemeTests(unittest.TestCase):
         for path in (ADMIN_DIR / "admin_dashboard.html",
                      STAFF_DIR / "staff_dashboard.html"):
             with self.subTest(template=path.name):
-                self.assertIn("js/dashboard_charts.js') }}?v=6", read(path))
+                self.assertIn("js/dashboard_charts.js') }}?v=8", read(path))
 
     def test_no_static_light_ink_survives_in_the_draw_paths(self):
         self.assertNotIn("color: INK", self.text)

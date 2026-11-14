@@ -147,8 +147,8 @@
                 </tr>
             </tfoot>
         </table>
-        {% if has_serviceable %}
-        <div class="cond-note">Note: Serviceable items are restocked to inventory upon approval.</div>
+        {% if restock_note %}
+        <div class="cond-note">Note: every line on this slip is restocked to inventory — Serviceable on approval, Unserviceable on save.</div>
         {% endif %}
         <div class="foot-grid">
             <div class="col">

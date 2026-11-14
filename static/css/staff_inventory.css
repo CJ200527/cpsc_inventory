@@ -248,3 +248,101 @@
             user-select: none !important;
         }
     
+
+
+        /* ============================================================
+           FLOW COLUMNS + RETURNED FILTER (2026-11-14)
+           Delivered / Withdrawn / Returned are read from the signed
+           stock_movements ledger per product. Every colour resolves
+           through a --dk-* token with the light value as fallback, so
+           this works in both themes without a dark-theme.css rule.
+           ============================================================ */
+        .active-filter-bar { display: flex; align-items: center; }
+
+        .active-filter-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 8px 6px 12px;
+            border-radius: 999px;
+            background: var(--dk-surface-2, #eaf4fb);
+            border: 1px solid var(--dk-border-soft, #cfe4f2);
+            color: var(--dk-text, #0d47a1);
+            font-size: 12px;
+            font-weight: 600;
+            line-height: 1;
+        }
+        .active-filter-chip .act-icon {
+            width: 14px;
+            height: 14px;
+            color: var(--dk-sky-text, #0277bd);
+            flex-shrink: 0;
+        }
+        .chip-clear {
+            padding: 4px 10px;
+            border-radius: 999px;
+            border: 1px solid var(--dk-sky, #53c5f1);
+            background: transparent;
+            color: var(--dk-sky-text, #0277bd);
+            font-size: 11px;
+            font-weight: 700;
+            text-decoration: none;
+            line-height: 1;
+            transition: background-color .15s ease, color .15s ease;
+        }
+        .chip-clear:hover {
+            background: var(--dk-sky, #53c5f1);
+            border-color: transparent;
+            color: #ffffff;
+        }
+
+        th.flow-col, td.flow-col { text-align: center; }
+        th.flow-col { width: 96px; }
+        .flow-num {
+            font-weight: 700;
+            color: var(--dk-strong, #0d233a);
+            font-variant-numeric: tabular-nums;
+        }
+        .flow-num.is-zero { font-weight: 500; color: var(--dk-muted, #9aa7b2); }
+
+        .flow-link {
+            display: inline-block;
+            min-width: 24px;
+            padding: 1px 8px;
+            border-radius: 999px;
+            background: var(--dk-hover, #e1f3fe);
+            border: 1px solid var(--dk-border, #b6dcf5);
+            color: var(--dk-sky-text, #0277bd);
+            font-weight: 700;
+            text-decoration: none;
+            font-variant-numeric: tabular-nums;
+            transition: background-color .15s ease, color .15s ease;
+        }
+        .flow-link:hover {
+            background: var(--dk-sky, #53c5f1);
+            border-color: transparent;
+            color: #ffffff;
+        }
+        /* The product code is the ONLY cell that opens the history window. */
+        .prd-link {
+            padding: 0;
+            border: 0;
+            background: none;
+            font: inherit;
+            font-weight: 700;
+            color: var(--dk-sky-text, #0277bd);
+            cursor: pointer;
+            text-decoration: underline dotted;
+            text-underline-offset: 3px;
+            font-variant-numeric: tabular-nums;
+        }
+        .prd-link:hover { color: var(--dk-strong, #0d233a); text-decoration-style: solid; }
+        .prd-link:focus-visible { outline: 2px solid var(--dk-sky, #53c5f1); outline-offset: 2px; border-radius: 4px; }
+        .unserv-note {
+            display: block;
+            margin-top: 2px;
+            font-size: 10.5px;
+            font-weight: 600;
+            color: var(--dk-amber, #bf360c);
+            white-space: nowrap;
+        }

@@ -100,8 +100,15 @@
             fetch('/delivery/get_next_iar').then(r=>r.json()).then(dt=>{
                 if(iarEl){ if(dt.iar_number){ iarEl.value=dt.iar_number; iarEl.classList.add('has-content'); } else iarEl.placeholder='Auto-generated'; }
             }).catch(()=>{ if(iarEl) iarEl.placeholder='Auto-generated'; });
+            // Header fields are filled from the picked delivery, so a fresh open
+            // must not show the previous delivery's supplier/PO while loading.
+            const clearField=(sel)=>{ const el=document.querySelector('#receive-form '+sel); if(el){ el.value=''; el.classList.remove('has-content'); } };
+            clearField('input[name="supplier_name"]');
+            clearField('input[name="po_reference_number"]');
+            clearField('input[name="po_date"]');
             const sInput=document.getElementById('pr-smart-search'); if(sInput){ sInput.value=''; sInput.classList.remove('has-content'); }
             const sHidden=document.getElementById('pr-id-hidden'); if(sHidden) sHidden.value='';
+            const dHidden=document.getElementById('delivery-id-hidden'); if(dHidden) dHidden.value='';
             const sList=document.getElementById('pr-dropdown-list'); if(sList){ sList.innerHTML=''; sList.classList.add('hidden'); }
             document.getElementById('receive-no-results').classList.add('hidden');
             const tbody=document.getElementById('delivery-items-tbody'); if(tbody) tbody.innerHTML='';
@@ -109,12 +116,14 @@
             const ph=document.getElementById('delivery-items-empty'); if(ph) ph.style.display='';
         }
         function closeReceiveModal(){ document.getElementById('receive-modal').classList.add('hidden'); }
-        /* Smart PR dropdown: typable field filtering the hidden server-rendered options. */
+        /* Smart PR dropdown: typable field filtering the hidden server-rendered
+           options. Since 2026-11-14 the options are DELIVERIES awaiting an IAR,
+           so each entry carries data-did (the DR) beside data-pid (its PR). */
         function prDropdownData(){
             const sel=document.getElementById('pr-select');
             if(!sel) return [];
             return [...sel.options].filter(o=>o.value).map(o=>({
-                id:o.value, pr:o.dataset.pr||o.text, req:o.dataset.req||'',
+                id:o.value, did:o.dataset.did||'', pr:o.dataset.pr||o.text, req:o.dataset.req||'',
                 status:o.dataset.status||'', total:parseFloat(o.dataset.total||0)
             }));
         }
@@ -144,7 +153,7 @@
                 if(noRes) noRes.classList.add('hidden');
                 list.innerHTML=hits.map(p=>{
                     const sub=[p.status, lastNameOf(p.req)].filter(Boolean).map(escHtml).join(' | ');
-                    return `<div class="custom-dropdown-item" data-pid="${p.id}" data-pr="${escHtml(p.pr)}" onmousedown="selectPRItem(this)">`
+                    return `<div class="custom-dropdown-item" data-pid="${p.id}" data-did="${escHtml(p.did)}" data-pr="${escHtml(p.pr)}" onmousedown="selectPRItem(this)">`
                     +`<span class="cd-text"><span class="cd-name">${escHtml(shortDelNum(p.pr))}</span>`
                     +`<span class="cd-specs">${sub || '&nbsp;'}</span></span>`
                     +`<span class="cd-price">₱ ${Number(p.total||0).toLocaleString('en-US',{minimumFractionDigits:2, maximumFractionDigits:2})}</span></div>`;}).join('');
@@ -169,9 +178,14 @@
             const hidden=document.getElementById('pr-id-hidden');
             if(input){ input.value=el.dataset.pr||''; input.classList.toggle('has-content',(input.value||'').trim()!==''); }
             if(hidden) hidden.value=el.dataset.pid||'';
+            const didEl=document.getElementById('delivery-id-hidden');
+            if(didEl) didEl.value=el.dataset.did||'';
             const noRes=document.getElementById('receive-no-results');
             if(noRes) noRes.classList.add('hidden');
-            if(el.dataset.pid) loadPRForDelivery(el.dataset.pid);
+            // A DR is the normal path; a PR with no DR keeps the legacy PR-direct load.
+            if(el.dataset.did){
+                if(typeof loadDeliveryForIar==='function') loadDeliveryForIar(el.dataset.did);
+            } else if(el.dataset.pid) loadPRForDelivery(el.dataset.pid);
         }
         function loadPRForDelivery(prId){
             if(!prId) return;
@@ -202,13 +216,56 @@
                 if(!tbody.children.length && ph) ph.style.display='';
             }).catch(()=>{ tbody.innerHTML='<tr><td colspan="7" style="text-align:center;color:#c62828;">Failed to load PR items.</td></tr>'; });
         }
+        /* Fill the IAR form from a DELIVERY (the normal path since 2026-11-14).
+           The deliverable PRs already carry the supply-office header, so the
+           supplier / PO fields arrive pre-filled; the accepted quantity per row
+           is capped by what THAT delivery actually handed over. */
+        function loadDeliveryForIar(deliveryId){
+            if(!deliveryId) return;
+            const tbody=document.getElementById('delivery-items-tbody');
+            const ph=document.getElementById('delivery-items-empty');
+            if(!tbody) return;
+            tbody.innerHTML='<tr><td colspan="7" style="text-align:center;padding:12px;color:#888;">Loading delivered items…</td></tr>';
+            if(ph) ph.style.display='none';
+            fetch('/delivery-receipt/details/'+deliveryId).then(r=>r.json()).then(d=>{
+                if(d.error){ tbody.innerHTML='<tr><td colspan="7" style="text-align:center;color:#c62828;">'+escHtml(d.error)+'</td></tr>'; if(ph) ph.style.display=''; return; }
+                const h=d.header||{};
+                const setVal=(sel,val)=>{
+                    const el=document.querySelector('#receive-form '+sel);
+                    if(!el) return;
+                    el.value=val||'';
+                    el.classList.toggle('has-content', String(el.value).trim()!=='');
+                };
+                setVal('input[name="supplier_name"]', h.supplier_name);
+                setVal('input[name="po_reference_number"]', h.po_number);
+                if(h.po_date) setVal('input[name="po_date"]', String(h.po_date).slice(0,10));
+                tbody.innerHTML='';
+                (d.items||[]).forEach(item=>{
+                    const deliveredQty = parseInt(item.quantity||0);
+                    const unitPrice = Number(item.price||0);
+                    const tr=document.createElement('tr');
+                    tr.innerHTML=`
+                        <td class="readonly-cell"><strong>${escHtml(item.item_name)}</strong><br><small>${escHtml(item.details||'')} ${item.size? '('+escHtml(item.size)+')':''}</small><input type="hidden" name="product_id[]" value="${item.product_id}"></td>
+                        <td class="readonly-cell" style="text-align:center;">${escHtml(item.category||'-')}</td>
+                        <td class="readonly-cell" style="text-align:center;">${escHtml(item.unit||'pcs')}</td>
+                        <td style="text-align:center;"><input type="number" name="unit_price[]" class="form-control delivery-unit-price effect-21" min="0" step="0.01" value="${unitPrice.toFixed(2)}" data-est-price="${unitPrice.toFixed(2)}" title="Actual invoice unit price — pre-filled from the delivery" oninput="recalcDeliveryTbody('delivery-items-tbody','delivery-total-price')" style="width:95px;border:1.5px solid #d0dbe5;background:transparent;text-align:center;"></td>
+                        <td class="readonly-cell" style="font-weight:700;text-align:center;">${deliveredQty}</td>
+                        <td style="text-align:center;"><input type="number" name="received_quantity[]" class="effect-21" min="0" max="${deliveredQty}" placeholder="0" style="width:75px;padding:6px;border:1.5px solid #d0dbe5;border-radius:6px;background:transparent;text-align:center;" oninput="if(parseInt(this.value||0)>${deliveredQty}){this.setCustomValidity('Exceeds delivered ${deliveredQty}'); this.reportValidity();}else{this.setCustomValidity('');}recalcDeliveryTbody('delivery-items-tbody','delivery-total-price');"></td>
+                        <td class="readonly-cell delivery-row-total" style="font-weight:700;">₱ 0.00</td>
+                    `;
+                    tbody.appendChild(tr);
+                });
+                recalcDeliveryTbody('delivery-items-tbody','delivery-total-price');
+                if(!tbody.children.length && ph) ph.style.display='';
+            }).catch(()=>{ tbody.innerHTML='<tr><td colspan="7" style="text-align:center;color:#c62828;">Failed to load the delivery.</td></tr>'; });
+        }
         /* Receive rules. CHANGE HERE: these messages are what the user sees.
            Blank or 0 units is allowed on a row (a partial shipment); at least
            one row must be above 0. The server validates the same rules again. */
         function validateReceiveForm(){
-            // A PR must be picked from the smart dropdown first.
+            // A delivery must be picked from the smart dropdown first.
             const prHidden=document.getElementById('pr-id-hidden');
-            if(!prHidden || !prHidden.value){ notifyErr('Please select a dual-approved PR.'); return false; }
+            if(!prHidden || !prHidden.value){ notifyErr('Please select a delivery awaiting an IAR.'); return false; }
             // Blank or 0 = zero arriving units for that row (partial shipment); both are valid.
             if(!validateDeliveryDate(iarDateInput('#receive-form'))) return false;
             if(!validatePODate(document.querySelector('#receive-form input[name="po_date"]'))) return false;

@@ -19,6 +19,8 @@ DB_NAME = "production_inventory_db"
 
 # Transaction tables wiped by this script (`users` and `products` are kept).
 CLEAR_TABLES = [
+    "delivery_items",
+    "delivery",
     "pr_items",
     "purchase_requests",
     "iar_items",
