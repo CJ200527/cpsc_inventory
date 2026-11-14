@@ -45,7 +45,7 @@
     <title>CPSC Inventory - Audit Log</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/action-icons.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/modals.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/user_management.css') }}?v=2">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/user_management.css') }}?v=4">
     <!-- GLASS THEME (remove this line to revert to the flat theme) -->
     <link rel="preload" as="image" href="{{ url_for('static', filename='cpsc_bg.jpg') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/table_sticky.css') }}?v=2">
@@ -143,10 +143,11 @@
 
         <div class="dashboard-container">
 
-            <!-- ROW 0: Audit KPI cards (whole table, never filtered) -->
+            <!-- ROW 0: Audit KPI cards. Each card is also a shortcut into the
+                 matching filter, so the strip and the table always agree. -->
             <section class="dashboard-card-container transparent-section">
                 <div class="cards-grid">
-                    <div class="metric-card">
+                    <a href="{{ url_for('admin_audit_log') }}" class="metric-card" title="Show every event">
                         <div class="metric-main">
                             <div class="metric-icon-box"><span class="metric-badge badge-blue"><svg class="kpi-icon" aria-hidden="true"><use href="#k-checks"/></svg></span></div>
                             <div class="metric-text">
@@ -155,8 +156,8 @@
                             </div>
                         </div>
                         <div class="metric-sub">Every recorded event</div>
-                    </div>
-                    <div class="metric-card">
+                    </a>
+                    <a href="{{ url_for('admin_audit_log', period='today') }}" class="metric-card" title="Show today's events">
                         <div class="metric-main">
                             <div class="metric-icon-box"><span class="metric-badge badge-green"><svg class="kpi-icon" aria-hidden="true"><use href="#k-check"/></svg></span></div>
                             <div class="metric-text">
@@ -165,8 +166,8 @@
                             </div>
                         </div>
                         <div class="metric-sub">Events since midnight</div>
-                    </div>
-                    <div class="metric-card">
+                    </a>
+                    <a href="{{ url_for('admin_audit_log', period='7d') }}" class="metric-card" title="Show the last 7 days">
                         <div class="metric-main">
                             <div class="metric-icon-box"><span class="metric-badge badge-amber"><svg class="kpi-icon" aria-hidden="true"><use href="#k-pending"/></svg></span></div>
                             <div class="metric-text">
@@ -175,8 +176,18 @@
                             </div>
                         </div>
                         <div class="metric-sub">Rolling week</div>
-                    </div>
-                    <div class="metric-card">
+                    </a>
+                    <a href="{{ url_for('admin_audit_log', category='data') }}" class="metric-card" title="Show data changes only">
+                        <div class="metric-main">
+                            <div class="metric-icon-box"><span class="metric-badge badge-purple"><svg class="kpi-icon" aria-hidden="true"><use href="#k-movement"/></svg></span></div>
+                            <div class="metric-text">
+                                <div class="metric-title">Data Changes</div>
+                                <div class="metric-value">{{ audit_kpi.changes | default(0) }}</div>
+                            </div>
+                        </div>
+                        <div class="metric-sub">Records created or edited</div>
+                    </a>
+                    <a href="{{ url_for('admin_audit_log', event='failed') }}" class="metric-card" title="Show failed sign-ins only">
                         <div class="metric-main">
                             <div class="metric-icon-box"><span class="metric-badge badge-red"><svg class="kpi-icon" aria-hidden="true"><use href="#k-reject"/></svg></span></div>
                             <div class="metric-text">
@@ -185,7 +196,7 @@
                             </div>
                         </div>
                         <div class="metric-sub">Rejected logins on record</div>
-                    </div>
+                    </a>
                 </div>
             </section>
 
@@ -194,7 +205,7 @@
                 <form method="GET" action="/admin/audit" class="search-form" id="filter-form">
                     <div class="search-input-box fx21-field">
                         <span class="search-ico"><svg class="act-icon" aria-hidden="true"><use href="#i-view"/></svg></span>
-                        <input type="text" name="search" class="effect-21" value="{{ search }}" placeholder="Search user, action, path, detail, or IP" autocomplete="off">
+                        <input type="text" name="search" class="effect-21" value="{{ search }}" placeholder="Search user, what happened, record, or detail" autocomplete="off">
                         <span class="focus-border"><i></i></span>
                     </div>
                     <button type="submit" class="icon-btn">Search</button>
@@ -207,6 +218,7 @@
                         <div class="filter-panel">
                             <form method="GET" action="/admin/audit">
                                 <input type="hidden" name="search" value="{{ search }}">
+                                <input type="hidden" name="event" value="{{ event }}">
                                 <div class="filter-panel-head"><span class="filter-panel-title">Filters</span><a class="filter-clear-link" href="{{ '/admin/audit?search=' + search if search else '/admin/audit' }}">Clear</a></div>
                                 <div class="filter-field">
                                     <label for="fPeriod-audit">Period</label>
@@ -245,11 +257,10 @@
                             <th>When</th>
                             <th>User</th>
                             <th>Role</th>
-                            <th>Action</th>
-                            <th>Record</th>
+                            <th>What happened</th>
+                            <th>Record affected</th>
                             <th>Detail</th>
-                            <th>IP</th>
-                            <th>Status</th>
+                            <th>Result</th>
                             <th>View</th>
                         </tr>
                     </thead>
@@ -260,19 +271,14 @@
                                 <td>{{ a.created_at|ph_datetime }}</td>
                                 <td><strong>{{ a.username or '—' }}</strong></td>
                                 <td>{{ a.role or '—' }}</td>
-                                <td title="{{ a.action }}">{{ a.action_label }}</td>
+                                <td>{{ a.action_label }}</td>
                                 <td>{{ a.entity_label }}{% if a.entity_id %} #{{ a.entity_id }}{% endif %}</td>
                                 <td>{% if a.detail %}<span title="{{ a.detail }}">{{ a.detail[:90] }}{% if a.detail|length > 90 %}…{% endif %}</span>{% else %}—{% endif %}</td>
-                                <td>{{ a.ip or '—' }}</td>
                                 <td>
                                     {% if a.status is none %}
                                         —
-                                    {% elif a.status >= 400 %}
-                                        <span class="badge badge-rejected">{{ a.status }}</span>
-                                    {% elif a.status >= 300 %}
-                                        <span class="badge badge-pending">{{ a.status }}</span>
                                     {% else %}
-                                        <span class="badge badge-approved">{{ a.status }}</span>
+                                        <span class="badge badge-{{ a.status_tone }}" title="Response code {{ a.status }}">{{ a.status_label }}</span>
                                     {% endif %}
                                 </td>
                                 <td>
@@ -289,6 +295,7 @@
                                                 data-ip="{{ a.ip or '—' }}"
                                                 data-method="{{ a.method or '—' }}"
                                                 data-path="{{ a.path or '—' }}"
+                                                data-result="{{ a.status_label }}"
                                                 data-status="{{ a.status if a.status is not none else '—' }}"
                                                 onclick="openAuditModal(this)"><svg class="act-icon" aria-hidden="true"><use href="#i-view"/></svg></button>
                                     </div>
@@ -297,7 +304,7 @@
                             {% endfor %}
                         {% else %}
                             <tr>
-                                <td colspan="9" style="text-align: center; color: #888; padding: 25px;">
+                                <td colspan="8" style="text-align: center; color: #888; padding: 25px;">
                                     No audit events match these filters.
                                 </td>
                             </tr>
@@ -319,19 +326,27 @@
                 <h3>Audit Event <span id="ad-id" style="font-size:13px;color:#6b7d8f;"></span></h3>
             </div>
             <div style="max-height:60vh;overflow:auto;font-size:12.5px;">
-                <div style="display:grid;grid-template-columns:130px minmax(0,1fr);gap:8px 12px;background:#f8fcff;border:1px solid #e2f0fb;border-radius:8px;padding:14px;word-break:break-word;">
+                <div class="audit-plain" style="background:#f8fcff;border:1px solid #e2f0fb;">
                     <strong>When</strong><span id="ad-time">—</span>
                     <strong>User</strong><span id="ad-user">—</span>
                     <strong>Role</strong><span id="ad-role">—</span>
-                    <strong>Action</strong><span id="ad-action">—</span>
-                    <strong>Endpoint</strong><span id="ad-action-raw" style="font-family:monospace;font-size:11.5px;">—</span>
-                    <strong>Record</strong><span id="ad-entity">—</span>
+                    <strong>What happened</strong><span id="ad-action">—</span>
+                    <strong>Record affected</strong><span id="ad-entity">—</span>
                     <strong>Detail</strong><span id="ad-detail" style="white-space:pre-wrap;">—</span>
-                    <strong>IP address</strong><span id="ad-ip">—</span>
-                    <strong>Method</strong><span id="ad-method">—</span>
-                    <strong>Path</strong><span id="ad-path" style="font-family:monospace;font-size:11.5px;">—</span>
-                    <strong>Status</strong><span id="ad-status">—</span>
+                    <strong>Result</strong><span id="ad-result">—</span>
                 </div>
+                <!-- Kept for whoever maintains the system: the plain fields above
+                     are all an office admin needs to read. -->
+                <details class="audit-tech" id="ad-tech">
+                    <summary>Technical details (for IT support)</summary>
+                    <div class="audit-plain" style="background:#f8fcff;border:1px solid #e2f0fb;">
+                        <strong>System action</strong><span id="ad-action-raw" class="audit-mono">—</span>
+                        <strong>Request type</strong><span id="ad-method">—</span>
+                        <strong>Page address</strong><span id="ad-path" class="audit-mono">—</span>
+                        <strong>IP address</strong><span id="ad-ip">—</span>
+                        <strong>Response code</strong><span id="ad-status">—</span>
+                    </div>
+                </details>
             </div>
             <div class="modal-buttons" style="justify-content:flex-end;">
                 <button type="button" class="btn-modal-cancel" onclick="closeAuditModal()">Close</button>

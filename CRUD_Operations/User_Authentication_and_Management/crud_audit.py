@@ -16,8 +16,10 @@ WHO CALLS IT
 FUNCTION MAP (top to bottom)
     ensure_audit_table()  -> creates `audit_log` once at startup (safe to re-run)
     record_event()        -> appends ONE row; never raises
-    _action_label()       -> "admin_approve_user_action" -> "Admin approve user"
+    _action_label()       -> "admin_approve_user_action" -> "Approved a user account"
     _entity_label()       -> "pr_id" -> "Purchase request"
+    _status_label()       -> 302 -> "Done" (403 "Blocked", 500 "Failed")
+    _status_tone()        -> 302 -> "approved" (badge colour for the word)
     _clip()               -> trims a value to the column width before INSERT
     _audit_where()        -> builds the shared WHERE clause for every read
     get_audit_rows()      -> newest-first rows (with friendly labels added)
@@ -33,6 +35,12 @@ CHANGE HERE
     * how many rows a module modal shows        -> `_MODULE_AUDIT_LIMIT` in App.py
 
 WATCH OUT
+    * The label maps carry NO endpoint names, HTTP verbs or status codes —
+      that wording is for office staff. The raw action/path/method/IP/code
+      still travel beside the label for the "Technical details" panel.
+    * `_audit_where()` searches the plain labels too: a term that matches a
+      label adds an `action = <key>` arm, so typing "approved a purchase
+      request" finds rows the raw action key would never match.
     * `record_event()` MUST never raise. A failed log write must never turn a
       successful approval into a 500 error — every path in it catches and prints.
     * The audit trail is append-only: nothing in this file issues UPDATE or
@@ -72,14 +80,68 @@ CREATE TABLE IF NOT EXISTS audit_log (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
 """
 
-# CHANGE HERE: the friendly wording shown in the viewer's Action column.
-# Anything not listed is auto-prettified from the action name, so this list only
-# needs the events you want to phrase yourself.
+# CHANGE HERE: the plain wording shown in the viewer's "What happened" column.
+# These are read by office staff, not developers, so keep endpoints, method
+# names, CSV and status codes out of the sentence — the raw values still
+# travel beside the label for the Technical details panel. Anything not listed
+# is auto-prettified from the action name, so a NEW route is readable without
+# touching this table (just less polished).
 _AUDIT_ACTION_LABELS = {
+    # Sign-in and account self-service
     "auth.login.success": "Signed in",
     "auth.login.failed": "Sign-in failed",
-    "auth.login.throttled": "Sign-in throttled",
+    "auth.login.throttled": "Too many sign-in attempts",
     "auth.logout": "Signed out",
+    "login": "Signed in",
+    "logout": "Signed out",
+    "forgot_password": "Requested a password reset",
+    "register": "Submitted a sign-up request",
+    "settings_change_password": "Changed their password",
+    # Own profile / system settings
+    "admin_settings": "Changed the system settings",
+    "admin_settings_profile": "Updated their own profile",
+    "admin_settings_profile_photo": "Changed their profile photo",
+    # Purchase requests
+    "add_pr_action": "Created a purchase request",
+    "update_pr_action": "Edited a purchase request",
+    "approve_pr_action": "Approved a purchase request",
+    "reject_pr_action": "Rejected a purchase request",
+    "po_approve_pr_action": "Approved a purchase request (procurement step)",
+    "po_reject_pr_action": "Rejected a purchase request (procurement step)",
+    "delete_pr_action": "Deleted a purchase request",
+    "pr_import_upload": "Checked a purchase request import file",
+    "pr_import_confirm": "Imported purchase requests",
+    # Delivery receipts and IARs
+    "create_delivery_receipt_action": "Recorded a delivery receipt",
+    "delete_delivery_receipt_action": "Deleted a delivery receipt",
+    "create_delivery_action": "Recorded an inspection and acceptance report (IAR)",
+    "approve_delivery_action": "Approved an IAR and added the stock",
+    "complete_delivery_action": "Completed an IAR and added the remaining stock",
+    "delete_delivery_action": "Deleted an IAR",
+    # Withdrawals (RIS)
+    "create_withdrawal_action": "Created a requisition and issue slip (RIS)",
+    "update_withdraw_action": "Edited a requisition and issue slip (RIS)",
+    "approve_withdrawal_action": "Approved a withdrawal and released the stock",
+    "reject_withdrawal_action": "Rejected a withdrawal",
+    "delete_withdrawal_action": "Deleted a withdrawal",
+    # Returns
+    "create_return_action": "Recorded a return",
+    "update_return_action": "Edited a return",
+    "approve_return_action": "Approved a return and restored the stock",
+    "reject_return_action": "Rejected a return",
+    "delete_return_action": "Deleted a return",
+    # Products
+    "admin_add_product": "Added a product",
+    "admin_update_product": "Edited a product",
+    "admin_delete_product": "Deleted a product",
+    # User accounts
+    "admin_approve_user_action": "Approved a user account",
+    "admin_reject_user_action": "Rejected a user account",
+    "admin_deactivate_user_action": "Deactivated a user account",
+    "admin_update_user_action": "Edited a user account",
+    "admin_delete_user_action": "Deleted a user account",
+    # Reports
+    "reports.export.csv": "Downloaded a report as a spreadsheet",
 }
 
 _AUDIT_ENTITY_LABELS = {
@@ -91,11 +153,21 @@ _AUDIT_ENTITY_LABELS = {
     "product_id": "Product",
     "target_id": "Record",
     "user_id": "User",
+    "report": "Report",
 }
+
+# `delivery_id` renders as two different words depending on the action, so the
+# search feed names both — typing "delivery" or "receipt" finds the same rows.
+_AUDIT_ENTITY_SEARCH_LABELS = dict(_AUDIT_ENTITY_LABELS,
+                                   delivery_id="IAR delivery receipt")
 
 
 def _action_label(action):
-    """Human caption for an audit action, e.g. `admin_approve_user_action`."""
+    """Human caption for an audit action, e.g. `admin_approve_user_action`.
+
+    Plain English for office staff: no endpoint names, no HTTP method names.
+    Anything missing from the table still degrades to a readable phrase.
+    """
     raw = (action or "").strip()
     if not raw:
         return "—"
@@ -105,9 +177,46 @@ def _action_label(action):
     return text.replace("_", " ").replace(".", " ").strip().capitalize() or raw
 
 
-def _entity_label(entity):
+def _entity_label(entity, action=""):
+    """Plain caption for the record an event touched.
+
+    `delivery_id` names two different documents (the delivery receipt and the
+    IAR), so the action decides which one the reader is looking at.
+    """
     raw = (entity or "").strip()
+    if raw == "delivery_id":
+        action = (action or "").strip()
+        return "Delivery receipt" if "delivery_receipt" in action else "IAR"
     return _AUDIT_ENTITY_LABELS.get(raw, raw.replace("_", " ").capitalize() or "—")
+
+
+# CHANGE HERE: the words shown in the Result column. The numeric code is never
+# printed in the table — it follows the event into the detail modal so the
+# trail stays complete for whoever needs it.
+def _status_label(status):
+    """Plain word for a response status: Done / Blocked / Failed."""
+    try:
+        code = int(status)
+    except (TypeError, ValueError):
+        return "—"
+    if code >= 500:
+        return "Failed"
+    if code >= 400:
+        return "Blocked"
+    return "Done"
+
+
+def _status_tone(status):
+    """Badge tone for `_status_label` (badge-approved/-pending/-rejected)."""
+    try:
+        code = int(status)
+    except (TypeError, ValueError):
+        return ""
+    if code >= 500:
+        return "rejected"
+    if code >= 400:
+        return "pending"
+    return "approved"
 
 
 
@@ -202,6 +311,9 @@ PERIODS = ("all", "today", "7d", "30d")
 # CHANGE HERE: the category tabs offered on /admin/audit. Same rule — add the
 # name here and a branch in `_audit_where`.
 CATEGORIES = ("all", "auth", "data")
+# The single-event shortcut the "Failed Sign-ins" KPI card applies. `failed`
+# means the SIGN-IN failure family only; the word never reaches SQL.
+EVENTS = ("all", "failed")
 
 # One entry per working module. `paths` are matched as `path = X OR path LIKE
 # 'X/%'`; a bare prefix LIKE would make `/pr` capture `/products`.
@@ -236,7 +348,8 @@ def get_area_label(area):
     return (AUDIT_AREAS.get(area) or {}).get("label", "")
 
 
-def _audit_where(search="", period="all", category="all", area="", hide_auth=False):
+def _audit_where(search="", period="all", category="all", area="",
+                 hide_auth=False, event="all"):
     """Build the shared WHERE clause; unknown values degrade to All.
 
     Filter validation lives here so every reader — the admin page, the module
@@ -245,6 +358,7 @@ def _audit_where(search="", period="all", category="all", area="", hide_auth=Fal
     """
     period = period if period in PERIODS else "all"
     category = category if category in CATEGORIES else "all"
+    event = event if event in EVENTS else "all"
     where = []
     params = []
     # CHANGE HERE: how far back "Last 7 days" / "Last 30 days" really reach.
@@ -261,6 +375,9 @@ def _audit_where(search="", period="all", category="all", area="", hide_auth=Fal
     elif category == "data":
         where.append("action NOT LIKE %s")
         params.append("auth.%")
+    if event == "failed":
+        where.append("action = %s")
+        params.append("auth.login.failed")
     spec = AUDIT_AREAS.get(area or "")
     if spec:
         terms = []
@@ -277,14 +394,28 @@ def _audit_where(search="", period="all", category="all", area="", hide_auth=Fal
     term = (search or "").strip()
     if term:
         like = f"%{term}%"
-        where.append("(username LIKE %s OR action LIKE %s OR path LIKE %s "
-                     "OR detail LIKE %s OR entity_id LIKE %s OR ip LIKE %s)")
+        needle = term.lower()
+        pieces = ["username LIKE %s", "action LIKE %s", "path LIKE %s",
+                  "detail LIKE %s", "entity_id LIKE %s", "ip LIKE %s"]
         params.extend([like] * 6)
+        # The screen shows plain labels, so a search for the words a reader can
+        # actually SEE must also reach the stored action / entity key. Both
+        # maps are module constants, so nothing from the request reaches SQL
+        # except as a parameter.
+        for key, label in _AUDIT_ACTION_LABELS.items():
+            if needle in label.lower():
+                pieces.append("action = %s")
+                params.append(key)
+        for key, label in _AUDIT_ENTITY_SEARCH_LABELS.items():
+            if needle in label.lower():
+                pieces.append("entity = %s")
+                params.append(key)
+        where.append("(" + " OR ".join(pieces) + ")")
     return ((" WHERE " + " AND ".join(where)) if where else ""), params
 
 
 def get_audit_rows(search="", period="all", category="all", area="",
-                   hide_auth=False, limit=None):
+                   hide_auth=False, limit=None, event="all"):
     """Read the audit trail, newest first. Never raises; returns [] on failure.
 
     Filters are validated in `_audit_where` (unknown values fall back to
@@ -294,7 +425,7 @@ def get_audit_rows(search="", period="all", category="all", area="",
     other list pages. The module modal passes a limit because it shows the
     newest slice only.
     """
-    clause, params = _audit_where(search, period, category, area, hide_auth)
+    clause, params = _audit_where(search, period, category, area, hide_auth, event)
     sql = ("SELECT log_id, created_at, user_id, username, role, action, "
            "entity, entity_id, detail, ip, method, path, status "
            "FROM audit_log" + clause +
@@ -311,7 +442,9 @@ def get_audit_rows(search="", period="all", category="all", area="",
         rows = []
         for r in cursor.fetchall() or []:
             r["action_label"] = _action_label(r.get("action"))
-            r["entity_label"] = _entity_label(r.get("entity"))
+            r["entity_label"] = _entity_label(r.get("entity"), r.get("action"))
+            r["status_label"] = _status_label(r.get("status"))
+            r["status_tone"] = _status_tone(r.get("status"))
             rows.append(r)
         return rows
     except Exception as err:
@@ -331,12 +464,12 @@ def get_audit_rows(search="", period="all", category="all", area="",
 
 
 def get_audit_count(search="", period="all", category="all", area="",
-                    hide_auth=False):
+                    hide_auth=False, event="all"):
     """Total rows matching one filter, so a capped modal can say N of M.
 
     Uses the same `_audit_where` as `get_audit_rows`; safe zero on failure.
     """
-    clause, params = _audit_where(search, period, category, area, hide_auth)
+    clause, params = _audit_where(search, period, category, area, hide_auth, event)
     conn = None
     cursor = None
     try:
@@ -362,12 +495,14 @@ def get_audit_count(search="", period="all", category="all", area="",
 
 
 def get_audit_summary():
-    """KPI counters for the viewer: total, today, last 7 days, failed sign-ins.
+    """KPI counters for the viewer: total, today, week, changes, failed.
 
     One aggregate query over the whole table (the KPI strip is unfiltered, the
-    same way the module KPI rows are). Safe zeros on any failure.
+    same way the module KPI rows are). `changes` counts the data events — the
+    complement of the sign-in family — so the fifth card has a real number to
+    click. Safe zeros on any failure.
     """
-    empty = {"total": 0, "today": 0, "week": 0, "failed": 0}
+    empty = {"total": 0, "today": 0, "week": 0, "changes": 0, "failed": 0}
     conn = None
     cursor = None
     try:
@@ -377,6 +512,7 @@ def get_audit_summary():
             """SELECT COUNT(*) AS total,
                       COALESCE(SUM(created_at >= CURDATE()), 0) AS today,
                       COALESCE(SUM(created_at >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)), 0) AS week,
+                      COALESCE(SUM(action NOT LIKE 'auth.%'), 0) AS changes,
                       COALESCE(SUM(action = 'auth.login.failed'), 0) AS failed
                FROM audit_log"""
         )

@@ -31,11 +31,11 @@
         <tr>
             <th>When</th>
             <th>User</th>
-            <th>Action</th>
-            <th>Record</th>
+            <th>What happened</th>
+            <th>Record affected</th>
             <th>Detail</th>
             {% if show_ip %}<th>IP</th>{% endif %}
-            <th>Status</th>
+            <th>Result</th>
         </tr>
     </thead>
     <tbody>
@@ -43,19 +43,15 @@
         <tr>
             <td class="audit-when">{{ a.created_at|ph_datetime }}</td>
             <td class="audit-user"><strong>{{ a.username or '—' }}</strong><div class="audit-role">{{ a.role or '—' }}</div></td>
-            <td class="audit-action" title="{{ a.action }}">{{ a.action_label }}</td>
+            <td class="audit-action">{{ a.action_label }}</td>
             <td class="audit-record">{% if a.entity %}{{ a.entity_label }}{% if a.entity_id %} #{{ a.entity_id }}{% endif %}{% else %}—{% endif %}</td>
             <td class="audit-detail">{{ a.detail or '—' }}</td>
             {% if show_ip %}<td class="audit-ip">{{ a.ip or '—' }}</td>{% endif %}
             <td class="nowrap">
                 {% if a.status is none %}
                     —
-                {% elif a.status >= 400 %}
-                    <span class="badge badge-rejected">{{ a.status }}</span>
-                {% elif a.status >= 300 %}
-                    <span class="badge badge-pending">{{ a.status }}</span>
                 {% else %}
-                    <span class="badge badge-approved">{{ a.status }}</span>
+                    <span class="badge badge-{{ a.status_tone|default('approved') }}" title="Response code {{ a.status }}">{{ a.status_label|default(a.status) }}</span>
                 {% endif %}
             </td>
         </tr>

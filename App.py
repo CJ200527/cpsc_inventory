@@ -2592,8 +2592,14 @@ def admin_audit_log():
     category = request.args.get("category", "all")
     if category not in ("all", "auth", "data"):
         category = "all"
+    # The fifth KPI card ("Failed Sign-ins") narrows to the one event family;
+    # the word never reaches SQL, `_audit_where` maps it to a fixed action.
+    event = request.args.get("event", "all")
+    if event not in ("all", "failed"):
+        event = "all"
     try:
-        rows = get_audit_rows(search=search, period=period, category=category)
+        rows = get_audit_rows(search=search, period=period, category=category,
+                              event=event)
     except Exception as err:  # the helper never raises; the route must not either
         print(f"[admin_audit] DB error: {err}")
         flash("Database error while loading the audit trail.", "error")
@@ -2602,8 +2608,10 @@ def admin_audit_log():
     return safe_render_template(
         "Admin Dashboards/admin_audit_log.html",
         user=session, rows=rows, search=search, period=period,
-        category=category, audit_kpi=get_audit_summary(), pager=pager,
-        active_filter_count=(1 if period != "all" else 0) + (1 if category != "all" else 0),
+        category=category, event=event, audit_kpi=get_audit_summary(), pager=pager,
+        active_filter_count=((1 if period != "all" else 0)
+                             + (1 if category != "all" else 0)
+                             + (1 if event != "all" else 0)),
         current_date=datetime.now().strftime("%Y-%m-%d"))
 
 

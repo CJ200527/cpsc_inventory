@@ -19,10 +19,13 @@
         setText('ad-action-raw', d.actionRaw);
         setText('ad-entity', d.entity);
         setText('ad-detail', d.detail);
+        setText('ad-result', d.result);
         setText('ad-ip', d.ip);
         setText('ad-method', d.method);
         setText('ad-path', d.path);
         setText('ad-status', d.status);
+        var tech = document.getElementById('ad-tech');
+        if (tech) tech.open = false;
         var modal = document.getElementById('audit-detail-modal');
         if (modal) modal.classList.remove('hidden');
     };

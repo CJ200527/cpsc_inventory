@@ -4,6 +4,116 @@
 > and hard-won lesson so context is never lost. Plan mode = read-only
 > (no edits, no shell writes); build mode = edits allowed with verification.
 
+> **START HERE (2026-11-14, last — the Audit Log KPI strip is FIVE cards, and
+> every card FILTERS the table below it).** Owner report from a screenshot: four
+> cards sat in a five-track grid leaving a dead slot, and the numbers were not
+> clickable. Both are now answered by the same change.
+> - **The fifth card is "Data Changes"** (`k-movement`, `badge-purple`), counting
+>   the complement of the sign-in family: `SUM(action NOT LIKE 'auth.%')`.
+>   `get_audit_summary()` therefore returns `{total, today, week, changes,
+>   failed}` and the card reads `audit_kpi.changes`. Never shrink `.cards-grid`
+>   to four columns for this page — the strip is the shared 5-card contract.
+> - **Each card is `<a class="metric-card">` carrying its own filter:**
+>   Total Events → `url_for('admin_audit_log')` · Today → `?period=today` ·
+>   Last 7 Days → `?period=7d` · Data Changes → `?category=data` ·
+>   Failed Sign-ins → `?event=failed`. The strip carries **NO selected
+>   highlight** (owner call 2026-11-14: a bordered/"clicked" card broke the
+>   uniformity with every other dashboard). Do not reintroduce `is-active`, a
+>   ring or a border on the applied card — the funnel badge and the changed
+>   rows are the feedback. Clicking a card applies ONLY its own filter (the
+>   cards are absolute shortcuts, not additive), so clicking Today while
+>   Failed Sign-ins is applied drops the sign-in narrowing by design; the
+>   funnel panel is where filters are combined.
+> - **`event` is a NEW allowlisted filter** (`crud_audit.EVENTS =
+>   ("all","failed")`), threaded through `_audit_where()` →
+>   `get_audit_rows()` / `get_audit_count()` → the route. `failed` adds
+>   `action = %s` with the module constant `auth.login.failed`; any unknown word
+>   degrades to `all`, so a hand-written URL can only narrow to a real slice.
+>   The route validates it beside `period`/`category` and counts it in
+>   `active_filter_count`.
+> - **The filter panel keeps the card's choice:** the panel form carries
+>   `<input type="hidden" name="event" value="{{ event }}">` next to the hidden
+>   search field, so applying a period or a category does not silently drop the
+>   Failed Sign-ins narrowing. The pager needed no change — it rebuilds from
+>   `request.args`.
+> - **Chrome:** `user_management.css` (both audit sheets and the Users page,
+>   **`?v=4`**) gained `a.metric-card` (no underline, inherit colour, pointer)
+>   and `.metric-badge.badge-purple`. That anchor reset is the ONLY card rule —
+>   the cards render exactly like the dashboards' cards, border and shadow
+>   included. `dark-theme.css` was NOT edited; its `badge-purple` override
+>   already existed.
+> - **Guard:** `tests/test_audit_viewer.py` is now **26** — the five hrefs,
+>   the ABSENCE of `is-active` (template and CSS), the hidden `event` field,
+>   `EVENTS`, the `event="failed"` clause + unknown-word fallback, and
+>   `changes` in the summary.
+> - **Verified 2026-11-14:** suite **491 tests OK**; a Flask-`test_client`
+>   probe with `per_page=0` matched the rendered row count to
+>   `get_audit_rows()` for all five cards (all 745 · today 163 · 7d 426 ·
+>   data 380 · failed 4) with no `is-active` anywhere, the
+>   KPIs printing the same numbers, a combined `?category=data&period=7d`
+>   intersecting to 212, pager links preserving `category=data`, and the
+>   hidden field reading `failed`. Headless Edge at 1440px on the filtered
+>   page: grid `200px ×5` in one row, leftover **0**, no page overflow, and
+>   all five cards measuring the SAME border and shadow in BOTH themes
+>   (light `rgba(255,255,255,0.85)`, dark `rgba(126,190,230,0.2)`), dark purple badge
+>   `rgb(42,24,54)` / `rgb(211,164,238)`.
+
+> **START HERE (2026-11-14, last — the Audit Log SPEAKS PLAIN ENGLISH, and the
+> jargon moved into a collapsed "Technical details" block).** Owner report: the
+> audit page was written for a developer ("Tech terms and the client is not
+> familiar with this"); not every admin knows an endpoint name or a status code.
+> - **Wording lives in the DATA LAYER** (`crud_audit.py`), so the full log and
+>   the per-module Activity modal can never disagree:
+>   `_AUDIT_ACTION_LABELS` (~45 entries) maps every live write endpoint to a
+>   sentence — `admin_approve_user_action` → "Approved a user account",
+>   `create_delivery_action` → "Recorded an inspection and acceptance report
+>   (IAR)", `reports.export.csv` → "Downloaded a report as a spreadsheet".
+>   `_action_label()` still auto-prettifies anything unmapped, and
+>   `tests/test_audit_viewer.py` fails if any live POST endpoint loses its
+>   label. **Never put an endpoint name, HTTP verb or status code in a label.**
+> - **`_status_label()` / `_status_tone()` turned the codes into words:**
+>   2xx/3xx → **Done** (`badge-approved`), 4xx → **Blocked**
+>   (`badge-pending`), 5xx → **Failed** (`badge-rejected`). The number is kept
+>   in the cell's `title` and in `data-status`, never printed in the table.
+> - **`_entity_label(entity, action)` is action-aware:** `delivery_id` renders
+>   as "Delivery receipt" for DR events and "IAR" for IAR events, because the
+>   one key names two documents.
+> - **The table lost the IP column and renamed its headers:** `When | User |
+>   Role | What happened | Record affected | Detail | Result | View`
+>   (empty state `colspan="8"`), and the row button carries `data-result` (the
+>   word) beside `data-action-raw` / `data-method` / `data-path` / `data-ip` /
+>   `data-status`.
+> - **The detail modal shows the plain fields first**, then
+>   `<details id="ad-tech">` labelled "Technical details (for IT support)"
+>   holding System action, Request type, Page address, IP address and Response
+>   code. `audit_logic.js` forces the disclosure closed on every open, so it
+>   never opens by itself. The trail stays forensically complete — the jargon
+>   is hidden, not deleted.
+> - **Search reaches the words on screen.** `_audit_where()` still matches
+>   username/action/path/detail/entity_id/IP, and now also adds
+>   `action = <key>` for every label containing the term (plus
+>   `entity = <key>` via `_AUDIT_ENTITY_SEARCH_LABELS`, so "delivery receipt"
+>   finds the DR rows). Both maps are module constants, so a request value only
+>   ever reaches SQL as a parameter.
+> - **Chrome:** `.audit-plain` (130px label column + value), `.audit-mono`,
+>   `.audit-tech` / `> summary` now live in `static/css/user_management.css`,
+>   loaded by both the audit and Users sheets at **`?v=4`** (was `?v=3`; see the
+>   KPI-filter block above). The panels keep
+>   inline `background:#f8fcff;border:...:#e2f0fb` because `dark-theme.css`
+>   already remaps both literals — measured dark panel `rgb(15,32,48)`, labels
+>   `rgb(159,180,196)`, values `rgb(219,230,239)`.
+> - **The module Activity modal shares the wording** (`_module_audit_rows.html`:
+>   "What happened" / "Record affected" / "Result", word badges via
+>   `|default()` so legacy/fake rows still render). Staff rules are unchanged:
+>   no IP cell, no `auth.%` rows.
+> - **Verified 2026-11-14:** suite **487 tests OK**; live probe against MySQL —
+>   every distinct action in `audit_log` renders a sentence (24 values), the
+>   Admin page shows the plain modal + collapsed tech block and no IP header,
+>   the `/audit/events?area=pr` fragment returns word badges, Staff still hides
+>   IP, and searches for "purchase request" / "delivery receipt" / "signed in"
+>   return rows while a nonsense term returns none. Headless Edge measured both
+>   themes (grid `130px 480px`, no page overflow, `<details>` closed).
+
 > **START HERE (2026-11-14, last — the Inventory Ledger gained a per-product
 > Product History POP-UP and three clickable flow numbers).** Owner request:
 > click a PRD code to see that product's Delivered / Withdrawn / Returned
@@ -2380,7 +2490,7 @@
   div open/close balance on every touched template · live render via
   `test_client` (login admin/123) for new routes · `Ctrl+Shift+R` after CSS.
 - **Run `python -m unittest discover -s tests` after ANY change here**
-  (stdlib `unittest`, no pytest — the demo machine is offline). **479 tests.**
+  (stdlib `unittest`, no pytest — the demo machine is offline). **491 tests.**
   The major groups: 34 inventory-flow tests (`tests/test_inventory_flow.py`:
   the three signed-ledger aggregate arms and their opt-in defaults, the `flow`
   resolver allowlist + the legacy `returned=1` spelling, the row drop on the
@@ -2438,9 +2548,17 @@
   sprites, the route map, `_safe_report_resume` accept/refuse cases, template
   CRLF hygiene, the KPI-first + back-button template order, the shared compare
   body, the sticky-header/clip-pan contract, the custom-range toggle clearing
-  `.filter-field.is-disabled`), 15 audit-viewer tests
+  `.filter-field.is-disabled`), 26 audit-viewer tests
   (`tests/test_audit_viewer.py`: route guard, read-only handler, filter
-  allowlist, friendly labels, template chrome), 18 CSV tests
+  allowlist (period / category / `event`), the plain-language labels (every live
+  POST endpoint covered, no label that still looks like an endpoint), the
+  Done/Blocked/Failed words and tones, the action-aware entity label,
+  plain-label search, the five KPI filter links and the deliberate ABSENCE of
+  a selected-highlight class, the hidden `event` field, the `event="failed"`
+  clause and its unknown-word fallback, `changes` in the summary, and the
+  template
+  contract — plain headers, no IP column, colspan 8, the collapsed
+  `<details id="ad-tech">`, `data-result`, the CSS block, `?v=4`), 18 CSV tests
   (`tests/test_report_csv.py`: formatting, formula guard, all six specs, route
   contract, export button), 28 module-audit tests
   (`tests/test_module_audit.py`: area allowlist and path isolation, the
