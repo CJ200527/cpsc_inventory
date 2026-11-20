@@ -44,6 +44,11 @@
             current = Math.min(Math.max(0, x), maxX());
             if (clip) {
                 table.style.transform = current ? 'translateX(-' + current + 'px)' : '';
+                /* Frozen columns (data-table-freeze) counter-translate by the
+                   same amount: transforms do not move layout, so sticky left
+                   can never engage here. Published on the host so the CSS of
+                   the first cells stays in lockstep with the table. */
+                wrap.style.setProperty('--table-pan', current + 'px');
             } else {
                 wrap.scrollLeft = current;
             }

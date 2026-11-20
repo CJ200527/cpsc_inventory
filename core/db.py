@@ -199,9 +199,26 @@ def describe_connection_error(err):
         return (f"MySQL rejected the app account '{settings['user']}' "
                 "(1045 Access denied). Run `python maintenance\\SETUP_APP_DB_USER.py` "
                 "to recreate it, then restart the app.")
+    if errno == 1044:
+        # The account still authenticates but its row in the per-database grant
+        # table is gone or unreadable (an unclean stop damaged mysql.db). This
+        # is NOT a wrong password and NOT a stopped server.
+        return (f"MySQL let '{settings['user']}' sign in but it lost its permission "
+                "on the database (1044 Access denied) - the grant table is damaged. "
+                "Run `python tools\\xampp\\REPAIR_DB_ACCESS.py`, then restart the app.")
     if errno in (2002, 2003):
         return ("Cannot reach MySQL. Start MySQL in the XAMPP Control Panel, "
                 "then try again.")
+    if errno == 1030:
+        return ("A database table is damaged on disk (1030). Restart MySQL to "
+                "recover it; if it persists, run `python tools\\xampp\\CHECK_SYSTEM.py`.")
+    if errno in (2006, 2013):
+        return ("MySQL stopped while the app was running (the connection was lost). "
+                "Start it again, then run `python tools\\xampp\\CHECK_SYSTEM.py`.")
+    if errno in (2014, 3024):
+        return ("MySQL accepted the connection but did not answer in time - it is "
+                "probably still starting up. Wait a few seconds and try again; if "
+                "it persists, restart MySQL in the XAMPP Control Panel.")
     if errno == 1049:
         return (f"Database '{settings['database']}' does not exist. Run "
                 "`python maintenance\\SETUP_APP_DB_USER.py` to create it.")

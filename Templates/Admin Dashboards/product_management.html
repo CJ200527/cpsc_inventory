@@ -324,14 +324,14 @@
                         <label for="prod-category">Category *:</label>
                     </div>
                     <div class="fx21-field">
-                        <input type="text" name="unit" id="prod-unit" class="effect-21" list="unitList" required autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')">
+                        <input type="text" name="unit" id="prod-unit" class="effect-21" list="unitList" data-remember="unitList" required autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')">
                         <span class="focus-border"><i></i></span>
                         <label for="prod-unit">Unit *:</label>
                     </div>
                 </div>
                 <div class="form-grid-2">
                     <div class="fx21-field">
-                        <input type="text" name="size" id="prod-size" class="effect-21" list="sizeList" required autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')">
+                        <input type="text" name="size" id="prod-size" class="effect-21" list="sizeList" data-remember="sizeList" required autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')">
                         <span class="focus-border"><i></i></span>
                         <label for="prod-size">Size *:</label>
                     </div>
@@ -353,11 +353,16 @@
             </form>
         </div>
     </div>
+    <!-- Unit / size suggestions: previously saved values, still typable for a new one -->
     <datalist id="unitList">
-        <option value="pcs"><option value="box"><option value="ream"><option value="kg"><option value="liter"><option value="pack"><option value="unit"><option value="set">
+        {% for u in existing_units %}
+        <option value="{{ u }}"></option>
+        {% endfor %}
     </datalist>
     <datalist id="sizeList">
-        <option value="Small"><option value="Medium"><option value="Large"><option value="Extra Large"><option value="Standard"><option value="A4"><option value="A3"><option value="Letter"><option value="Legal"><option value="500ml"><option value="1L">
+        {% for s in existing_sizes %}
+        <option value="{{ s }}"></option>
+        {% endfor %}
     </datalist>
 
     <!-- DELETE PRODUCT CONFIRM MODAL (step 1: explicit yes) -->

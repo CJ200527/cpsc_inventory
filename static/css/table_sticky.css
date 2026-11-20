@@ -64,6 +64,59 @@
     z-index: 3;
 }
 
+/* --- Frozen identity columns (opt-in: data-table-freeze on the host) -------
+   The table is panned with translateX, so a sticky cell with a `left` inset
+   can never engage here — a transform moves paint, not layout, and the host
+   is a clip box, not a scrollport. The first two cells therefore carry the
+   SAME pan as a counter-transform (--table-pan, published by the script),
+   holding them at their on-screen position while the rest of the row slides
+   beneath.
+
+   Their fill must be OPAQUE, because the moving cells pass directly behind
+   them, and the row-hover tint is repeated so a hovered row keeps a solid
+   seam. The seam shadow marks the frozen pair as pinned. */
+.table-scroll-host[data-table-freeze] {
+    --freeze-bg: #f4f8fa;          /* ≈ the glass card surface, light */
+    --freeze-bg-hover: #f8fcff;    /* the page sheets' row hover */
+    --freeze-edge: rgba(13, 71, 161, 0.16);
+}
+html[data-theme="dark"] .table-scroll-host[data-table-freeze] {
+    --freeze-bg: #12222f;          /* --dk-surface */
+    --freeze-bg-hover: #193243;    /* --dk-hover over that fill */
+    --freeze-edge: rgba(0, 0, 0, 0.5);
+}
+
+.table-scroll-host[data-table-freeze] tbody td:nth-child(-n+2):not([colspan]) {
+    position: relative;
+    z-index: 2;
+    transform: translateX(var(--table-pan, 0px));
+    background-color: var(--freeze-bg);
+}
+.table-scroll-host[data-table-freeze] thead th:nth-child(-n+2) {
+    z-index: 4;
+    transform: translateX(var(--table-pan, 0px));
+}
+.table-scroll-host[data-table-freeze] tbody tr:hover td:nth-child(-n+2):not([colspan]) {
+    background-color: var(--freeze-bg-hover);
+}
+.table-scroll-host[data-table-freeze] thead th:nth-child(2),
+.table-scroll-host[data-table-freeze] tbody td:nth-child(2):not([colspan]) {
+    box-shadow: 6px 0 8px -6px var(--freeze-edge);
+}
+
+/* A phone cannot spare two frozen columns; hand the width back. */
+@media (max-width: 760px) {
+    .table-scroll-host[data-table-freeze] thead th:nth-child(-n+2),
+    .table-scroll-host[data-table-freeze] tbody td:nth-child(-n+2):not([colspan]) {
+        transform: none;
+        box-shadow: none;
+    }
+    .table-scroll-host[data-table-freeze] tbody td:nth-child(-n+2):not([colspan]) {
+        position: static;
+        background-color: transparent;
+    }
+}
+
 /* --- Modal line-item tables -------------------------------------------------
    .pr-modal-body / .delivery-modal-body / the large-modal .modal-body already
    own vertical scrolling, so the table header only has to pin to their top.

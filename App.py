@@ -87,7 +87,8 @@ from core.logging_setup import configure_logging  # M5: rotating file log, one c
 
 configure_logging()
 
-from core.db import get_db_connection, check_connection  # Central MySQL connector
+from core.db import (get_db_connection, check_connection,  # Central MySQL connector
+                     describe_connection_error)
 from crud_audit import (ensure_audit_table, record_event,
                         get_audit_rows, get_audit_count, get_audit_summary,
                         AUDIT_AREAS, get_area_label)  # M5: append-only audit trail
@@ -117,6 +118,7 @@ from crud_products import (
     get_all_products_filtered,
     get_products_for_pr_picker,
     get_distinct_units,
+    get_distinct_sizes,
     get_distinct_funds,
     get_distinct_suppliers,
     get_distinct_inspected_by,
@@ -643,10 +645,14 @@ def login():
             user = login_user(username, password)
         except Exception as err:
             app.logger.exception("login database error")
-            if getattr(err, "errno", None) == 1045:
+            if getattr(err, "errno", None) in (1044, 1045):
                 flash("Database access was denied. The app database account "
-                      "needs to be restored (run maintenance/SETUP_APP_DB_USER.py, "
-                      "then restart the app).", "error")
+                      "needs to be restored (run tools/xampp/REPAIR_DB_ACCESS.py; "
+                      "if the database itself is fine, run "
+                      "maintenance/SETUP_APP_DB_USER.py instead), then restart "
+                      "the app.", "error")
+            elif getattr(err, "errno", None):
+                flash(describe_connection_error(err), "error")
             else:
                 flash("Database connection failed. Is MySQL/XAMPP running?", "error")
             return safe_render_template("LogIn and Registration/Loginpage.html")
@@ -779,7 +785,10 @@ def register():
         )
     except Exception as err:
         print(f"[register] DB error: {err}")
-        flash("Database error. Is MySQL/XAMPP running?", "error")
+        if getattr(err, "errno", None):
+            flash(describe_connection_error(err), "error")
+        else:
+            flash("Database error. Is MySQL/XAMPP running?", "error")
         return redirect(url_for("login"))
 
     if success:
@@ -2896,10 +2905,17 @@ def admin_products():
     products, pager = paginate(products)
     # One-shot flag for the delete-blocked warning modal (set by delete route).
     blocked_product = session.pop("delete_blocked", None)
+    try:
+        existing_units = get_distinct_units()
+        existing_sizes = get_distinct_sizes()
+    except Exception as err:
+        print(f"[admin_products] suggestion feed error: {err}")
+        existing_units, existing_sizes = [], []
     return safe_render_template("Admin Dashboards/product_management.html", user=session, products=products, search=search, date_filter=date_filter, custom_date=custom_date, blocked_product=blocked_product,
                                 date_from=date_from, date_to=date_to,
                                 category_filter=category_filter, categories=categories,
                                 stock_filter=stock_filter, prod_kpi=_product_kpi(),
+                                existing_units=existing_units, existing_sizes=existing_sizes,
                                 pager=pager,
                                 active_filter_count=(2 if date_from and date_to else 0) + (1 if category_filter != "All" else 0) + (1 if stock_filter != "All" else 0),
                                 current_date=datetime.now().strftime("%Y-%m-%d"))
@@ -2952,10 +2968,17 @@ def staff_products():
         flash("Database error while loading products.", "error")
         products = []
     products, pager = paginate(products)
+    try:
+        existing_units = get_distinct_units()
+        existing_sizes = get_distinct_sizes()
+    except Exception as err:
+        print(f"[staff_products] suggestion feed error: {err}")
+        existing_units, existing_sizes = [], []
     return safe_render_template("Staff Dashboards/staff_product_management.html", user=session, products=products, search=search, date_filter=date_filter, custom_date=custom_date,
                                 date_from=date_from, date_to=date_to,
                                 category_filter=category_filter, categories=categories,
                                 stock_filter=stock_filter, prod_kpi=_product_kpi(),
+                                existing_units=existing_units, existing_sizes=existing_sizes,
                                 pager=pager,
                                 active_filter_count=(2 if date_from and date_to else 0) + (1 if category_filter != "All" else 0) + (1 if stock_filter != "All" else 0),
                                 current_date=datetime.now().strftime("%Y-%m-%d"))
@@ -3090,6 +3113,7 @@ def pr_management():
 
     existing_units = []
     existing_funds = []
+    existing_sizes = []
     try:
         requests_list = get_all_purchase_requests(
             search_query=search,
@@ -3104,6 +3128,7 @@ def pr_management():
         products_list = get_all_products()
         existing_units = get_distinct_units()
         existing_funds = get_distinct_funds()
+        existing_sizes = get_distinct_sizes()
     except Exception as err:
         print(f"[pr_management] DB error: {err}")
         flash("Database error loading Purchase Requests.", "error")
@@ -3111,6 +3136,7 @@ def pr_management():
         products_list = []
         existing_units = []
         existing_funds = []
+        existing_sizes = []
 
     # Screen pagination (KPIs below still read the full filtered set).
     requests_list, pager = paginate(requests_list)
@@ -3151,6 +3177,7 @@ def pr_management():
         products=products_list,
         existing_units=existing_units,
         existing_funds=existing_funds,
+        existing_sizes=existing_sizes,
         pr_kpi=pr_kpi,
         search=search,
         status_filter=status_filter,

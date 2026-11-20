@@ -112,7 +112,9 @@ class TemplateTests(unittest.TestCase):
                 cards = text.count("table-card table-scroll-card")
                 self.assertGreaterEqual(cards, 1)
                 self.assertEqual(text.count("data-table-scroll-mirror"), cards)
-                self.assertEqual(text.count("data-table-scroll>"), cards)
+                self.assertEqual(
+                    len(re.findall(r'<div class="table-scroll-host" data-table-scroll', text)),
+                    cards)
                 self.assertIn(MIRROR, text)
 
     def test_css_and_js_are_linked_once(self):
@@ -146,7 +148,9 @@ class TemplateTests(unittest.TestCase):
         for rel in MODULE_TEMPLATES:
             with self.subTest(template=rel):
                 text = (ROOT / rel).read_text(encoding="utf-8")
-                start = text.index('<div class="table-scroll-host" data-table-scroll>')
+                start = re.search(r'<div class="table-scroll-host" data-table-scroll', text)
+                self.assertIsNotNone(start)
+                start = start.start()
                 table_end = text.index("</table>", start) + len("</table>")
                 close = text.index("</div>", table_end)
                 self.assertEqual(text[table_end:close].strip(), "",
@@ -181,6 +185,71 @@ class StaffDashboardTests(unittest.TestCase):
     def test_admin_panels_keep_their_own_rule(self):
         css = (ROOT / "static/css/admin_dashboard.css").read_text(encoding="utf-8")
         self.assertIn(".scroll-panel .data-table thead th", css)
+
+
+class FrozenColumnTests(unittest.TestCase):
+    """The first two columns stay put while the table is panned sideways.
+
+    `position: sticky; left` cannot work here: the table is moved by a
+    transform, which paints but does not lay out, and the host is a clip box
+    rather than a scrollport. The frozen cells therefore carry the same pan as
+    a counter-transform fed by --table-pan, and must stay OPAQUE because the
+    rest of the row keeps moving behind them.
+    """
+
+    FREEZE_SHEETS = [
+        "Templates/Admin Dashboards/admin_inventory_dashboard.html",
+        "Templates/Staff Dashboards/staff_inventory_dashboard.html",
+    ]
+
+    def setUp(self):
+        self.css = (ROOT / "static/css/table_sticky.css").read_text(encoding="utf-8")
+        self.js = (ROOT / "static/js/table_sticky_scroll.js").read_text(encoding="utf-8")
+
+    def test_the_pan_is_published_from_the_transform_branch(self):
+        clip = self.js.index("if (clip) {")
+        publish = self.js.index("wrap.style.setProperty('--table-pan'")
+        fallback = self.js.index("} else {", clip)
+        self.assertLess(clip, publish)
+        self.assertLess(publish, fallback,
+                        "--table-pan must only be set on the transform path")
+
+    def test_frozen_cells_counter_translate(self):
+        self.assertIn(".table-scroll-host[data-table-freeze] tbody td:nth-child(-n+2)", self.css)
+        self.assertIn(".table-scroll-host[data-table-freeze] thead th:nth-child(-n+2)", self.css)
+        self.assertIn("transform: translateX(var(--table-pan, 0px));", self.css)
+        # The seam only exists because the cells are pinned by a transform.
+        self.assertNotIn("position: sticky; left", self.css)
+
+    def test_frozen_cells_are_opaque_in_both_themes(self):
+        self.assertIn("--freeze-bg:", self.css)
+        self.assertIn('html[data-theme="dark"] .table-scroll-host[data-table-freeze]', self.css)
+        # A translucent fill would let the sliding cells read through.
+        self.assertIn("background-color: var(--freeze-bg);", self.css)
+        hover = self.css.split(
+            ".table-scroll-host[data-table-freeze] tbody tr:hover td:nth-child(-n+2)", 1
+        )[1].split("}", 1)[0]
+        self.assertIn("background-color: var(--freeze-bg-hover);", hover)
+
+    def test_the_empty_state_row_is_not_frozen(self):
+        # The colspan cell is the whole row; freezing it would shift the text.
+        self.assertIn(":nth-child(-n+2):not([colspan])", self.css)
+
+    def test_narrow_screens_drop_the_freeze(self):
+        media = self.css.split("@media (max-width: 760px)", 1)[1]
+        self.assertIn("transform: none;", media)
+        self.assertIn("background-color: transparent;", media)
+
+    def test_only_the_inventory_ledgers_opt_in(self):
+        for rel in MODULE_TEMPLATES:
+            with self.subTest(template=rel):
+                text = (ROOT / rel).read_text(encoding="utf-8")
+                if rel in self.FREEZE_SHEETS:
+                    self.assertIn("data-table-scroll data-table-freeze>", text)
+                    self.assertRegex(text, r"table_sticky\.css'\) \}\}\?v=3")
+                    self.assertRegex(text, r"table_sticky_scroll\.js'\) \}\}\?v=2")
+                else:
+                    self.assertNotIn("data-table-freeze", text)
 
 
 if __name__ == "__main__":

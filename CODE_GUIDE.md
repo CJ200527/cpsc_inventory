@@ -11,20 +11,22 @@
 ## 0. Run It (30 seconds)
 
 ```bash
-# 1. Start MySQL from the XAMPP Control Panel (green "Running")
-# 2. In the project folder:
-python App.py
+# 1. Start MySQL — XAMPP Control Panel, or:
+python tools\xampp\start_mysql.py
+# 2. In the project folder (stops any old copy first):
+python scripts\start_local.py
 # 3. Open:
 http://127.0.0.1:5000/login
 ```
 
 Demo accounts (all password `123`): `admin`, `Staff`, `Cj`.
 
-- **After editing a Python file** → stop the server (`Ctrl+C`) and run
-  `python App.py` again.
+- **After editing a Python file** → `python scripts\stop_local.py` then
+  `python scripts\start_local.py` (or Ctrl+C and re-run).
 - **After editing a template (HTML)** → also restart, because Jinja caches
   templates when debug is off.
 - **After editing CSS/JS** → just hard-refresh the browser (`Ctrl+Shift+R`).
+- **Before shutting the laptop down** → `python tools\xampp\stop_mysql.py`.
 
 Production-style run (optional): `python scripts\run_production.py`.
 
@@ -70,7 +72,8 @@ Three layers you will keep meeting:
 | **Presentation** | `Templates/`, `static/css/`, `static/js/` | HTML structure, styling and browser behaviour. |
 
 Support code: `core/` (connection pool, logging, pagination, report registry,
-CSV). One-off maintenance scripts: `maintenance/`. Automated tests: `tests/`.
+CSV). App launchers: `scripts/`. MySQL rescue kit: `tools/xampp/`. One-off
+maintenance scripts: `maintenance/`. Automated tests: `tests/`.
 
 ---
 
@@ -80,8 +83,10 @@ CSV). One-off maintenance scripts: `maintenance/`. Automated tests: `tests/`.
 CPSC INVENTORY FRESH/
 ├── App.py                     ← ALL web routes + app setup (the main door)
 ├── requirements.txt
-├── CODE_GUIDE.md              ← you are here
-├── AGENTS.md / README.md      ← project rules and feature history
+├── CODE_GUIDE.md              ← you are here (how the code is wired)
+├── README.md                  ← how to run and use the system (start here)
+├── AGENTS.md                  ← engineering rules + decision history
+├── CHANGELOG.md               ← dated list of changes
 │
 ├── core/                      ← shared infrastructure
 │   ├── db.py                  ← MySQL connection pool + config resolution
@@ -93,7 +98,8 @@ CPSC INVENTORY FRESH/
 ├── CRUD_Operations/User_Authentication_and_Management/
 │   ├── crud_users.py          ← users, login, profiles, password hashing
 │   ├── crud_pr.py             ← purchase requests + two-stage approval
-│   ├── crud_delivery.py       ← IAR (receiving) — canonical implementation
+│   ├── crud_delivery_receipt.py ← Delivery Receipts (DR) — no stock change
+│   ├── crud_delivery.py       ← IAR (acceptance) — the ONLY stock-in step
 │   ├── crud_inventory.py      ← stock ledger reads + summary
 │   ├── crud_withdrawal.py     ← RIS / withdraw
 │   ├── crud_returns.py        ← return slip
@@ -118,9 +124,17 @@ CPSC INVENTORY FRESH/
 │   ├── images/                ← logo, background photo
 │   └── uploads/avatars/       ← user photos (gitignored)
 │
-├── scripts/run_production.py  ← Waitress production entry point
-├── maintenance/                    ← setup / seed / cleanup / verifier scripts
-├── tests/                     ← 260 stdlib unittest tests
+├── scripts/                   ← app launchers
+│   ├── start_local.py         ← stop any old copy, start fresh
+│   ├── stop_local.py          ← stop whatever holds port 5000
+│   └── run_production.py      ← Waitress production entry point
+├── tools/xampp/               ← MySQL rescue kit (see its README)
+│   ├── start_mysql.py         ← start MySQL safely (clears debris, stale pid)
+│   ├── stop_mysql.py          ← stop cleanly and PROVE it
+│   ├── CHECK_SYSTEM.py        ← read-only 6-section health report
+│   └── REPAIR_DB_ACCESS.py    ← repair the 1044 grant damage
+├── maintenance/               ← table setup / seed / cleanup / verifier scripts
+├── tests/                     ← stdlib unittest suite (offline, no pytest)
 ├── instance/                  ← secret_key + db_config.json (gitignored)
 └── logs/                      ← rotating app.log (gitignored)
 ```
@@ -186,7 +200,9 @@ Security around it: `_load_secret_key`, `_password_matches`,
 
 Charts are drawn by Chart.js (vendored at `static/js/chart.umd.min.js`) from the
 JSON block `#dash-chart-data`. Period maths lives in `_admin_scope_period`,
-`_admin_period_counts`, `_admin_period_series` and `_admin_scope_filter`.
+`_admin_bucket_keys` / `_admin_bucket_labels`, `_admin_scope_filter` and
+`_stock_flow_series`; the card helpers are `_stock_kpi_cards`,
+`_stock_watchlist` and `_product_category_breakdown`.
 
 ### 4.3 Core Transaction Flow
 
@@ -197,11 +213,14 @@ JSON block `#dash-chart-data`. Period maths lives in `_admin_scope_period`,
 | Edit PR | `POST /pr/update/<id>` | `update_pr_action` | (same page modal) | `pr_logic.js` | `admin_pr.css` | `crud_pr.py` |
 | Approve / reject PR | `POST /admin/pr/approve|reject/<id>` | `approve_pr_action`, `reject_pr_action` | (row buttons) | `pr_logic.js` | `admin_pr.css` | `crud_pr.py` |
 | PO status (procurement) | `POST /admin/pr/po_approve|po_reject/<id>` | `po_approve_pr_action`, `po_reject_pr_action` | (row buttons) | `pr_logic.js` | `admin_pr.css` | `crud_pr.py` |
-| IAR / Receive | `/delivery` | `delivery_dashboard` | `admin_delivery_dashboard.html` / `staff_delivery_dashboard.html` | `delivery_logic.js` | `admin_delivery.css` / `staff_delivery.css` | `crud_delivery.py` |
+| Delivery Receipts (DR tab) | `/delivery?tab=dr` | `receive_iar` | `admin_delivery_dashboard.html` / `staff_delivery_dashboard.html` | `delivery_receipt_logic.js` | `admin_delivery.css` / `staff_delivery.css` | `crud_delivery_receipt.py` |
+| Create DR | `POST /delivery-receipt/create` | `create_delivery_receipt_action` | (modal) | `delivery_receipt_logic.js` | `admin_delivery.css` | `crud_delivery_receipt.py` |
+| IAR / Acceptance (tab) | `/delivery?tab=iar` | `receive_iar` | (same sheets) | `delivery_logic.js` | `admin_delivery.css` | `crud_delivery.py` |
 | Create IAR | `POST /delivery/create` | `create_delivery_action` | (modal) | `delivery_logic.js` | `admin_delivery.css` | `crud_delivery.py` |
 | Approve IAR (stock in) | `POST /delivery/approve/<id>` | `approve_delivery_action` | (row button) | `delivery_logic.js` | `admin_delivery.css` | `crud_delivery.py` |
-| Inventory Ledger | `/inventory` (+ `/admin/inventory`) | `staff_inventory_dashboard`, `admin_inventory_dashboard` | `staff_inventory_dashboard.html` / `admin_inventory_dashboard.html` | `stock_movements_modal.js` | `staff_inventory.css` / `admin_inventory.css` | `crud_inventory.py` |
+| Inventory Ledger | `/inventory` (+ `/admin/inventory`) | `staff_inventory_dashboard`, `admin_inventory_dashboard` | `staff_inventory_dashboard.html` / `admin_inventory_dashboard.html` | `stock_movements_modal.js` + `inventory_history.js` | `staff_inventory.css` / `admin_inventory.css` | `crud_inventory.py` |
 | Stock movements modal | `GET /inventory/stock-movements` | `inventory_stock_movements` | `_inventory_stock_movements_body.html` | `stock_movements_modal.js` | `stock_movements_modal.css` | `crud_reports.py` (`get_stock_movement_rows`) |
+| Product history window | `GET /inventory/product-history/<id>` | `inventory_product_history` | (JSON → floating window) | `inventory_history.js` | `inventory_history.css` | `crud_inventory.py` (`get_product_history`) |
 | Withdraw / RIS | `/withdraw` (+ `/admin/withdraw`, `/staff/withdraw`) | `admin_withdraw_dashboard`, `staff_withdraw_dashboard` | `admin_withdraw_dashboard.html` / `staff_withdraw_dashboard.html` | `admin_withdraw_logic.js` / `staff_withdraw_logic.js` | `admin_withdraw.css` / `staff_withdraw.css` | `crud_withdrawal.py` |
 | Return Slip | `/returns` (+ `/admin/returns`, `/staff/returns`) | `admin_return_dashboard`, `staff_return_dashboard` | `admin_return_dashboard.html` / `staff_return_dashboard.html` | `admin_return_logic.js` / `staff_return_logic.js` | `admin_return.css` / `staff_return.css` | `crud_returns.py` |
 
@@ -355,7 +374,7 @@ Rules the comments follow:
   value.
 - They never repeat the exact strings that automated tests count (for example
   the dark-mode stylesheet link, the theme controller script, or hex colours
-  pinned by tests), so the 260-test suite stays green.
+  pinned by tests), so the full test suite stays green.
 - They are insertion-only: no code, SQL, bindings, `id`, `name`, `action` or
   `url_for` endpoint was renamed or moved.
 
@@ -444,7 +463,7 @@ node --check static/js/<changed>.js
 python -m unittest discover -s tests
 ```
 
-Expected: **260 tests, OK**.
+Expected: the full suite ends in `OK` (550 tests as of 2026-11-20).
 
 ---
 
@@ -454,16 +473,22 @@ Expected: **260 tests, OK**.
 # Unit + contract tests (offline, stdlib only)
 python -m unittest discover -s tests
 
+# Database health (read-only; run any time)
+python tools\xampp\CHECK_SYSTEM.py
+
 # Live checks (app must be running with MySQL up)
 python maintenance\VERIFY_Reports.py
 python maintenance\VERIFY_Inventory_Movements.py
 python maintenance\VERIFY_Settings_Profile.py
+python maintenance\VERIFY_Product_History.py
+python maintenance\VERIFY_Delivery_Receipt.py
 ```
 
 When you present the system, a strong 5-minute route is:
 
 `/login` → `/pr` (create a mixed-fund PR) → approve as director → approve as
-procurement → `/delivery` (create + approve IAR; stock rises) → `/inventory`
-(ledger + stock-movements modal) → `/withdraw` → `/returns` → `/reports`
-(register + print + CSV) → `/admin/audit` → `/admin/settings` (toggle dark mode
-and show that `/login` follows it).
+procurement → `/delivery` (Deliveries tab: record a DR → Accept → approve the
+IAR; stock rises) → `/inventory` (ledger, click a PRD code for its history) →
+`/withdraw` → `/returns` → `/reports` (register + print + CSV) →
+`/admin/audit` → `/admin/settings` (toggle dark mode and show that `/login`
+follows it).

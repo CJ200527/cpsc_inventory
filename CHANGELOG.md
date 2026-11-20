@@ -5,6 +5,50 @@ Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Ver
 
 ---
 
+## [Unreleased] — Stable base: repo tidy, MySQL rescue kit, clear docs (2026-11-20)
+
+> Why: the system is about to be used as the starting base for the next build.
+> Before that, the tree was reorganised, stale files were removed, the database
+> was backed up, and the documentation was rewritten for someone new to the
+> project. Reading tip: the newest entry sits at the top; where an older entry
+> contradicts a newer one, the newer one wins.
+
+#### Added
+- **`tools/xampp/`** — one folder for every XAMPP/MySQL rescue tool:
+  `start_mysql.py` (clears replication debris + stale pid, starts with XAMPP's
+  `my.ini`, passes only after a real query), `stop_mysql.py` (clean stop and a
+  log-verified PASS), `CHECK_SYSTEM.py` (read-only six-section health report)
+  and `REPAIR_DB_ACCESS.py` (dry-run-by-default 1044 grant repair, never
+  touches `mysql.proxies_priv`). Includes its own `README.md`.
+- **`tests/test_db_maintenance_tools.py`** — static contracts for the four
+  tools (no test ever stops MySQL, writes a row or runs a repair).
+- Plain-language database error messages in `core/db.py` for 1044 / 1045 /
+  2003 / 1030 / 2006-2013 / 2014-3024, each naming the exact script to run.
+
+#### Changed
+- **README.md rewritten from scratch** as a beginner guide: quick start, the
+  PR → DR → IAR journey, a module tour, a command table, a troubleshooting
+  table, the folder map and the edit rules.
+- **CODE_GUIDE.md refreshed:** new launcher commands, the `tools/xampp/`
+  folder, `crud_delivery_receipt.py`, the DR tab and product-history window in
+  the feature map, and corrected dashboard helper names.
+- **AGENTS.md** gained a "How to read this file" index at the top; its rules
+  and history are unchanged.
+- InnoDB buffer pool raised 16 MB → 128 MB in `C:\xampp\mysql\bin\my.ini`.
+
+#### Removed
+- 99 MB of outdated backups (including a 98 MB Oct-21 scratch copy of MySQL's
+  system tables) and the individual `.sql` dumps they replaced.
+- The stale `maintenance/demo_seed_manifest.json` (it predated the 2026-11-15
+  wipe) and `SESSION_2026-09-26.md` (an old session log nothing references).
+- All `__pycache__` folders and the old `logs/app.log`.
+
+#### Data
+- Fresh dump of the clean-slate database:
+  `maintenance/backups/cpsc_inventory_clean_2026-11-20.sql` (gitignored).
+
+---
+
 ## [Unreleased] — Year filter fixed and verified in a browser (2026-10-21)
 
 > The Year box now narrows EVERY period on both dashboards. Picking "2025"

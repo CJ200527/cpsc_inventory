@@ -414,7 +414,7 @@ class JsStateColourTests(unittest.TestCase):
         self.assertIn("var(--dk-chip-partial-bg, #e2e3ff)", text)
 
     def test_theme_aware_scripts_are_cache_busted(self):
-        self.assertIn("js/pr_logic.js') }}?v=6",
+        self.assertIn("js/pr_logic.js') }}?v=7",
                       read(ADMIN_DIR / "admin_pr_management.html"))
         self.assertIn("js/delivery_logic.js') }}?v=7",
                       read(ADMIN_DIR / "admin_delivery_dashboard.html"))

@@ -4,6 +4,158 @@
 > and hard-won lesson so context is never lost. Plan mode = read-only
 > (no edits, no shell writes); build mode = edits allowed with verification.
 
+---
+
+## How to read this file
+
+**What this file is:** the engineering rulebook. It records *why* things are
+the way they are, so a rule is never "simplified away" by accident. It is not a
+tutorial — for that, read `README.md` (how to run and use the system) and
+`CODE_GUIDE.md` (which file does what) first.
+
+**The structure, top to bottom:**
+
+| Part | What it holds | When you need it |
+|---|---|---|
+| **START HERE blocks** (below) | A dated engineering log, **newest first**. Each block describes one shipped round: what the owner asked, what changed, what was verified. | Skim the top 1–2 blocks to learn the current state |
+| **§1 Environment** | Paths, commands, MySQL/XAMPP remedies, logins | You cannot start the app or the database |
+| **§2 Critical Rules** | The laws that must never be broken | Before any edit |
+| **§3 Architecture** | How each module works (PR → DR → IAR, stock math, reports, settings, accounts) | You are changing behaviour, not just looks |
+| **§4 Frozen UI Defaults** | Header, buttons, modals, nav, tables, charts, motion, dark mode | You are changing a page, modal or print sheet |
+| **§5 Verification Protocol** | Which tests and verifier scripts guard what | Before you say "done" |
+| **§6 Key References** | Routes, data-layer files, scripts, palette | You need to find where something lives |
+
+**Three habits that save hours:**
+
+1. The START HERE blocks are **history**. An old block may describe a design
+   that was later replaced (for example, the PR-era dashboard was replaced by
+   the stock-first dashboard on 2026-11-14). The newest block wins.
+2. Anything marked ⚠ is a **known trap** — it was learned by breaking
+   something. Do not "clean it up".
+3. Database rescue tools now live in **`tools/xampp/`** (start/stop MySQL,
+   health check, 1044 repair). The app launchers stay in `scripts/`
+   (`start_local.py`, `stop_local.py`, `run_production.py`).
+
+---
+
+> **START HERE (2026-11-15, last — the Delivery Receipt REMEMBERS what was
+> typed, and it shares that memory with the IAR).** Owner request: the DR
+> header boxes should offer what has already been typed; the DR and the IAR
+> ask for the same things (supplier, P.O. reference, the person handling the
+> goods) so they must draw on ONE saved list; and a repeat that differs only in
+> capitalisation must not become a second choice ("Gaisano" vs "gaisano").
+> - **The DR sheet was already wired; the DATA LAYER was not.** Both delivery
+>   sheets carried `list=` + `data-remember=` (supplier / P.O. / receiving
+>   staff) but `get_distinct_values()`'s allowlist knew only `iar`, `withdraw`
+>   and `return`, so a value typed on a DR never came back. The allowlist now
+>   carries `"delivery": ("supplier_name", "po_number", "received_by")`.
+> - **`_clean_values()` is the de-duplication rule, and every feed runs
+>   through it.** It trims, drops blanks, collapses case duplicates keeping
+>   the FIRST spelling, alpha-sorts case-insensitively and caps at
+>   `SUGGESTION_LIMIT` (100). `_union_values()` then merges several feeds into
+>   one list with the same rule — that merge is the whole "share the saved
+>   data" requirement. Never hand-merge two lists with `set()` again: that is
+>   case-SENSITIVE and would put "Gaisano" and "gaisano" side by side.
+> - **The shared feeds:** suppliers = `delivery.supplier_name` +
+>   `iar.supplier_name`; P.O. references = `delivery.po_number` +
+>   `iar.po_reference_number`; the name box (`inspected-options`, used by BOTH
+>   the DR "Receiving staff" and the IAR "Inspected by") =
+>   `delivery.received_by` + `iar.inspected_by`; departments = Withdraw +
+>   Return; **purposes = withdraw line purposes + Return reasons**, and
+>   **reasons = Return reasons + withdraw line purposes** (the owner's
+>   "sometimes return and withdraw purpose is repeating"). The result is one
+>   vocabulary per idea, in both directions.
+> - **Units and sizes are remembered too.** `get_distinct_units()` now reads
+>   `products.unit` + `pr_items.unit`, and the new `get_distinct_sizes()`
+>   reads `products.size` + `pr_items.size`. Both keep the old starter hints
+>   (`DEFAULT_UNITS` / `DEFAULT_SIZES`) so a fresh database still suggests
+>   "pcs" / "A4", and the merge stops "PCS" appearing beside "pcs".
+> - **The Products sheet lost its hard-coded lists.** `unitList` / `sizeList`
+>   are now rendered from `existing_units` / `existing_sizes` (passed by both
+>   product routes) and the two inputs carry `data-remember`. A unit typed
+>   into the catalog appears in the PR row datalist and vice versa.
+> - **PR rows now remember.** `pr_logic.js` (`?v=7` on both PR sheets) adds
+>   `data-remember` to the fund, unit and size inputs, and a new
+>   `<datalist id="size-options">` sits beside the unit/fund lists on both
+>   sheets, fed by `existing_sizes`.
+> - **The Return Slip needs no new column.** Its `reason` box already carried
+>   `reason-options`; the sharing happens in the feed, so a purpose typed on an
+>   RIS is offered when returning an item and a return reason is offered when
+>   raising one. There is still no "purpose" field on Return — do not add one
+>   without asking.
+> - **Client half is unchanged and already correct:**
+>   `ui_helpers.js` appends a typed value to its datalist on `change` only when
+>   no existing option matches `toLowerCase()`, and it never writes back to the
+>   input or validates. Keep it suggestion-only.
+> - **Guard:** `tests/test_suggestion_memory.py` (**36**) pins the clean/union
+>   behaviour, the allowlist, every shared feed (each read from BOTH sources),
+>   the DR/IAR/Return/Withdraw/Product/PR wiring on both roles, the client
+>   helper's letter-only compare, CRLF hygiene and `pr_logic.js?v=7`.
+>   `tests/test_withdraw_purpose.py` now asserts the purpose↔reason pairing.
+>   `tests/test_dark_mode.py` expects `?v=7`. Suite is **550 tests** (16 were
+>   added on 2026-11-20 for the database tools and the suggestion memory).
+> - **Verified 2026-11-15:** suite **534 OK**; a live `test_client` render of
+>   `/delivery` showed `supplier-options ['Gaisano']`,
+>   `inspected-options ['Cetrin Jr']`, `poref-options ['PO-001']` — the two
+>   stored DRs carry `Gaisano` twice and `received_by` as `Cetrin Jr` /
+>   `Cetrin JR`, and both produced exactly ONE option each; `/admin/products`
+>   and `/staff/products` rendered 14 units and 29 sizes from the catalog,
+>   `/pr` rendered the same two lists plus `fund-source-options ['Fund 06']`;
+>   a patched render proved `reason-options` and `purpose-options` receive the
+>   same vocabulary and that the DR's three inputs all carry the shared
+>   datalists.
+
+> **START HERE (2026-11-15 — the Inventory Ledger's Product Code and Item Name
+> columns stay visible while the table is PANNED SIDEWAYS).** Owner report:
+> checking whether an item is out of stock forced a horizontal scroll, and the
+> identity columns scrolled out of sight, so the reader lost track of which
+> product the row was about. They asked for the horizontal twin of the sticky
+> header. Only the two inventory ledgers carry it.
+> - **A sticky `left` inset is IMPOSSIBLE under this contract.** The shared
+>   table script pans with `transform: translateX()` on the `<table>` and the
+>   wrapper is `overflow-x: clip` (a clip box is not a scrollport). A transform
+>   moves paint, not layout, so `position: sticky; left: …` never engages. Do
+>   not "simplify" the solution below back to sticky-left.
+> - **The solution is a counter-transform on the first two cells.**
+>   `table_sticky_scroll.js` publishes `--table-pan: Npx` on the host from the
+>   CLIP branch of `setX()` (never the `scrollLeft` fallback), and
+>   `.table-scroll-host[data-table-freeze] tbody td:nth-child(-n+2):not([colspan])`
+>   carries `transform: translateX(var(--table-pan, 0px))`. The `thead th` pair
+>   gets the same counter-transform and `z-index: 4`, so the frozen column
+>   heads track their cells. Row cells sit at `z-index: 2`.
+> - **Opt-in via `data-table-freeze` on the host** — both inventory sheets only
+>   (`admin_inventory_dashboard.html`, `staff_inventory_dashboard.html`). Every
+>   other module table is untouched, and a test fails if one opts in.
+> - **The frozen cells must be OPAQUE**, because the moving columns pass
+>   directly behind them. Tokens on the host: light `--freeze-bg: #f4f8fa` (≈ the
+>   glass card surface) / `--freeze-bg-hover: #f8fcff`; dark `#12222f` /
+>   `#193243` with `--freeze-edge` black. The hover rule
+>   (`…tbody tr:hover td:nth-child(-n+2)…`, specificity 0,5,4) outranks the dark
+>   layer's translucent `--dk-hover` tint (0,3,4), so a hovered row keeps a solid
+>   seam. A `6px 0 8px -6px` inset shadow marks the pair as pinned.
+> - **The empty-state row is excluded** via `:not([colspan])` — it spans every
+>   column and must scroll as one.
+> - **Under 760px the freeze is dropped** (`transform: none`,
+>   `background-color: transparent`). Two frozen columns cannot be spared in a
+>   phone-width viewport. Do not raise the UI `?v=` constants without bumping
+>   that breakpoint's tests: `table_sticky.css` is now **`?v=3`** and
+>   `table_sticky_scroll.js` **`?v=2`** on those two sheets only.
+> - **Guard:** `tests/test_table_sticky.py::FrozenColumnTests` (6) pins the
+>   publish order inside the clip branch, the counter-translate selectors, the
+>   absence of sticky-left, both themes' tokens, the `colspan` exclusion, the
+>   phone breakpoint and the two-sheet opt-in. Suite is **497 tests**.
+> - **Verified 2026-11-15:** headless Edge at 1400px — after a 287px pan the
+>   code/name cells held x 337/454 while the Category column moved 680 → 393,
+>   `--table-pan: 287px`, cell `matrix(1, 0, 0, 1, 287, 0)`, light fill
+>   `rgb(244,248,250)`, `thead th` sticky at `top: 134px` with the sky header
+>   fill; `elementFromPoint` on the PRD button still returned the button (the
+>   pinned pair stays clickable); at `main.scrollTop = 900` the header pinned at
+>   148px and the frozen cells stayed put; dark pass resolved cell `rgb(18,34,47)`
+>   over card `rgba(17,30,44,0.92)` with hover token `#193243`. Hover itself was
+>   checked at rule/token level only — headless Edge cannot synthesize
+>   `:hover`, and the in-app browser runs at 746px where the freeze is
+>   deliberately off.
+
 > **START HERE (2026-11-14, last — the Audit Log KPI strip is FIVE cards, and
 > every card FILTERS the table below it).** Owner report from a screenshot: four
 > cards sat in a five-track grid leaving a dead slot, and the numbers were not
@@ -1215,7 +1367,44 @@
         remain and can be ignored.
      Verified after the repair: 9 users / 49 PRs / 18 IARs / 83 movements
      intact.
-  The tail of `C:\xampp\mysql\data\CETWEN.err` always names the real reason.
+  6. **The grant tables corrupt AGAIN on any unclean stop — recurring, and
+     the app user is what breaks (2026-11-13, 2026-11-20).** The log
+     (`C:\xampp\mysql\data\mysql_error.log`, **not** the stale
+     `CETWEN.err`) shows `Starting crash recovery` on every start, i.e. MySQL
+     is repeatedly hibernated/powered off while running. The app then fails at
+     startup and login with **1044** `Access denied for user 'cpsc_app' …
+     to database 'production_inventory_db'` — note **1044, not 1045**: the
+     account still authenticates, but its row in `mysql.db` (the per-database
+     grants) is unreadable or gone. The login page shows the generic
+     "Database connection failed" flash.
+     - **Diagnose (read-only):** connect as root and `CHECK TABLE mysql.db,
+       mysql.user, mysql.global_priv, mysql.tables_priv, mysql.columns_priv,
+       mysql.procs_priv, mysql.proxies_priv, mysql.roles_mapping`; then
+       `SHOW GRANTS FOR 'cpsc_app'@'localhost'` — only `GRANT USAGE ON *.*`
+       means the database grant is lost.
+     - **Repair:** back up `data\mysql\*.MAD/.MAI` first, then
+       `REPAIR TABLE mysql.db` (online; may report "rows changed 4 to 0",
+       which is expected), re-run `python maintenance\SETUP_APP_DB_USER.py`,
+       and restore phpMyAdmin with
+       `GRANT ALL PRIVILEGES ON \`phpmyadmin\`.* TO 'pma'@'localhost'`.
+     - ⚠ **NEVER `REPAIR TABLE mysql.proxies_priv` on a running server — it
+       crashed mysqld outright (2026-11-20), after which the server died
+       silently right after `Server socket created`.** `aria_chk -r/-o`
+       cannot rebuild it either ("Page length and length of keys don't match
+       at page: 16384"). The only fix that worked was building a clean image
+       with `mysql_install_db.exe --datadir=%TEMP%\opencode\mysql_init_<date>`
+       and copying that image's `mysql\proxies_priv.MAD` + `.MAI` over the
+       live ones (same MariaDB version, so the schema matches), then starting
+       mysqld detached.
+     - **The app must be restarted after any repair** — `core/db.py` reads
+       `instance/db_config.json` at import, so a running server keeps the old
+       password. `python scripts\start_local.py` stops the stale listener
+       first.
+     - **Prevention is the real fix:** stop MySQL from the XAMPP Control Panel
+       before hibernating or shutting down; never `taskkill` mysqld. Run a
+       `CHECK TABLE` sweep before the demo/defense.
+  The tail of `C:\xampp\mysql\data\mysql_error.log` always names the real
+  reason.
   **Do not `Stop-Process` mysqld while the suites need it** — each kill leaves
   an unclean shutdown, and InnoDB then has to do crash recovery on the next
   start, which looks exactly like a hang.
@@ -2458,6 +2647,16 @@
   - The Staff dashboard's internal panels use the SAME
     `.scroll-panel .data-table thead th` rule as the Admin dashboard (one rule
     copied verbatim into `staff_dashboard.css`); neither uses the wrapper.
+  - **Frozen identity columns (2026-11-15, opt-in `data-table-freeze`).** The
+    two inventory ledgers freeze their first two cells (Product Code, Item
+    Name) while the table is panned horizontally, so Stock Status can be read
+    without losing the row's identity. `position: sticky; left` cannot work
+    here (paint-level transform inside a clip box), so the cells carry the SAME
+    pan as a counter-transform fed by `--table-pan`, which
+    `table_sticky_scroll.js` writes in the clip branch only. The cells are
+    opaque per theme and their hover tint is opaque too; the empty-state row is
+    excluded with `:not([colspan])`; under 760px the freeze is dropped. Never
+    enable it on another module table without a reason and a test update.
 
 ## 5. Verification Protocol (every build)
 - **Guard inventory (checked 2026-11-14):** the committed verifiers are
@@ -2490,7 +2689,21 @@
   div open/close balance on every touched template · live render via
   `test_client` (login admin/123) for new routes · `Ctrl+Shift+R` after CSS.
 - **Run `python -m unittest discover -s tests` after ANY change here**
-  (stdlib `unittest`, no pytest — the demo machine is offline). **491 tests.**
+  (stdlib `unittest`, no pytest — the demo machine is offline). **550 tests.**
+  The 2026-11-15 frozen-column pass added 6
+  (`tests/test_table_sticky.FrozenColumnTests`: `--table-pan` published from
+  the clip branch only, the counter-translate on the first two cells, no
+  sticky-left, opaque fill + hover tokens in both themes, the empty-state
+  `colspan` exclusion, the 760px drop, and the two-sheet opt-in);
+  `tests/test_table_sticky.py` is now **24 tests**. The suggestion-memory pass
+  then added 36 (`tests/test_suggestion_memory.py`: `_clean_values` /
+  `_union_values`, the `delivery` allowlist entry, every shared feed read from
+  BOTH sources, the DR/IAR/Return/Withdraw/Product/PR wiring on both roles,
+  the client helper's letter-only compare, CRLF hygiene and `pr_logic.js?v=7`),
+  rewrote the purpose tests in `tests/test_withdraw_purpose.py` and bumped the
+  `?v=7` expectation in `tests/test_dark_mode.py`. The
+  suite's startup-script tests STOP a running local server as part of their
+  checks — start it again after a suite run.
   The major groups: 34 inventory-flow tests (`tests/test_inventory_flow.py`:
   the three signed-ledger aggregate arms and their opt-in defaults, the `flow`
   resolver allowlist + the legacy `returned=1` spelling, the row drop on the
@@ -2507,7 +2720,15 @@
   (`tests/test_withdraw_purpose.py`: `_resolve_line_purposes` precedence and
   the distinct `"A | B"` join, the blank-line refusal, the data layer's
   4-way INSERT and update revalidation, both routes, both sheets, both JS
-  files, the print sheet, the suggestion feed and the migration),
+  files, the print sheet, the suggestion feed and the migration; the
+  purpose↔reason pairing is pinned here too), 36 suggestion-memory tests
+  (`tests/test_suggestion_memory.py`: `_clean_values` trimming / blank-drop /
+  case-collapse / first-spelling / case-insensitive sort / cap,
+  `_union_values`, the allowlist including `delivery`, unknown table or column
+  returning `[]` without touching the database, every shared feed proved to
+  read BOTH sources, the DR header hooks, one datalist per sheet per id, the
+  IAR / Return / Withdraw / Product / PR wiring on both roles, the client
+  helper's `toLowerCase()` compare, CRLF hygiene and `pr_logic.js') }}?v=7`),
   46 stock-dashboard tests
   (`tests/test_stock_dashboard.py`: the five KPI keys/tones/`stock_status`
   buckets and the broken-summary fallback, the Low Stock Watchlist ordering
@@ -2568,11 +2789,11 @@
   and the fixed-layout `<colgroup>` contract), 9
   inventory-movement tests
   (own endpoint, JSON 401, body-level modal wiring, pinned header CSS,
-  separation from the Reports register), 18 system-table tests
+  separation from the Reports register), 24 system-table tests
   (`tests/test_table_sticky.py`: the shared CSS/JS contract, the bound-flag
   order, all 13 module templates opting in exactly once, CRLF, the wrapper
   closing directly after `</table>`, link/script placement, the Staff dashboard
-  snapshot rule), 11 pagination tests (`tests/test_pagination.py`: clamping,
+  snapshot rule, and the 2026-11-15 frozen-column block above), 11 pagination tests (`tests/test_pagination.py`: clamping,
   accepted sizes, All mode, the zero-row case, filter-preserving links, the
   size dropdown round-trip, the page window and the full-set badge total),
   4 header-chrome tests (`tests/test_header_nav.py`: the avatar link on all 25

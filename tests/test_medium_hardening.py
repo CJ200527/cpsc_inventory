@@ -184,6 +184,26 @@ class ConnectionDiagnosticTests(unittest.TestCase):
         self.assertIn("SETUP_APP_DB_USER.py", APP_SOURCE)
         self.assertIn("check_connection()", APP_SOURCE)
 
+    def test_lost_grant_points_at_the_repair_script(self):
+        # 1044: the account signs in but its per-database grant row is gone.
+        # This used to fall through to the generic "Database error" sentence.
+        msg = self.db.describe_connection_error(self._err(1044))
+        self.assertIn("1044", msg)
+        self.assertIn("REPAIR_DB_ACCESS.py", msg)
+
+    def test_damaged_table_points_at_the_health_check(self):
+        msg = self.db.describe_connection_error(self._err(1030))
+        self.assertIn("CHECK_SYSTEM.py", msg)
+
+    def test_lost_connection_says_mysql_stopped(self):
+        msg = self.db.describe_connection_error(self._err(2013))
+        self.assertIn("stopped", msg)
+        self.assertIn("CHECK_SYSTEM.py", msg)
+
+    def test_login_flash_covers_1044_and_names_the_repair_script(self):
+        self.assertIn("(1044, 1045)", APP_SOURCE)
+        self.assertIn("REPAIR_DB_ACCESS.py", APP_SOURCE)
+
 
 class ErrorHandlingTests(unittest.TestCase):
     def test_branded_error_handlers_are_registered(self):

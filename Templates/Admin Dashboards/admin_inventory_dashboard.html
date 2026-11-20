@@ -54,7 +54,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/inventory_history.css') }}?v=2">
     <!-- GLASS THEME (remove this line to revert to the flat theme) -->
     <link rel="preload" as="image" href="{{ url_for('static', filename='cpsc_bg.jpg') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/table_sticky.css') }}?v=2">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/table_sticky.css') }}?v=3">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/glass-theme.css') }}?v=3">
     <script src="{{ url_for('static', filename='js/action-icons.js') }}?v=6"></script>
     <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
@@ -287,7 +287,7 @@
                     <span class="count-pill">{{ items | length if items is defined else 0 }} records</span>
                 </div>
                 <div class="table-scroll-mirror" data-table-scroll-mirror aria-hidden="true"><div class="table-scroll-spacer"></div></div>
-                <div class="table-scroll-host" data-table-scroll>
+                <div class="table-scroll-host" data-table-scroll data-table-freeze>
                 <table>
                     <thead>
                         <tr>
@@ -382,7 +382,7 @@
     <script src="{{ url_for('static', filename='js/module_audit.js') }}?v=1"></script>
     <script src="{{ url_for('static', filename='js/theme.js') }}?v=1"></script>
     <script src="{{ url_for('static', filename='js/inventory_history.js') }}?v=1"></script>
-    <script src="{{ url_for('static', filename='js/table_sticky_scroll.js') }}?v=1"></script>
+    <script src="{{ url_for('static', filename='js/table_sticky_scroll.js') }}?v=2"></script>
 </body>
 </html>
 

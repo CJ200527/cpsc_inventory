@@ -122,18 +122,66 @@ def get_all_products_filtered(search_query="", date_filter="All", custom_date=""
 get_all_products = get_all_products_filtered
 
 
+SUGGESTION_LIMIT = 100
+
+# Starter hints shown before anything has been typed. The saved values join
+# them, and the case-insensitive merge keeps "PCS" from appearing beside "pcs".
+DEFAULT_UNITS = ("pcs", "box", "ream", "kg", "liter", "pack", "unit", "set")
+DEFAULT_SIZES = ("Small", "Medium", "Large", "Extra Large", "Standard",
+                 "A4", "A3", "Letter", "Legal", "500ml", "1L")
+
+
+def _clean_values(rows, limit=SUGGESTION_LIMIT):
+    """Trim, drop blanks, collapse case duplicates, alpha-sort.
+
+    One saved option per spelling that differs in letters only: "Gaisano" and
+    "gaisano" are the SAME suggestion (the first spelling seen is kept), while
+    "Gaisano Main" and "Gaisano Grand" stay separate. Suggestion-only memory —
+    never auto-fill, never validation.
+    """
+    seen = {}
+    for row in rows or ():
+        value = row.strip() if isinstance(row, str) else ""
+        if not value:
+            continue
+        key = value.casefold()
+        if key not in seen:
+            seen[key] = value
+    return sorted(seen.values(), key=lambda s: s.casefold())[:limit]
+
+
+def _union_values(*lists, limit=SUGGESTION_LIMIT):
+    """Merge several suggestion lists into ONE case-insensitive vocabulary.
+
+    That merge is what lets Delivery and IAR share supplier / PO / name
+    options, and what lets a Return reason show the Withdraw purposes that
+    repeat it. Order matters: the earlier list keeps its spelling.
+    """
+    merged = []
+    for values in lists:
+        merged.extend(values or ())
+    return _clean_values(merged, limit)
+
+
 def get_distinct_units():
-    """Unique non-empty units for the PR unit datalist (type-new + pick-existing)."""
+    """Units typed into the product catalog or a PR line (PR unit datalist)."""
     conn = None
     cursor = None
     try:
         conn = get_db_connection()
         cursor = conn.cursor()
-        cursor.execute("SELECT DISTINCT unit FROM products WHERE unit IS NOT NULL AND unit != '' ORDER BY unit ASC")
-        return [row[0] for row in cursor.fetchall()]
+        units = list(DEFAULT_UNITS)
+        for sql in ("SELECT unit FROM products WHERE unit IS NOT NULL AND unit != ''",
+                    "SELECT unit FROM pr_items WHERE unit IS NOT NULL AND unit != ''"):
+            try:
+                cursor.execute(sql)
+                units.extend(row[0] for row in cursor.fetchall())
+            except Exception:
+                pass
+        return _clean_values(units)
     except Exception as err:
         print(f"[get_distinct_units] DB error: {err}")
-        return []
+        return list(DEFAULT_UNITS)
     finally:
         if cursor is not None:
             try: cursor.close()
@@ -170,7 +218,7 @@ def get_distinct_funds():
                 funds.add(row[0])
         except Exception:
             pass
-        return sorted(funds)
+        return _clean_values(funds)
     except Exception as err:
         print(f"[get_distinct_funds] DB error: {err}")
         return []
@@ -196,6 +244,7 @@ def get_distinct_values(table, column, limit=100):
     allow = {
         "iar": ("supplier_name", "inspected_by", "supply_officer",
                 "po_reference_number"),
+        "delivery": ("supplier_name", "po_number", "received_by"),
         "withdraw": ("department", "purpose", "received_by"),
         "return": ("department", "reason"),
     }
@@ -215,7 +264,7 @@ def get_distinct_values(table, column, limit=100):
             f"SELECT DISTINCT `{column}` FROM `{table}` "
             f"WHERE `{column}` IS NOT NULL AND `{column}` != '' "
             f"ORDER BY `{column}` ASC LIMIT {limit}")
-        return [row[0] for row in cursor.fetchall()]
+        return _clean_values([row[0] for row in cursor.fetchall()], limit)
     except Exception as err:
         print(f"[get_distinct_values:{table}.{column}] DB error: {err}")
         return []
@@ -229,13 +278,25 @@ def get_distinct_values(table, column, limit=100):
 
 
 def get_distinct_suppliers():
-    """Previously typed IAR supplier names (suggestion feed)."""
-    return get_distinct_values("iar", "supplier_name")
+    """Supplier names from BOTH documents (DR + IAR share one vocabulary).
+
+    The Delivery Receipt and the IAR ask for the same suppliers, so a name
+    typed on either form must appear on both. One case-insensitive merge,
+    never two separate lists — that is what stops "Gaisano" and "gaisano"
+    from showing up as two choices.
+    """
+    return _union_values(get_distinct_values("delivery", "supplier_name"),
+                         get_distinct_values("iar", "supplier_name"))
 
 
 def get_distinct_inspected_by():
-    """Previously typed inspector names (suggestion feed)."""
-    return get_distinct_values("iar", "inspected_by")
+    """People who handle the goods: IAR inspector + DR receiving staff.
+
+    Both boxes share the `inspected-options` datalist, so their names are one
+    vocabulary for the same reason as the suppliers above.
+    """
+    return _union_values(get_distinct_values("delivery", "received_by"),
+                         get_distinct_values("iar", "inspected_by"))
 
 
 def get_distinct_supply_officers():
@@ -244,33 +305,27 @@ def get_distinct_supply_officers():
 
 
 def get_distinct_po_refs():
-    """Previously typed P.O. reference numbers (suggestion feed)."""
-    return get_distinct_values("iar", "po_reference_number")
+    """P.O. reference numbers from BOTH documents (DR + IAR share one list)."""
+    return _union_values(get_distinct_values("delivery", "po_number"),
+                         get_distinct_values("iar", "po_reference_number"))
 
 
 def get_distinct_departments():
     """Previously typed departments across Withdraw + Return (one vocabulary)."""
-    seen = set(get_distinct_values("withdraw", "department"))
-    seen.update(get_distinct_values("return", "department"))
-    return sorted(seen)
+    return _union_values(get_distinct_values("withdraw", "department"),
+                         get_distinct_values("return", "department"))
 
 
-def get_distinct_purposes():
-    """Previously typed withdrawal purposes (suggestion feed).
-
-    Purpose is per line since 2026-11-14, so `withdraw_items.purpose` is the
-    real vocabulary. The slip header is only a fallback for a database that has
-    not run maintenance/ADD_WITHDRAW_ITEM_PURPOSE.py yet.
-    """
+def _withdraw_item_purposes():
+    """Line-level withdraw purposes, falling back to the legacy slip header."""
     conn = None
     cursor = None
     try:
         conn = get_db_connection()
         cursor = conn.cursor()
         cursor.execute(
-            "SELECT DISTINCT purpose FROM `withdraw_items` "
-            "WHERE purpose IS NOT NULL AND purpose != '' "
-            "ORDER BY purpose ASC LIMIT 100")
+            "SELECT purpose FROM `withdraw_items` "
+            "WHERE purpose IS NOT NULL AND purpose != ''")
         return [row[0] for row in cursor.fetchall()]
     except Exception:
         return get_distinct_values("withdraw", "purpose")
@@ -283,14 +338,59 @@ def get_distinct_purposes():
             except: pass
 
 
+def get_distinct_purposes():
+    """Withdraw purposes + Return reasons, as ONE vocabulary.
+
+    Purpose is per line since 2026-11-14, so `withdraw_items.purpose` is the
+    real source. Return reasons join it because the same wording ("Repair",
+    "For office use") is typed on both forms — the owner asked for one list
+    rather than two that slowly drift apart.
+    """
+    return _union_values(_withdraw_item_purposes(),
+                         get_distinct_values("return", "reason"))
+
+
 def get_distinct_received_by():
     """Previously typed received-by names (suggestion feed)."""
     return get_distinct_values("withdraw", "received_by")
 
 
 def get_distinct_reasons():
-    """Previously typed return reasons (suggestion feed)."""
-    return get_distinct_values("return", "reason")
+    """Return reasons + Withdraw purposes, as ONE vocabulary.
+
+    The mirror of `get_distinct_purposes()`: typing "Repair" on a Return Slip
+    offers the purposes already used on the RIS, and vice versa.
+    """
+    return _union_values(get_distinct_values("return", "reason"),
+                         _withdraw_item_purposes())
+
+
+def get_distinct_sizes():
+    """Product sizes typed into the catalog or a PR line (size datalist)."""
+    conn = None
+    cursor = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        sizes = list(DEFAULT_SIZES)
+        for sql in ("SELECT size FROM products WHERE size IS NOT NULL AND size != ''",
+                    "SELECT size FROM pr_items WHERE size IS NOT NULL AND size != ''"):
+            try:
+                cursor.execute(sql)
+                sizes.extend(row[0] for row in cursor.fetchall())
+            except Exception:
+                pass
+        return _clean_values(sizes)
+    except Exception as err:
+        print(f"[get_distinct_sizes] DB error: {err}")
+        return list(DEFAULT_SIZES)
+    finally:
+        if cursor is not None:
+            try: cursor.close()
+            except: pass
+        if conn is not None:
+            try: conn.close()
+            except: pass
 
 
 def get_distinct_categories():

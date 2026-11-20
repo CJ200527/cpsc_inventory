@@ -253,9 +253,18 @@ class WithdrawPrintTests(unittest.TestCase):
 class PurposeSuggestionTests(unittest.TestCase):
     def test_the_datalist_feed_reads_the_per_line_vocabulary(self):
         text = read(CRUD_PRODUCTS)
-        body = section(text, "def get_distinct_purposes(", "def ")
+        body = section(text, "def _withdraw_item_purposes(", "def ")
         self.assertIn("FROM `withdraw_items`", body)
         self.assertIn('return get_distinct_values("withdraw", "purpose")', body)
+
+    def test_the_reason_box_and_the_purpose_box_share_one_list(self):
+        text = read(CRUD_PRODUCTS)
+        purposes = section(text, "def get_distinct_purposes(", "def ")
+        reasons = section(text, "def get_distinct_reasons(", "def ")
+        self.assertIn("_withdraw_item_purposes()", purposes)
+        self.assertIn('get_distinct_values("return", "reason")', purposes)
+        self.assertIn("_withdraw_item_purposes()", reasons)
+        self.assertIn('get_distinct_values("return", "reason")', reasons)
 
 
 class PurposeMigrationTests(unittest.TestCase):
