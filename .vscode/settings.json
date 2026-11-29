@@ -1,0 +1,8 @@
+{
+  "python.analysis.extraPaths": [
+    "CRUD_Operations/User_Authentication_and_Management"
+  ],
+  "python.analysis.diagnosticSeverityOverrides": {
+    "reportMissingModuleSource": "none"
+  }
+}
