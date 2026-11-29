@@ -47,6 +47,11 @@ CHANGE HERE
 WATCH OUT
     * Only `is_active = 1` products are listed. A PR-proposed draft
       (is_active = 0) stays hidden until an IAR approval wakes it.
+    * The Inventory page and its print sheet pass received_only=True, so a
+      product typed on the Products page stays OUT of the ledger until an
+      approved IAR has moved stock for it. The dashboards, the PR picker and
+      the withdraw/return pickers do NOT pass it — they need the whole
+      catalog.
     * Asset value is stock x unit price, computed per row. It is a snapshot,
       not history.
     * The Delivered/Withdrawn/Returned columns are NOT stored on products:
@@ -67,7 +72,7 @@ def _stock_expr():
     # real ledger; quantity is the legacy column; 0 means "never counted".
     return "COALESCE(p.current_stock, p.quantity, 0)"
 
-def get_inventory_summary():
+def get_inventory_summary(received_only=False):
     """The Inventory KPI cards as a dict.
 
     total_unique ....... active products in the catalog
@@ -75,7 +80,19 @@ def get_inventory_summary():
     low_stock_count .... 0 < stock <= effective reorder threshold
     out_of_stock_count . stock == 0
     in_stock_count ..... stock > 0 (the other KPI card)
+
+    received_only=True counts ONLY products that entered through an approved
+    IAR (a positive 'IAR' movement), because the Inventory page mirrors its
+    table: nothing is "in inventory" until acceptance. The dashboards call it
+    without the flag and keep reading the whole active catalog.
     """
+    received_gate = ""
+    if received_only:
+        received_gate = ("""
+            AND EXISTS (SELECT 1 FROM stock_movements sm
+                        WHERE sm.product_id = p.product_id
+                          AND sm.reference_type = 'IAR'
+                          AND sm.quantity_change > 0)""")
     conn=None; cur=None
     try:
         conn=get_db_connection()
@@ -88,7 +105,8 @@ def get_inventory_summary():
             def effective_reorder_for(category, thresholds=None):
                 return 10
         stock_expr = _stock_expr()
-        cur.execute("SELECT COUNT(*) AS total FROM products WHERE is_active = 1")
+        cur.execute("SELECT COUNT(*) AS total FROM products p WHERE p.is_active = 1"
+                    + received_gate)
         total_unique = cur.fetchone()['total'] or 0
         cur.execute(f"""
             SELECT
@@ -97,7 +115,7 @@ def get_inventory_summary():
                 COALESCE(p.reorder_level, 10) AS reorder_lvl,
                 p.price AS price
             FROM products p
-            WHERE p.is_active = 1
+            WHERE p.is_active = 1{received_gate}
         """)
         rows=cur.fetchall()
         low=out=in_stock=0
@@ -136,13 +154,21 @@ def get_inventory_summary():
             except: pass
 
 def get_inventory_items(search_query="", category_filter="All", stock_status="All",
-                        returned_only=False, include_flow=False, flow_filter="all"):
+                        returned_only=False, include_flow=False, flow_filter="all",
+                        received_only=False):
     """Table rows for the Inventory page (and the print sheet).
 
     Every row carries: product identity, current_stock, reorder_level (already
     resolved from Settings), price, total_value and a derived stock_status
     ("In Stock" / "Low Stock" / "Out of Stock") used by the status badges
     and by the Reports inventory register.
+
+    received_only=True keeps only products that have a positive 'IAR' ledger
+    movement, i.e. stock that actually arrived through an ACCEPTED delivery.
+    A catalog entry created on the Products page is therefore invisible here
+    until its first IAR approval — the ledger lists what was received, never
+    what was merely typed. It implies include_flow (the test is the same
+    Delivered aggregate the columns show).
 
     include_flow=True adds the ledger aggregates the Inventory table shows:
     total_delivered (approved IAR receipts), total_withdrawn (approved RIS
@@ -152,8 +178,9 @@ def get_inventory_items(search_query="", category_filter="All", stock_status="Al
     flow_filter narrows the list to products whose matching total is above
     zero: "delivered", "withdrawn" or "returned". Anything else (including the
     default "all") keeps every row. returned_only=True is the legacy spelling
-    of flow_filter="returned". Any flow filter implies include_flow. Both
-    extra reads are OPT-IN so the dashboards' snapshot queries stay unchanged.
+    of flow_filter="returned". Any flow filter implies include_flow. All three
+    extra behaviours are OPT-IN so the dashboards' snapshot queries and the
+    PR/withdraw pickers stay unchanged.
     """
     conn=None; cur=None
     try:
@@ -165,7 +192,7 @@ def get_inventory_items(search_query="", category_filter="All", stock_status="Al
             flow_filter = "returned"
         if flow_filter not in ("delivered", "withdrawn", "returned"):
             flow_filter = "all"
-        include_flow = bool(include_flow or flow_filter != "all")
+        include_flow = bool(include_flow or flow_filter != "all" or received_only)
         stock_expr = _stock_expr()
         sql = f"""
             SELECT
@@ -270,6 +297,10 @@ def get_inventory_items(search_query="", category_filter="All", stock_status="Al
                 r['returned_unserviceable'] = int(f.get('returned_unserv') or 0)
                 # CHANGE HERE: what an active flow filter keeps.
                 if flow_filter != "all" and r['total_%s' % flow_filter] <= 0:
+                    continue
+                # The ledger lists what was RECEIVED on an accepted IAR; a
+                # catalog entry with no delivery yet is not inventory.
+                if received_only and r['total_delivered'] <= 0:
                     continue
                 merged.append(r)
             rows = merged

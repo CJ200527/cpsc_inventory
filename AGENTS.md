@@ -38,6 +38,612 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 
 ---
 
+> **START HERE (2026-11-29, last — THE TREE HAS ONE DEV FOLDER, the Reports
+> period pill lost its clock, and the Delivery audit button sits with the
+> filter funnel).** Owner instruction: fold `tests/` + `maintenance/` into ONE
+> folder, drop `assets/` and keep the Excel workbook beside `App.py`, delete
+> `requirements.txt`, remove the clock glyph that duplicated the audit button
+> before the Reports period pill, and move the Delivery module-audit icon so it
+> reads like every other module page. Then commit and push.
+> - **`dev/` holds `dev/maintenance/` and `dev/tests/`.** The move was pure
+>   relocation, but the path anchors moved with it: every `dev/tests/test_*.py`
+>   computes the project root as `Path(__file__).resolve().parents[2]` (was
+>   `parents[1]`), and every moved maintenance script resolves it as the third
+>   `os.path.dirname(...)` of `__file__`. The SEED/UNSEED manifest and backup
+>   joins are now `os.path.join(ROOT, "dev", "maintenance", …)` — NOT one
+>   `"dev/maintenance"` segment. ⚠ A python file moved one level deeper that
+>   keeps `parents[1]` silently points at `dev/`, and its verification then
+>   fails for the wrong reason. The test command is
+>   `python -m unittest discover -s dev/tests` everywhere (README, CODE_GUIDE,
+>   AGENTS; the `dev/tests/test_startup_scripts.py` launcher tests are
+>   unaffected because they run `scripts/`).
+> - **`assets/` is GONE and `PR_Import_Template.xlsx` sits at the root** beside
+>   `App.py`. It is still only a REFERENCE copy — `crud_pr_import` builds the
+>   download in memory and never reads the file at runtime.
+> - **`requirements.txt` is DELETED** at the owner's request. The libraries are
+>   installed directly:
+>   `python -m pip install flask mysql-connector-python openpyxl Pillow waitress`.
+>   Do not reintroduce the file "for convenience" — README §1 and every remedy
+>   string name the packages instead.
+> - **The Reports period pill is plain text.** Both register templates carry
+>   `<span class="period-pill" title="{{ period.label }}">{{ period.label }}</span>`
+>   and no glyph; the clock beside it IS the module-audit button, and two
+>   clocks in one toolbar read as a duplicate (owner screenshot). Guard:
+>   `dev/tests/test_reports.PeriodPillTests.test_period_pill_is_plain_text`.
+> - **The Delivery audit button follows the visible tab.** There is still
+>   exactly ONE `data-audit-open` node per document (the AGENTS rule), but the
+>   Delivery page has two tab panels, so it cannot live in both. It is now the
+>   FIRST child of the DR tab's `.filter-controls` — immediately before
+>   `.filter-wrap`, exactly like the PR / Withdraw / Return / Inventory pages —
+>   and `placeIarAuditButton(which)` (`delivery_receipt_logic.js`) re-parents it
+>   into the visible panel's `.filter-controls` on `switchIarTab()` and once on
+>   init. `.iar-toolbar` holds ONLY the two tab buttons again. ⚠ The
+>   helper inserts before `.filter-wrap` when it exists and falls back to
+>   firstChild/appendChild — do not move the button back into the toolbar, and
+>   do not add a second audit node to the IAR panel.
+> - **`delivery_receipt_logic.js` is `?v=5` on both delivery sheets**
+>   (`dev/tests/test_delivery_receipt.py` pins it, and the new
+>   `ModuleAuditPlacementTests.test_audit_trigger_sits_before_the_filter_funnel`
+>   pins the markup + both JS call sites). Nothing else moved a `?v=`.
+> - **Suite is 636 tests** (634 + the two new guards).
+> - **Verified 2026-11-29:** `python -m unittest discover -s dev/tests` → **636
+>   OK**; `py_compile` on every moved script + `App.py` + `core/`; the app was
+>   stopped and relaunched detached (`scripts/start_local.py`) and a signed-in
+>   HTTP probe returned the plain pill `JAN 1 - DEC 31 | 2026` with
+>   `clock-in-pill: False` on `/reports/pr` and `/reports/delivery`; on both
+>   `/delivery?tab=dr` and `?tab=iar` the audit node sits before `.filter-wrap`
+>   inside `.filter-controls`, `.iar-toolbar` no longer contains it, exactly one
+>   `id="iar-audit-btn"` / one `data-audit-open` render, the page serves
+>   `delivery_receipt_logic.js?v=5`, and that served file contains
+>   `function placeIarAuditButton(which)` plus the `switchIarTab` call.
+
+---
+> **START HERE (2026-11-29 — REPORTS ARE READABLE IN DARK MODE, Reports gains a
+> DELIVERY register, the IAR KPI cards filter their own table, and the
+> Inventory Snapshot prints a product Code).** Owner screenshots of "Merged
+> Compare — Requested vs Received" and "Confirm PR Import" in dark mode:
+> "i cant see it"; plus "we dont have Delivery in the Transactions Register",
+> "the IAR KPI cards … redirect me to the delivery", and a question whether
+> the Reports Inventory Snapshot should match the Stock Inventory page.
+> - **The dark-mode miss was a bare `td` colour on the page sheets.**
+>   `admin_reports.css` carries `td { color:#333 }` at (0,0,1)-class
+>   specificity, which beats any inherited colour, so every register, the
+>   comparative card and the compare MODAL body printed near-black text on the
+>   dark surface. `dark-theme.css` now pins
+>   `html[data-theme="dark"] .rpt-table-card / .compare-card /
+>   .compare-modal-body thead th` (`--dk-surface-2`, `#cfe4f2`) and their
+>   `tbody td` (`--dk-text` + `--dk-border-soft`), plus the modal row hover.
+>   Do not delete these as "duplicates" of the `.data-table` block — report
+>   tables are BARE `<table>` elements and match none of it.
+> - **The Import preview keeps two inline light-theme colours in JS, so CSS
+>   cannot inherit-fix them.** `pr_logic.js` writes
+>   `.import-preview-group` (a dark navy heading over a light underline) and
+>   `.import-preview-total` (a hard green). `dark-theme.css` overrides both
+>   with `!important` (`--dk-strong`, `--dk-border`, `--dk-green`) because
+>   inline styles win otherwise. The preview's own rows already use
+>   `.item-table`, which the layer themes.
+> - **`badge-cancelled` joined the reports badge group, token-first.**
+>   `reports_extra.css` was already `?v=5`; the DR register needs a Cancelled
+>   chip, so `.badge-cancelled` uses `var(--dk-surface-2, …)` /
+>   `var(--dk-muted, …)` / `var(--dk-border, …)` and needs no dark-theme edit.
+> - **A Delivery register exists end to end.** `core/report_specs.REPORT_SPECS
+>   ["delivery"]` (12 columns: DR No. · Delivery Date · PR No. · Supplier ·
+>   PO Number · Requested · Delivered · Accepted · Refused · Delivery Status ·
+>   Acceptance Status · IAR No.; Status filter All/Pending/Received/Cancelled;
+>   totals only Delivered + Accepted), a hub card BETWEEN PR and IAR, and the
+>   `delivery` branch of `_report_context` calling
+>   `get_all_delivery_receipts(...)`. Every number is the receipt's own
+>   (`dr_requested`, `dr_delivered`, `dr_accepted`, `dr_refused`) — **no
+>   cumulative PR-wide sums**.
+> - **`int_opt` is a NEW fmt, and it means "blank until a verdict exists".**
+>   Accepted/Refused are `None` until an IAR inspects THAT receipt; the screen
+>   and paper print **`—`**, the CSV leaves the cell **empty**. Never render
+>   `None` as `0` (that is the "lie data" the owner rejects). `int` keeps
+>   printing 0, so requested/delivered are unaffected. The three handlers that
+>   must move together: the register `render_cell` macro (both sheets), the
+>   print sheet's cell loop, `core/report_csv._format`.
+> - **The IAR KPI cards were linking to the Deliveries tab.** On
+>   `/delivery?tab=iar` the five IAR cards (Count · Complete · Partial ·
+>   Pending · Injected) linked to `/delivery?…` with no `tab=`, so each click
+>   reopened the DEFAULT Deliveries tab. All five now carry `tab='iar'` beside
+>   their own filter, both IAR-sheet filter forms carry a hidden
+>   `name="tab" value="iar"` (Refresh and Clear included), so a filtered
+>   reload lands back on the page it came from. The DR cards keep `tab='dr'` —
+>   that is correct, they filter the Deliveries tab.
+> - **The Reports Inventory Snapshot already matched the ledger's ROW SET** —
+>   its `_report_context` inventory branch passes `received_only=True` (the
+>   2026-11-26 gate), so it lists only IAR-received items, like Stock
+>   Inventory. What it lacked was identity: it now leads with a **Code**
+>   column (`PRD-NNN` + `_product_code`), so a printed snapshot and the
+>   ledger name items the same way. No redesign was needed, and none was
+>   made.
+> - **The period label is compact (owner request, same day).**
+>   `core/report_specs._span` now prints one year, once:
+>   `JAN 1 - DEC 31 | 2026` (same year), `NOV 1 - 30 | 2026` (same month),
+>   `NOV 29 | 2026` (one day), `DEC 15, 2025 - JAN 15, 2026` (two years), and
+>   All time reads `All time (through NOV 29, 2026)`. `_fmt_short` is the
+>   single formatter (`%b` uppercased). Screen pill, print "Period:" and every
+>   register share it because they all read `period.label`;
+>   `dev/tests/test_reports.RangeResolverTests` pins all five forms. Do not
+>   reintroduce the long `1 January 2026 – 31 December 2026` wording.
+> - **Versions:** `dark-theme.css` **`?v=15`** on all 28 templates,
+>   `pr_logic.js` **`?v=8`** on both PR sheets, `reports_extra.css` **`?v=5`**
+>   on all 8 reports templates. Nothing else moved.
+> - **Guard:** `dev/tests/test_reports.DeliveryRegisterTests` (7),
+>   `dev/tests/test_dark_mode.test_report_tables_and_the_import_preview_are_themed`
+>   (1), `dev/tests/test_delivery_receipt.IarKpiLandsOnTheIarTabTests` (3);
+>   `dev/tests/test_module_audit.ReportAreaTests` now includes `delivery` (its
+>   audit area is `iar`), and `dev/tests/test_suggestion_memory` follows
+>   `pr_logic.js?v=8`. Suite was **634** then; it is **636** since the
+>   2026-11-29 dev-folder / icon round (see the top block).
+> - **Verified 2026-11-29:** suite **634 OK**; signed-in HTTP render of
+>   `/reports/delivery?range=all` → 200, 7 rows, 12 headers, per-receipt cells
+>   (e.g. `DR-2026-007 … 5 · 3 · 2 · 1 · Partial · Received · IAR-2026-007`),
+>   `—` wherever no IAR verdict exists, print sheet 200 with
+>   `DELIVERY RECEIPT REGISTER`, CSV
+>   `cpsc_delivery_register_all-time.csv` with all 12 columns; the hub renders
+>   the Delivery Register card; `/delivery?tab=iar` renders the two KPI groups
+>   (`tab=dr` ×5, `tab=iar` ×5) and 15 `tab=iar` occurrences; Staff parity for
+>   the DR rows and the Inventory Code header; served assets
+>   `reports_extra.css?v=5`, `dark-theme.css?v=15`, `pr_logic.js?v=8` with
+>   `import-preview-group` / `-total` in the JS. ⚠ Headless Edge produced no
+>   DOM on this pass (exit 0, empty dump), so the dark contrast is pinned by
+>   the scoped CSS rules + the unit test, not by a screenshot.
+
+> **START HERE (2026-11-26, last — every STOCK surface lists only what an
+> ACCEPTED IAR delivered).** Owner report with screenshots: three catalog
+> products sat in the Inventory Ledger as "Out of Stock", 3 records, with an
+> empty IAR tab — "the Product only shows if it came from IAR and it is
+> accepted … we already has this before"; a second screenshot round then
+> caught the same three on BOTH dashboards ("you forgot the dashboards").
+> Root cause: the ledger and the dashboards listed every
+> `products.is_active = 1` row, and an Admin-created product is active at once
+> (`crud_products.add_product`), so the catalog and the stock surfaces were
+> the same list. The earlier clean-slate runs only *looked* right because the
+> clean script deactivates products; the 2026-11-26 re-activation exposed it.
+> - **One opt-in gate, defined once.** `get_inventory_items(...,
+>   received_only=False)` says `include_flow = bool(include_flow or
+>   flow_filter != "all" or received_only)` and then keeps a row only when
+>   `r['total_delivered'] > 0` — i.e. a positive `'IAR'` movement in the signed
+>   `stock_movements` ledger, the SAME aggregate the Delivered column shows.
+>   `get_inventory_summary(received_only=False)` appends
+>   `AND EXISTS (… sm.reference_type = 'IAR' AND sm.quantity_change > 0)` to
+>   both of its queries, so the KPI cards cannot count products the table
+>   hides.
+> - **Exactly eight call sites opt in, and that is the whole list.**
+>   `_inventory_context()` (summary + items — one function serves Admin and
+>   Staff), `inventory_print_view()`, `admin_dashboard()` and
+>   `staff_dashboard()` (summary + items each: KPI strip, Low Stock
+>   Watchlist, Stock Status ring, Category Breakdown), and the `inventory`
+>   branch of `_report_context()` (the Reports register, its print and CSV).
+>   ⚠ Do not pass it anywhere else: `get_all_products()` (the PR picker),
+>   `get_available_products()` (withdraw/return pickers) and the Products page
+>   must keep listing un-received products, or the FIRST delivery of a new
+>   item could never be raised. The Product History windows read only signed
+>   movements, so a never-received product has nothing to show there anyway.
+>   `received_only` also implies `include_flow`, so a caller can never gate on
+>   a missing aggregate.
+> - **Captions are claims and follow the gate.** The dashboard's Tracked Items
+>   caption is "Received through an IAR" (was "Active catalog entries") and
+>   the ledger's Total Products caption is "Items received on an IAR" (was
+>   "Distinct items in catalog"); `dev/tests/test_inventory_visibility.py` pins
+>   both, so the wording cannot drift back to claiming the catalog.
+> - **What the reader sees on a fresh database:** Inventory and both
+>   dashboards show zeros and their existing empty states (ledger: "No
+>   inventory items. Approve deliveries to ingest stock."; watchlist: "Every
+>   tracked item is above its reorder level."; the ring ghosts its slices with
+>   the centre reading "Tracked"); the Reports inventory register lists no
+>   rows; Products still lists the catalog so a PR can be raised; the first
+>   IAR approval (which is also what sets `is_active = 1` on a PR-proposed
+>   draft) makes the product appear everywhere at once.
+> - **The bell follows the same gate.** The "Items needing attention (low &
+>   out of stock)" row links into the ledger's `?stock_status=Needs+Attention`,
+>   so `crud_notifications._compute_counts` now carries the SAME `EXISTS (…
+>   'IAR' … > 0)` in its query and in its `except` fallback; a never-received
+>   catalog entry can no longer inflate a queue that, when clicked, shows
+>   nothing.
+> - **Guard:** `dev/tests/test_inventory_visibility.py` (**17**) pins the flag and
+>   its default, the implies-flow expression, the `total_delivered` gate, the
+>   summary's two-query gate, all eight opt-in call sites
+>   (`App.py` must contain `received_only=True` exactly 8 times), that no bare
+>   `get_inventory_items() or []` / `get_inventory_summary()` call remains, the
+>   bell's two gated queries, both captions and both sheets' empty state.
+>   `dev/tests/test_inventory_flow.py` updated for the new `include_flow`
+>   expression. Suite is **623 tests**.
+> - **Verified 2026-11-26:** suite **623 OK**; a reversible marked
+>   `stock_movements` row (temporary `reference_id`, deleted in `finally`,
+>   inserted with a REAL `user_id` — the FK refuses a made-up one) opened and
+>   closed the gate everywhere in one pass: closed → 0 product codes on both
+>   dashboards, both ledgers and the register; open → the product appeared on
+>   the admin dashboard, the staff dashboard, both ledgers, and the Reports
+>   register + CSV (1 data row); cleanup → movement count back to 0 and all
+>   five surfaces empty again. A signed-in HTTP render (admin and Staff
+>   sessions) confirmed both dashboards 200 with no PRD codes, the honest
+>   captions and the empty watchlist, both ledgers empty with the empty-state
+>   text, the register with no rows, while `/admin/products` still listed the
+>   catalog.
+>   ⚠ The unit suite stops the local server as part of its startup-script
+>   tests — start it again afterwards.
+
+> **START HERE (2026-11-26, last — the Deliveries table reports EACH RECEIPT
+> honestly, and one unaccepted delivery is the limit).** Owner screenshots
+> showed DR-005/006/007 all printing the same PR-wide "Total Delivered 8" and a
+> shared "Total Accepted", and "Total Remaining" reading 0 while units were
+> outstanding. He rejected that as "lie data", asked for blanks until a verdict
+> exists, for a guard against stacking unaccepted deliveries, for the Amount
+> column to leave the list, and for a clean-slate reset to re-test.
+> - **Every number belongs to the row's own receipt.** `get_all_delivery_receipts()`
+>   emits `dr_requested` (the PR's ordered qty), `dr_delivered` (**this**
+>   receipt's qty, `total_qty`) and — only once an IAR inspected THIS receipt —
+>   `dr_accepted` / `dr_refused`; before that both are `None` and the template
+>   prints **`—`** (`{{ '—' if d.dr_accepted is none else d.dr_accepted | int }}`).
+>   The cumulative subqueries are gone; `dr_room` stays INTERNAL to drive the
+>   `+`. `delivery_status` is still read-time and acceptance-based (`Complete`
+>   when the PR's total accepted reaches `ordered`, else `Partial`, `''` when
+>   Cancelled).
+> - **One Pending delivery per PR, enforced at three layers.**
+>   `get_deliverable_prs_for_dr()` carries
+>   `NOT EXISTS (… d.pr_id = pr.pr_id AND d.status = 'Pending')` beside the room
+>   clause; `create_delivery_receipt()` refuses after the duplicate-number check
+>   ("Delivery DR-… has not been accepted yet. Accept or cancel it before
+>   recording another delivery."); `can_add_remaining` now requires
+>   `status = 'Received'` on the PR's newest DR, so the amber `+` appears only
+>   after acceptance. **Editing the same Pending DR is NOT blocked** — the edit
+>   route must stay legal.
+> - **Columns (13) on both sheets:** `DR Number · PR Number · Supplier · PO
+>   Number · Delivery Date · Requested · Delivered · Accepted · Refused ·
+>   Delivery Status · Acceptance Status · IAR · Actions`; empty state
+>   `colspan="13"`. **Amount is gone** (money lives in the View record) and
+>   **Total Remaining is gone**. Row actions unchanged otherwise.
+> - **Guard:** `dev/tests/test_delivery_receipt.py` is **81** — `DeliveryStatusColumnTests`
+>   rewritten for the 6 per-receipt headers, the absent Amount/Total Remaining/
+>   `total_amount`/`dr_remaining`, the `—` cells and `colspan="13"`; new
+>   `PendingDeliveryGuardTests` (create refusal, the edit path staying open, the
+>   Received-only `+`); the dropdown test now expects **two** `NOT EXISTS`
+>   clauses, one for `dp.status = 'Pending'`. Suite is **606 tests**.
+> - **`dev/maintenance/VERIFY_Delivery_Receipt.py` is 58 checks, all passing.** Two
+>   behaviours it taught the verifier: the reachable second-IAR refusal wording
+>   ("can no longer be accepted", because the route retires the DR first), the
+>   delete guard wording ("cannot be deleted"), and that the room check must run
+>   AFTER the second DR is Received (a Pending DR always hits the Pending guard
+>   first).
+> - **Verified 2026-11-26:** suite **606 OK**; verifier **58/58** with baseline
+>   counts restored; signed-in HTTP renders on Admin and Staff show the 13
+>   headers, no Amount/Total Remaining, `colspan="13"`, `delivery_logic.js?v=11`
+>   and `delivery_receipt_logic.js?v=4`; `/delivery`, `/pr`, both product and
+>   inventory pages answer 200 on both roles.
+> - **Clean slate (same instruction):** backup at
+>   `dev/maintenance/backups/pre_dr_table_reset_2026-11-26.sql`, then
+>   `PR_Delivery_Inventory_Withdraw_Return_Record_Clean.py` wiped PR/DR/IAR (and
+>   the legacy `items` / `stock_movements`), reset counters, kept `users`, and
+>   the three catalog products were left **active at stock 0** (the script
+>   deactivates them; they were re-activated in the same pass so a PR can be
+>   built immediately). `dr_delivered`-era aliases read by other code:
+>   `get_dr_remaining()` is untouched.
+
+> **START HERE (2026-11-26, last — the DR and IAR tables freeze their identity
+> columns, and row actions sit on ONE line).** Owner review of the two long
+> record tables: a sideways pan lost track of which row was being read, and
+> the action buttons stacked into a tower that stretched every row.
+> - **`data-table-freeze` now has two widths.** The bare attribute freezes TWO
+>   cells (inventory ledgers: product code + name; **DR table: DR Number + PR
+>   Number**); `data-table-freeze="3"` freezes THREE (**IAR table: merge
+>   checkbox + IAR Number + Delivery Number**). Both delivery hosts opt in on
+>   both sheets. The mechanism is unchanged: `table_sticky_scroll.js` publishes
+>   `--table-pan` from the CLIP branch and the frozen cells counter-translate,
+>   so the identity columns hold while the rest of the row slides beneath. The
+>   3-column block moves the seam shadow under the last frozen column and
+>   cancels the 2-column seam; the ≤760px breakpoint drops both widths.
+> - **Row actions are `.row-actions`, not an inline wrapping flex.** The two
+>   tables said `style="display:flex;…;flex-wrap:wrap"`, so the narrow Actions
+>   column stacked 4–5 buttons vertically (~190px rows). The class sets
+>   `flex-wrap: nowrap` and `.table-scroll-host thead th:last-child` carries
+>   `min-width: 230px` — the table already pans sideways, so the cell keeps its
+>   width instead of compressing. Never reintroduce `flex-wrap: wrap` there.
+> - **Scripts:** `table_sticky.css` is **`?v=4` on the four freeze sheets**
+>   (2 inventory + 2 delivery); the JS is unchanged. Every other sheet keeps
+>   its version — those pages have nothing new to fetch.
+> - **Guard:** `dev/tests/test_table_sticky.py` is **25** (`FrozenColumnTests` now
+>   pins the four opt-in hosts, the per-sheet 2-vs-3 widths, the 3-column seam
+>   rules, the media-query drop and `?v=4`); `dev/tests/test_delivery_receipt.py` is
+>   **68** (`DeliveryTableLayoutTests`: both hosts on both sheets, two
+>   `.row-actions` wrappers per template, no `flex-wrap:wrap`, both page CSS
+>   blocks and the 230px column). Suite is **593 tests**.
+> - **Verified 2026-11-26:** suite **593 OK**; a signed-in HTTP render showed
+>   `data-table-freeze` on the DR host and `="3"` on the IAR host, 11
+>   `.row-actions` wrappers (6 DR + 5 IAR rows) and `table_sticky.css?v=4` on
+>   both roles. Headless Edge at 1100×800 with a 260px pan: DR cell 1 held at
+>   x=337 while cell 3 moved 527→267; IAR cell 1 held at 337 and cell 3
+>   (Delivery Number) at 476; `--table-pan: 260px`; all 6 + 5 rows stayed on a
+>   single line (4 and 5 buttons max) at 55px row height.
+> - **RESOLVED 2026-11-26 by Option B — see the block at the very top.** The
+>   IAR row `+` and the Complete (no-DR) action described here were DELETED;
+>   acceptance now starts at a Delivery Receipt row. This bullet is history.
+
+> **START HERE (2026-11-26, last — OPTION B: no IAR can exist without a real
+> Delivery Receipt, and a refused share returns to the delivery queue).** Owner
+> decision on the open question above: "I would go to A but having no DR to
+> back it up is a lie data, it should not be like that." The Complete (no-DR)
+> path is GONE, the chain is strictly PR → DR → IAR, and every number on the
+> two tabs is derived from rows that actually exist.
+> - **The room rule is per product and computed at read time.**
+>   `ordered = SUM(pr_items.quantity)`, `accepted =
+>   SUM(iar_items.received_quantity)`, `awaiting =
+>   SUM(delivery_items.quantity)` over DRs that are not Cancelled and carry no
+>   IAR, so **`room = ordered − accepted − awaiting`**.
+>   `get_deliverable_prs_for_dr()` keeps a dual-approved PR while
+>   `ordered > accepted + awaiting`: units already sitting on a DR that is
+>   waiting for inspection are NOT offered twice, while a PR whose IAR refused
+>   a share IS offered again. Create AND edit guards refuse anything above
+>   `room`, worded once: "Only {room} of '{item}' can still be delivered
+>   (ordered …, accepted …, awaiting acceptance …)".
+> - **`refused = delivered − accepted` is read-time only, never stored.**
+>   `get_all_delivery_receipts()` emits `dr_requested`, `dr_delivered`,
+>   `dr_accepted`, `dr_refused`, `dr_room` and the cumulative,
+>   acceptance-based `delivery_status` (`Complete` when the PR's total accepted
+>   reaches `ordered`, else `Partial`; `''` for Cancelled). Refusing units
+>   writes nothing — the untouched quantity simply returns to `room` and the
+>   next DR delivers it. The DR table therefore reads `… Qty (this receipt) ·
+>   Amount · Total Requested · Total Delivered · Total Accepted · Total Refused
+>   · Total Remaining · Delivery Status · Acceptance Status · IAR · Actions`
+>   (16 columns).
+> - **The Complete (no-DR) path is deleted, not hidden:** no
+>   `complete_delivery_action` route, no `create_completion_delivery`, no
+>   `get_pr_remaining`, no `#complete-form` / `#complete-modal`, no
+>   `openCompleteModal`, no IAR row `+`. `create_delivery` (the IAR write)
+>   refuses a call with no `delivery_id` ("Every IAR must accept a Delivery
+>   Receipt. Record the delivery on the Deliveries tab first."), refuses a line
+>   that was not part of that DR, refuses a second IAR on a DR that already has
+>   one, and the route refuses a zero-acceptance submission ("Accept at least
+>   one unit. To reject the whole delivery, cancel the delivery receipt
+>   instead.") — a real verdict is required, not an empty IAR used as a refusal.
+> - **The row actions appear only where the rules allow them.** Accept (IAR) on
+>   a Pending DR; Edit on a Pending DR that NO IAR references (a correction may
+>   not rewrite an accepted delivery); Delete (password) on a Pending DR with no
+>   IAR; and the amber `+` only on the NEWEST live DR of the PR while
+>   `room > 0` (`can_add_remaining`). The `+` disappears the moment every
+>   outstanding unit is accepted or already on a DR.
+> - **BUG FOUND BY THE RENDER PROOF, FIXED:** the Record Delivery option line
+>   still read `pr.delivered_qty`, an alias the room query stopped returning —
+>   so `/delivery` answered **500** the instant an eligible PR existed, while
+>   looking perfectly healthy on the empty database. Both sheets now compute
+>   `{{ pr.ordered_qty|int - pr.received_qty|int - pr.awaiting_qty|int }} left`
+>   and `DeliveryDropdownRuleTests.test_the_dropdown_option_reads_the_room_aliases`
+>   pins it plus the absence of `pr.delivered_qty`. General lesson: a template
+>   loop only runs when data exists, so an empty database proves nothing about
+>   the code inside it.
+> - **Scripts:** `delivery_logic.js` **`?v=11`**, `delivery_receipt_logic.js`
+>   **`?v=4`** on both sheets (`dev/tests/test_dark_mode.py` expects `?v=11`).
+> - **Guard:** `dev/tests/test_delivery_receipt.py` is **77** —
+>   `OptionBAcceptanceGuardTests` (7) pins the DR-less refusal, the PR taken
+>   from the DR, the zero-acceptance refusal, the out-of-delivery line refusal,
+>   the acceptance-based cumulative map and the DR-scoped `is_partial`;
+>   `DeliveryDropdownRuleTests`, `DeliveryStatusColumnTests` and
+>   `DeliveryCreateGuardTests` carry the room maths;
+>   `DeliveryRemainingActionTests` carries `pr_newest_dr_id` + `dr_room > 0`.
+>   Suite is **602 tests**.
+> - **Verified 2026-11-26:** suite **602 OK**; a marked, self-cleaning DB probe
+>   (28 checks) walked the chain on the live database — rooms 5/1, DR-1
+>   delivers 3 + 1 (rooms 2/0, over-delivery refused), IAR-1 accepts 2 + 1 and
+>   the DR row reads Requested 6 · Delivered 4 · Accepted 3 · Refused 1 · Room 3
+>   · Partial with `+` offered, the refused unit returns to the queue, DR-2
+>   delivers the 3, IAR-2 accepts them, DR-2 reads Complete with cumulative
+>   Accepted 6 and Room 0, DR-1 stays Partial and no `+` remains, the IAR
+>   verdicts read 1 Complete + 1 Partial, a DR-less IAR and a second IAR on the
+>   same DR are both refused, and no stock or movement row moved; baseline
+>   counts were restored for all 8 tables. A signed-in HTTP render over BOTH
+>   roles repeated three states and asserted the delivered HTML: the new DR
+>   headers, `Total Accepted` / `Total Refused`, `>Partial<` and `>Complete<`
+>   verdicts, `.row-actions`, `editDelivery(` present exactly on the
+>   un-inspected DR, `addDeliveryRemaining(` present exactly while room
+>   remains, the IAR Delivery Number column, both freeze widths,
+>   `table_sticky.css?v=4` and `?v=11`/`?v=4` — marker rows wiped afterwards.
+> - **Clean-slate reset (same owner instruction):** PR, DR and IAR rows wiped
+>   and their numbering reset; the catalog is exactly 3 active products —
+>   Bondpaper A4 (₱250/ream), Laptop - Lenovo LOQ (₱45,000), Epson Ink Black
+>   (₱295/bottle) — each at stock 0 so the first IAR approval is what fills the
+>   ledger.
+
+> **START HERE (2026-11-26 — the DR gains request/delivery numbers, a
+> read-time Partial/Complete status, an in-place EDIT, and a one-PR-one-chain
+> dropdown; the IAR filter pop-out stops running off-screen).** Owner review
+> of the Deliveries tab ("Deliveries (3)") and the Record Delivery form (a PR
+> with an existing DR offered again), plus two approved additions. All six
+> items were built without a new approval round.
+> - **The tab label is plain "Deliveries".** The count is gone from
+>   `#iar-tab-btn-dr` on both sheets; the table below still shows every row.
+> - **One PR, one live delivery chain.** `get_deliverable_prs_for_dr()` now
+>   carries `AND NOT EXISTS (SELECT 1 FROM delivery d WHERE d.pr_id =
+>   pr.pr_id AND d.status <> 'Cancelled')`, so a PR disappears from the Record
+>   Delivery dropdown the moment it has a live DR — its remainder is continued
+>   from that row's `+` action. **A Cancelled DR counts as no record**, so its
+>   PR returns to the dropdown. Every delivered sum (`delivered_qty` and the
+>   list's `pr_delivered`) also excludes Cancelled receipts, matching
+>   `get_dr_remaining()` and run total; only the legacy PR-direct IAR
+>   `ordered > received` guard remains as the extra drop-out.
+> - **Delivery Status is computed at read time, never stored.**
+>   `get_all_delivery_receipts()` adds `dr_requested`, `dr_delivered`
+>   (cumulative through THIS record, via `created_at` + `delivery_id`
+>   ordering over non-Cancelled rows), `dr_remaining` and `delivery_status`:
+>   `Complete` when the running total reaches the ordered quantity, `Partial`
+>   before that, `''` for a Cancelled row (renders `—`). The record that
+>   finally meets the request reads Complete while the earlier ones keep
+>   reading Partial — the same shape the IAR tab shows.
+> - **DR table columns:** `… Qty (this receipt) · Amount · Total Requested ·
+>   Total Delivered · Total Remaining · Delivery Status · Acceptance Status`
+>   (the old "Status" is renamed Acceptance Status). **IAR table columns:**
+>   adds `Delivery Number` beside the IAR number and repeats the DR's
+>   Delivery Status, so "this delivery is not finished yet" is visible from
+>   the acceptance side too.
+> - **Edit in place, no password, Pending only.** New
+>   `POST /delivery-receipt/update` → `update_delivery_receipt_action` →
+>   `update_delivery_receipt()`. It locks the facts a correction may not
+>   touch — `pr_id`, `delivery_number`, `user_id` (the UPDATE's SET clause
+>   never names them), re-reads the PR's lines so a crafted POST cannot
+>   smuggle a product, refuses a non-Pending DR ("Only a Pending delivery can
+>   be edited (…).") and one an IAR already references, and re-runs the
+>   over-delivery guard **excluding the DR's own row** (`?exclude_dr=<id>` on
+>   the remaining feed). Deleting still needs the admin password — editing is
+>   a correction, deleting is destruction.
+> - **The modal switches modes.** `delivery_receipt_logic.js`
+>   `editDelivery(id)` fetches the details, runs `openDRModal()` FIRST (the
+>   reset), then points `#dr-form` at the update route, titles the box
+>   `Edit Delivery — DR-…`, relabels the submit `Save Changes (Pending)`,
+>   fills the header, pins the PR through `setDRPRLocked(true)` (readonly +
+>   `.is-locked` + `var(--dk-lock-bg, #e9ecef)`) and rebuilds the line rows
+>   with `max = room + own qty`. Re-opening Record Delivery restores the
+>   server's next DR number from `drNextNumberDefault`. The audit map gained
+>   `update_delivery_receipt_action` → "Edited a delivery receipt".
+> - **The IAR creation modal shows the Delivery Number** — a readonly
+>   `#receive-dr-number` filled by `loadDeliveryForIar()` and cleared on a
+>   fresh open (`delivery_logic.js`), so the acceptance form names the DR it
+>   is creating against.
+> - **A legacy filter panel now fits the viewport.** The reported "scrollbar"
+>   on the IAR filter was the panel running past the bottom edge at laptop
+>   heights (385px tall from y≈391 on a 1366×768 screen). The shared
+>   `filter-panel.js` gained `fitLegacyPanel(pop, btn)` on open: it opens
+>   below when it fits, flips completely above (`.drop-up`, new
+>   `filterPopUp` animation in `modals.css`) when only that fits, and
+>   otherwise clamps inside the viewport with a `max-height` only when taller
+>   than the screen. This is the LEGACY path, so the Deliveries pop-out, the
+>   IAR pop-out and every module-page filter panel gain it together — no
+>   per-sheet CSS.
+> - **Scripts:** `filter-panel.js` **`?v=5`** (all 26 templates),
+>   `delivery_logic.js` **`?v=10`**, `delivery_receipt_logic.js` **`?v=3`** on
+>   both sheets; `dev/tests/test_dark_mode.py` expects `?v=10`.
+> - **Guard:** `dev/tests/test_delivery_receipt.py` is now **62** — 17 new:
+>   `DeliveryDropdownRuleTests` (the NOT EXISTS clause, Cancelled as no
+>   record, the plain tab label), `DeliveryStatusColumnTests` (the five DR
+>   headers + IAR number/status, the cumulative maths, Cancelled excluded
+>   from all three sums), `DeliveryEditActionTests` (the route, no password,
+>   Pending/IAR refusals, the locked SET clause, both sheets' hook ids, the
+>   JS mode switch and `exclude_dr`), `IarDeliveryNumberFieldTests`, and
+>   `FilterPanelFitsViewportTests`. Suite is **586 tests**.
+> - **Verified 2026-11-26:** suite **586 OK**; rendered rows read
+>   DR-001 100/50/50 Partial → DR-002 100/100/0 Complete, DR-003 32/30/2
+>   Partial → DR-004 32/32/0 Complete, DR-005 2/1/1 Partial → DR-006 2/2/0
+>   Complete; the dropdown is empty because every dual-approved PR is fully
+>   delivered; the edit route refused over-cap ("other receipts 1 + this 2 >
+>   ordered 2"), zero quantity, a Received DR, and mismatched arrays, while
+>   an identical re-save passed; headless Edge showed the edit modal
+>   (action/title/submit/id, PR readonly `rgb(233,236,239)`, caret hidden,
+>   prefilled rows with `max` head-room) and create-mode restore; the IAR
+>   filter panel measured fully visible at 1366×768, 1280×600 and 1920×1080;
+>   a Staff HTTP render showed the new headers, `editDelivery(6)`, the plain
+>   tab label and `?v=5`/`?v=3`/`?v=10` (Admin the same).
+
+> **START HERE (2026-11-26 — the DR gains the IAR's `+` row action, the IAR
+> picker lists DELIVERIES, and two real save failures are fixed).** Owner
+> report from final checking: the second DR of one PR could not be accepted;
+> a second DR on an imported PR was refused with "Delivered quantity would
+> exceed the request for 'Book Paper (Long)': already 19 + new 2 > ordered
+> 19"; and the IAR tab still carried an orphan `+` toolbar button. The owner
+> asked for the DR to mirror the IAR flow and for the fixes to be implemented
+> directly.
+> - **Bug 1 — a locked, empty, `required` P.O. Date blocked the IAR.** A DR
+>   is not required to carry a P.O. Date; when it has none the acceptance form
+>   used to (a) lock the box and (b) mark it statically `required`, so the
+>   second IAR could never be submitted. The static `required` is GONE from
+>   `#receive-po-date` on both sheets, and
+>   `iarHeaderLockState(formSel, locked, noteId, noteText, poDateEditable)`
+>   (`delivery_logic.js`) locks ONLY supplier + P.O. Reference when
+>   `poDateEditable`; the note explains "it carries no P.O. Date — type the
+>   P.O. Date here. The delivery receipt is not changed." A DR WITH a date
+>   still locks all three. The route still requires a P.O. Date on every IAR
+>   (`required_header`), keeps the typed value when the DR has none, and
+>   never writes it back to the DR. `readonly`, never `disabled`, so every
+>   value stays in the POST.
+> - **Bug 2 — fully delivered rows broke the positional arrays.** The DR form
+>   posts `product_id[]`, `quantity[]` and `unit_price[]` paired BY INDEX. A
+>   `remaining <= 0` row already had its quantity and price `disabled`, but
+>   its hidden `product_id[]` still posted — so the Teflon quantity landed on
+>   Book Paper's id and the cumulative guard refused a legitimate delivery.
+>   `loadDRRemaining()` now disables the hidden id **with** them (and zeros the
+>   box), and `create_delivery_receipt_action` refuses a length mismatch with
+>   "The item rows could not be read." instead of silently mis-pairing.
+>   **All three inputs must move together — never disable two of the three.**
+> - **Second DR of a PR is allowed again while something is outstanding.**
+>   `get_deliverable_prs_for_dr()` no longer excludes PRs that carry an IAR;
+>   it selects `delivered_qty`/`received_qty` and keeps a PR while
+>   `ordered > delivered AND ordered > received`. `create_delivery_receipt`
+>   refuses a line that would re-cover what an IAR already accepted ("… is
+>   already accepted on an IAR: received N of ordered M"). One IAR per **DR**
+>   is unchanged.
+> - **The DR row's `+` mirrors the IAR Complete action.**
+>   `get_all_delivery_receipts()` emits `pr_ordered` / `pr_delivered` /
+>   `pr_received` and `can_add_remaining`; both sheets render
+>   `btn-action btn-complete` + `#i-plus` calling
+>   `addDeliveryRemaining({{ d.delivery_id }})`. It fetches the details feed,
+>   calls `openDRModal()` (**the reset runs first**), fills supplier / P.O.
+>   number / P.O. date / received by / remarks, pins the PR in the hidden
+>   field + smart search, then re-runs `loadDRRemaining(pr_id)`. The user
+>   changes only what is needed — no re-picking the PR.
+> - **The IAR picker is a DELIVERY picker.** Both sheets read
+>   `<label for="pr-smart-search">Delivery:</label>`, the toolbar's
+>   `onclick="openReceiveModal()"` button is REMOVED (Accept on a DR row is
+>   the only way in), and the IAR empty state points at the Deliveries tab.
+>   `openReceiveModal()` itself is unchanged — `acceptDelivery()` still calls
+>   it.
+> - **Scripts:** `delivery_logic.js` **`?v=9`**, `delivery_receipt_logic.js`
+>   **`?v=2`**, on both sheets; `dev/tests/test_dark_mode.py` expects `?v=9`.
+> - **Guard:** `dev/tests/test_delivery_receipt.py` is **45** — the new
+>   `DeliveryRemainingActionTests`, `IarPicksADeliveryTests`,
+>   `SecondIarTests` and `FullyDeliveredRowTests` pin the flags, the row `+`
+>   and its five prefilled fields, the `Delivery:` label with no orphan
+>   button, the missing static `required`, the date-only unlock, the route's
+>   required P.O. Date, the disabled triple and the array-length guard. Suite
+>   is **569 tests**.
+> - **Verified 2026-11-26:** suite **569 OK**; in the live browser (Admin)
+>   the DR row `+` opened the pre-filled modal (PR-2026-11-26-002, GAISANO,
+>   PO-002, 2026-11-26, CETRIN JR) with the four delivered lines' id/qty/price
+>   all disabled and only Teflon enabled; `acceptDelivery(3)` filled and
+>   locked supplier / P.O. Reference / P.O. Date with the DR-2026-003 note;
+>   forcing the no-date state left ONLY the P.O. Date editable (no `required`,
+>   no `tabindex`, `is-locked` removed); console clean. A scripted POST proved
+>   the mismatch refusal (no row written), a correct single-row POST created
+>   DR-2026-004 (Teflon 2 × 400), and the app's own password-gated DELETE
+>   removed it — 3 deliveries, 0 orphan items, Teflon back to 2 and PR-83
+>   deliverable again. DR-2026-002 already carries IAR-2026-002 (Pending) in
+>   the database.
+
+> **START HERE (2026-11-20 — the IAR's Supplier / P.O. Reference / P.O. Date
+> are LOCKED because they COPY the Delivery Receipt).** Owner request after
+> reviewing the printed forms: the IAR repeats header facts the DR already
+> recorded, so the acceptance sheet must not be able to rewrite them.
+> - **Receive IAR (`#receive-form`, both sheets):** picking a DR fills the
+>   three fields and locks them through `iarHeaderLockState()` in
+>   `delivery_logic.js` (**`?v=8`** on both sheets; the two delivery
+>   stylesheets are **`?v=2`**). They use `readonly`, never `disabled` —
+>   disabled inputs are NOT submitted. `#receive-header-lock-note` names the
+>   DR ("copied from DR-2026-001 …”). A fresh open, the legacy PR-direct
+>   loader and both fetch-failure paths unlock/clear it, because a PR with no
+>   DR still types these by hand.
+> - **Complete IAR (`#complete-form`):** Supplier and P.O. Date are
+>   statically `readonly` (P.O. Reference was already), all three carrying
+>   `is-locked`, with `#complete-header-lock-note` — that modal only exists for
+>   an IAR that already recorded them.
+> - **The server is the authority, not just the browser.**
+>   `create_delivery_action` re-reads the DR via
+>   `get_delivery_receipt_details()` and overwrites supplier / PO reference /
+>   PO date, so a crafted POST cannot make the IAR disagree with the DR. A DR
+>   is not required to carry a P.O. Date, so a linked DR with none no longer
+>   blocks acceptance (only the PR-direct path requires it).
+>   `complete_delivery_action` IGNORES the posted copies and passes `None`,
+>   letting `create_completion_delivery` re-read the original IAR.
+> - **Skin:** `.iar-lock-note` + `input.is-locked` live in
+>   `admin_delivery.css` / `staff_delivery.css`, token-first
+>   (`var(--dk-lock-bg, #e9ecef)`, `--dk-surface-2`, `--dk-border`,
+>   `--dk-muted`, `--dk-sky`), so `dark-theme.css` needed no new rules.
+> - **Guard:** `dev/tests/test_delivery_receipt.py::IarHeaderLockTests` (6) pins
+>   both notes, the static readonly pair, the lock/unlock calls, the route
+>   override and the CSS tokens. Suite is **556 tests**.
+> - **Verified 2026-11-20:** signed-in HTTP render on both roles shows the
+>   notes and `delivery_logic.js?v=8` / `*_delivery.css?v=2`; in the live
+>   browser the three fields flipped `readOnly false → true` when locked, the
+>   note appeared with its text, unlock restored typing, dark fill measured
+>   `rgb(15,32,48)`, light `#e9ecef`, and the readonly fields still appeared in
+>   `FormData` (so the POST is intact).
+
 > **START HERE (2026-11-15, last — the Delivery Receipt REMEMBERS what was
 > typed, and it shares that memory with the IAR).** Owner request: the DR
 > header boxes should offer what has already been typed; the DR and the IAR
@@ -87,12 +693,12 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 >   `ui_helpers.js` appends a typed value to its datalist on `change` only when
 >   no existing option matches `toLowerCase()`, and it never writes back to the
 >   input or validates. Keep it suggestion-only.
-> - **Guard:** `tests/test_suggestion_memory.py` (**36**) pins the clean/union
+> - **Guard:** `dev/tests/test_suggestion_memory.py` (**36**) pins the clean/union
 >   behaviour, the allowlist, every shared feed (each read from BOTH sources),
 >   the DR/IAR/Return/Withdraw/Product/PR wiring on both roles, the client
 >   helper's letter-only compare, CRLF hygiene and `pr_logic.js?v=7`.
->   `tests/test_withdraw_purpose.py` now asserts the purpose↔reason pairing.
->   `tests/test_dark_mode.py` expects `?v=7`. Suite is **550 tests** (16 were
+>   `dev/tests/test_withdraw_purpose.py` now asserts the purpose↔reason pairing.
+>   `dev/tests/test_dark_mode.py` expects `?v=7`. Suite is **550 tests** (16 were
 >   added on 2026-11-20 for the database tools and the suggestion memory).
 > - **Verified 2026-11-15:** suite **534 OK**; a live `test_client` render of
 >   `/delivery` showed `supplier-options ['Gaisano']`,
@@ -140,7 +746,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 >   phone-width viewport. Do not raise the UI `?v=` constants without bumping
 >   that breakpoint's tests: `table_sticky.css` is now **`?v=3`** and
 >   `table_sticky_scroll.js` **`?v=2`** on those two sheets only.
-> - **Guard:** `tests/test_table_sticky.py::FrozenColumnTests` (6) pins the
+> - **Guard:** `dev/tests/test_table_sticky.py::FrozenColumnTests` (6) pins the
 >   publish order inside the clip branch, the counter-translate selectors, the
 >   absence of sticky-left, both themes' tokens, the `colspan` exclusion, the
 >   phone breakpoint and the two-sheet opt-in. Suite is **497 tests**.
@@ -194,7 +800,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 >   the cards render exactly like the dashboards' cards, border and shadow
 >   included. `dark-theme.css` was NOT edited; its `badge-purple` override
 >   already existed.
-> - **Guard:** `tests/test_audit_viewer.py` is now **26** — the five hrefs,
+> - **Guard:** `dev/tests/test_audit_viewer.py` is now **26** — the five hrefs,
 >   the ABSENCE of `is-active` (template and CSS), the hidden `event` field,
 >   `EVENTS`, the `event="failed"` clause + unknown-word fallback, and
 >   `changes` in the summary.
@@ -221,7 +827,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 >   `create_delivery_action` → "Recorded an inspection and acceptance report
 >   (IAR)", `reports.export.csv` → "Downloaded a report as a spreadsheet".
 >   `_action_label()` still auto-prettifies anything unmapped, and
->   `tests/test_audit_viewer.py` fails if any live POST endpoint loses its
+>   `dev/tests/test_audit_viewer.py` fails if any live POST endpoint loses its
 >   label. **Never put an endpoint name, HTTP verb or status code in a label.**
 > - **`_status_label()` / `_status_tone()` turned the codes into words:**
 >   2xx/3xx → **Done** (`badge-approved`), 4xx → **Blocked**
@@ -329,16 +935,16 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 >   `#fdecea`/`#a12622`; dark: `#12331f`/`#7ee2a8`, `#3b1a1d`/`#ff9a9a`.
 > - **Print carries the flow too:** `/inventory/print?flow=…` echoes
 >   "Delivered items only" in its Filters line.
-> - **Guard:** `tests/test_inventory_history.py` (**31**: route guards and
+> - **Guard:** `dev/tests/test_inventory_history.py` (**31**: route guards and
 >   payload, the three ledger reads and their sign conditions, the window
 >   script's tabs/new-tab/dock/drag/Escape/persistence, no `innerHTML` of
 >   server data, no arrow functions, the CSS contract — fixed, no backdrop,
->   z-index 1200, dark tokens, LF) and `tests/test_inventory_flow.py` (**34**,
+>   z-index 1200, dark tokens, LF) and `dev/tests/test_inventory_flow.py` (**34**,
 >   rewritten for `flow`): the resolver allowlist + legacy spelling, the row
 >   drop, the three flow links, the four select options, chip/print/empty
 >   states, and the PRD trigger tokens.
 > - **Verified 2026-11-14:** suite **479 tests OK**;
->   `maintenance/VERIFY_Product_History.py` → **83/83** (anonymous 401,
+>   `dev/maintenance/VERIFY_Product_History.py` → **83/83** (anonymous 401,
 >   product filtered rows compared against SQL for all three flows, the
 >   legacy spelling, bogus flow, print label, tab totals vs the ledger,
 >   dossier URLs resolving, 404, staff parity, asset contracts);
@@ -382,7 +988,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 >   row; a blank row blocks the save with a per-row flash), the header input is
 >   GONE from both sheets and both JS files, and `withdraw_items.purpose
 >   VARCHAR(255)` is added + backfilled from the header by
->   `maintenance/ADD_WITHDRAW_ITEM_PURPOSE.py` (idempotent; `Database_Tables.py`
+>   `dev/maintenance/ADD_WITHDRAW_ITEM_PURPOSE.py` (idempotent; `Database_Tables.py`
 >   calls it too). `withdraw.purpose` is KEPT for history/print/reports and is
 >   rewritten as the DISTINCT line purposes joined `" | "`; legacy
 >   header-only callers still save because `_resolve_line_purposes` applies the
@@ -392,8 +998,8 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 > - **Colours are token-first** (`var(--dk-…, <light hex>)`) in
 >   `admin_inventory.css` / `staff_inventory.css` (`?v=2`), so both themes work
 >   with no `dark-theme.css` edit and no `?v=14` bump.
-> - **Guard:** `tests/test_inventory_flow.py` (34 since the flow-filter pass)
->   and `tests/test_withdraw_purpose.py` (33) pin the SQL arms, the opt-in
+> - **Guard:** `dev/tests/test_inventory_flow.py` (34 since the flow-filter pass)
+>   and `dev/tests/test_withdraw_purpose.py` (33) pin the SQL arms, the opt-in
 >   defaults, the four per-row keys, chip/Clear/print-link/colspan, the
 >   10-column print sheet, the CSS block + tokens, both restock paths, and the
 >   whole per-line purpose chain (resolver, data layer, routes, both sheets,
@@ -436,10 +1042,10 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 >   them). The retired `.kpi-section`, `.table-scroll`, `.inventory-scroll`,
 >   `.table-wrap` and `.staff-duo-grid` rules are DELETED — do not bring them
 >   back.
-> - **Guard:** `tests/test_stock_dashboard.py::test_staff_rows_share_the_admin_card_markup`
+> - **Guard:** `dev/tests/test_stock_dashboard.py::test_staff_rows_share_the_admin_card_markup`
 >   pins the shared tokens and the absence of the retired ones;
 >   `test_analytics_sections_stay_transparent` now expects **4** on Staff;
->   `tests/test_table_sticky.py::StaffDashboardTests` parses
+>   `dev/tests/test_table_sticky.py::StaffDashboardTests` parses
 >   `.scroll-panel .data-table thead th` from the Staff CSS.
 > - **Verified 2026-11-14:** suite **381 tests OK**; computed-style parity in
 >   headless/virtual-time browsing, light AND dark — identical
@@ -515,9 +1121,9 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 >   `0, 20, 40 …`. The guard is
 >   `typeof px !== 'number' || !isFinite(px)` because `isFinite(null)` is
 >   **true**, so a bare `isFinite` would let the null through.
->   `tests/test_stock_dashboard` pins the call, the guard and the absence of
+>   `dev/tests/test_stock_dashboard` pins the call, the guard and the absence of
 >   the old one.
-> - **Guard:** `tests/test_stock_dashboard.py` (46 tests) pins the KPI keys/
+> - **Guard:** `dev/tests/test_stock_dashboard.py` (46 tests) pins the KPI keys/
 >   tones/filters, the watchlist ordering + limit + skip rules, the category
 >   math, the four flow granularities (including out-of-window and garbage
 >   rows), both templates (CRLF, bridge-before-script, the three canvas ids,
@@ -528,7 +1134,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 >   pixel lookup), and the routes
 >   (`default_period=DEFAULT_ADMIN_PERIOD` for Admin, `"All Time"` for Staff).
 > - **Verified 2026-11-14 (live + dark + browser, seeded data):**
->   `python -m unittest discover -s tests` → **380 tests OK** (335 + 45) at the
+>   `python -m unittest discover -s dev\tests` → **380 tests OK** (335 + 45) at the
 >   time of that pass; the later Staff-parity test brought it to **381**.
 >   Both sheets serve `?v=8` and draw 8 rail ticks over 23 buckets; scrolling the
 >   host pans the canvas 300px while the rail stays fixed; the dark rebuild
@@ -567,7 +1173,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 > - **`openReceiveModal()` clears supplier / PO ref / PO date first**, so a
 >   fresh open never shows the previous delivery's header while the fetch is in
 >   flight (fixed during verification; `delivery_logic.js` is `?v=7` and
->   `tests/test_dark_mode.py` + `tests/test_delivery_receipt.py` pin it).
+>   `dev/tests/test_dark_mode.py` + `dev/tests/test_delivery_receipt.py` pin it).
 > - **Two chain boundaries, both intentional:** (1) a PR that already has an
 >   IAR is **not** offered for a DR (`LEFT JOIN iar … i.iar_id IS NULL` — the
 >   one-IAR-per-PR rule wins), so a partially accepted delivery cannot receive a
@@ -575,16 +1181,16 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 >   DR behind it. Present both as known limits, not bugs, unless the owner asks
 >   for a partial-acceptance redesign.
 > - **Demo history wiped 2026-11-14 at the owner's request.**
->   `maintenance/PR_Delivery_Inventory_Withdraw_Return_Record_Clean.py` (now
+>   `dev/maintenance/PR_Delivery_Inventory_Withdraw_Return_Record_Clean.py` (now
 >   starts with `delivery_items`, `delivery`) emptied every transaction table;
 >   21 products were kept but zeroed + `is_active = 0`;
->   `maintenance/UNSEED_Demo_Users.py --commit` (new; dry-run by default) removed
+>   `dev/maintenance/UNSEED_Demo_Users.py --commit` (new; dry-run by default) removed
 >   DemoStaff1 / DemoStaff2 / DemoPending / DemoRejected and left **5 real
 >   accounts** (admin 1001, Staff 1002, Cj 1003, Roland 1006, BMM 1008,
 >   AUTO_INCREMENT 1009). All dashboards and registers are legitimately empty —
 >   that is the clean slate, not a break. Re-seeding goes through SEED only.
-> - **Verified 2026-11-14:** `python -m unittest discover -s tests` → **335
->   tests OK** (26 new in `tests/test_delivery_receipt.py`); live browser
+> - **Verified 2026-11-14:** `python -m unittest discover -s dev\tests` → **335
+>   tests OK** (26 new in `dev/tests/test_delivery_receipt.py`); live browser
 >   prefill (supplier/PO/date/IAR number, row `max`, price, total recalc,
 >   over-delivery and over-acceptance refusals), a native POST created IAR 66 and
 >   flipped DR 5 to Received, `/delivery` served `delivery_logic.js?v=7` on both
@@ -612,9 +1218,9 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 >   `deactivate_user` / `get_user_status` on one guarded helper.
 > - **`dark-theme.css` moved to `?v=14`** (two new slate overrides:
 >   `badge-deactivated`, `metric-badge.badge-slate`), and the new
->   `tests/test_user_status.py` (33) pins the codes, the transitions, the
+>   `dev/tests/test_user_status.py` (33) pins the codes, the transitions, the
 >   routes, the page chrome and the two dark rules.
-> - **Verified 2026-11-13:** `python -m unittest discover -s tests` → **295
+> - **Verified 2026-11-13:** `python -m unittest discover -s dev\tests` → **295
 >   tests OK**; a live walk through the Flask test client against MySQL ran
 >   **44 checks, 0 failed** on two throwaway accounts (approve with no / wrong /
 >   correct password, login blocked while pending and deactivated, deactivate →
@@ -746,7 +1352,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 >   here or it ships as a light slab. The test
 >   `test_every_literal_found_in_templates_and_js_is_remapped` pins the
 >   literals currently in use.
-> - **Guard:** `tests/test_dark_mode.py` (44 tests) asserts the wiring on all 26
+> - **Guard:** `dev/tests/test_dark_mode.py` (44 tests) asserts the wiring on all 26
 >   app sheets (stylesheet last, bootstrap in `<head>`, controller placement,
 >   controller before `table_sticky_scroll.js`, CRLF), the exclusions (print
 >   sheets and error pages never reference it; auth pages DO), the toggle
@@ -756,7 +1362,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 >   dialog-hover rules, the Staff-only chips, the JS `var()` tokens + script
 >   cache-busts, the modal-interior overrides and a single `?v=14` across all
 >   28 templates that load the layer.
-> - **Verified 2026-11-06:** `python -m unittest discover -s tests` → **260
+> - **Verified 2026-11-06:** `python -m unittest discover -s dev\tests` → **260
 >   tests OK**; `VERIFY_Reports` 164/164, `VERIFY_Inventory_Movements` 57/57,
 >   `VERIFY_Settings_Profile` 52/52 (DB row + avatar bytes restored). Live:
 >   dark persists across reload (`data-theme="dark"`, `aria-checked=true`),
@@ -796,7 +1402,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 >   degrade to `all`. `crud_audit.get_audit_rows()` / `get_audit_summary()` add
 >   friendly `action_label`/`entity_label` values and never raise. The page
 >   uses the standard KPI strip, sticky table and a body-level detail modal
->   (`audit_logic.js`). Tests: `tests/test_audit_viewer.py` (15).
+>   (`audit_logic.js`). Tests: `dev/tests/test_audit_viewer.py` (15).
 > - **CSV export on all six registers** — `GET /reports/<kind>/export`
 >   (`reports_register_export`), built from the SAME `_report_context(kind,
 >   paginate_rows=False)` as the screen and print sheet, so exports are the
@@ -806,7 +1412,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 >   numbers stay numeric). The button (`#i-download`) sits before Print on
 >   both register templates. Each download records
 >   `reports.export.csv` explicitly because exports are GETs. Tests:
->   `tests/test_report_csv.py` (18).
+>   `dev/tests/test_report_csv.py` (18).
 > - **Recent Activity on the admin dashboard has its own filter** —
 >   `act_period` (`today` default · `7d` · `30d` · `all`) and `act_type`
 >   (`all` · `pr` · `iar` · `withdraw` · `return`). The route builds the UNION
@@ -821,7 +1427,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 > - **Product save flashes use the system wording:** `Product '…' saved.` /
 >   `Product PRD-… saved.` (`App.py`, add and edit routes). No exclamation
 >   marks, matching `User USR-… saved.`
-> - **Verified 2026-11-03:** `python -m unittest discover -s tests` → **205
+> - **Verified 2026-11-03:** `python -m unittest discover -s dev\tests` → **205
 >   tests OK** (182 + 23 module-audit); `VERIFY_Reports` 164/164,
 >   `VERIFY_Inventory_Movements` 57/57, `VERIFY_Settings_Profile` 52/52
 >   against the running app. Live-checked:
@@ -888,7 +1494,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 >   of `.filter-controls`. The include + `module_audit.js` sit **before**
 >   `table_sticky_scroll.js`, which the sticky-table contract keeps last.
 >   `/admin/users` is the deliberate exception — no trigger, no include.
->   Tests: `tests/test_module_audit.py` (23).
+>   Tests: `dev/tests/test_module_audit.py` (23).
 
 > **START HERE (2026-11-02 security & deployment hardening).** C1–C3 + H2–H5
 > from the deployability review are shipped. H1 (self-service Admin
@@ -941,7 +1547,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 >   Pillow, which the avatar pipeline always needed).
 > - **The app now connects as `cpsc_app`, not root.** `core/db.py` resolves
 >   `DB_*` env vars → `instance/db_config.json` → XAMPP defaults. The file is
->   written by `python maintenance/SETUP_APP_DB_USER.py` (random password, grants
+>   written by `python dev/maintenance/SETUP_APP_DB_USER.py` (random password, grants
 >   `SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES` on the
 >   one database, no DROP/GRANT/FILE/SUPER). `--revert` removes the file and
 >   drops the user. Maintenance scripts (`Database_Cleanup.py`,
@@ -962,7 +1568,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 >   `.notif-bell`/`.notif-panel` markup but never loaded `filter-panel.js`, so
 >   the panel could not open. **Every sheet that renders a bell must load
 >   `js/filter-panel.js`** (it owns `toggleNotif` / `bindNotifs`); there are no
->   exceptions and `tests/test_header_nav.py` now fails if one appears.
+>   exceptions and `dev/tests/test_header_nav.py` now fails if one appears.
 >   (2) the avatar — the header `.user-avatar` is now wrapped in
 >   `<a class="user-avatar-link">` on **all 25 app sheets** (Admin → 
 >   `admin_settings`, Staff → `staff_settings`), with the link carrying
@@ -993,7 +1599,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 >   Rejected (Admin correction), and it too requires `status='Approved'`.
 >   **Any new status writer must follow this shape** — validate the target,
 >   put the current state in the WHERE, treat `rowcount == 0` as a refusal.
-> - **M2/M3 — indexes live in `maintenance/ADD_PERFORMANCE_INDEXES.py`, not in a
+> - **M2/M3 — indexes live in `dev/maintenance/ADD_PERFORMANCE_INDEXES.py`, not in a
 >   hand-written ALTER.** It connects as the app user, reads
 >   `information_schema.STATISTICS`, skips anything already covered (by name
 >   or by a matching leading column), and adds **8 indexes** including
@@ -1050,8 +1656,8 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 >   `Permissions-Policy`. Waitress/dev both hide the server version
 >   (`WSGIRequestHandler.version_string`). Headers use `setdefault`, so a
 >   route can tighten but never silently drop one.
-> - **Verified 2026-11-02:** `python -m unittest discover -s tests` — **132
->   tests OK** (`tests/test_medium_hardening.py` adds 28: PR status guard,
+> - **Verified 2026-11-02:** `python -m unittest discover -s dev\tests` — **132
+>   tests OK** (`dev/tests/test_medium_hardening.py` adds 28: PR status guard,
 >   index-migration safety, bell cache hit/role/TTL/clear/no-cache-on-failure,
 >   pool config, error pages, headers, audit trail, JS escaping);
 >   `VERIFY_Reports` 164/164, `VERIFY_Inventory_Movements` 57/57,
@@ -1100,7 +1706,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 >   overlap); the mirror applied `translateX(-260px)`. PR modal: 19 rows,
 >   thead pinned at 0 after 500px of body scroll. Withdraw modal: 17 rows,
    same. Staff page: zero page overflow. Covered by
->   `tests/test_table_sticky.py` (18 tests); suite is now **87 tests**.
+>   `dev/tests/test_table_sticky.py` (18 tests); suite is now **87 tests**.
 > - **The mirror fires on real scroll events.** Under headless virtual time a
 >   programmatic `mirror.scrollLeft` did not dispatch `scroll`, so the probe
 >   dispatches one explicitly — a real drag/wheel always fires it. Do not
@@ -1172,8 +1778,8 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 >   mirror as the ONLY horizontal bar. `.rpt-scroll-mirror` still measures
 >   itself from the live top header (`--rpt-mirror-top`), and all rules are
 >   scoped to `.rpt-table-card` / `.compare-card` / `.dossier-card`.
-> - **Verified:** `python maintenance\VERIFY_Reports.py` — 164 read-only GET checks,
->   0 failed; `python -m unittest discover -s tests` — 54 tests at this pass
+> - **Verified:** `python dev/maintenance\VERIFY_Reports.py` — 164 read-only GET checks,
+>   0 failed; `python -m unittest discover -s dev\tests` — 54 tests at this pass
 >   (69 after the follow-up block below). Admin and
 >   Staff both browser-checked (hub, registers, filter panel, dossier, print
 >   sheet, compare modal, nav resume, menu button, KPI strip, mirror
@@ -1210,9 +1816,9 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 >   period, and its `thead` is sticky inside `.sm-modal-body`. The Reports
 >   register still applies a period and prints. Do not link the ledger to
 >   `/reports/stock-movement` and do not merge the endpoints.
-> - **Verified:** `python maintenance\VERIFY_Inventory_Movements.py` — 57 read-only
->   checks, 0 failed; `python maintenance\VERIFY_Reports.py` — 164, 0 failed;
->   `python -m unittest discover -s tests` — 69 tests. The modal was measured
+> - **Verified:** `python dev/maintenance\VERIFY_Inventory_Movements.py` — 57 read-only
+>   checks, 0 failed; `python dev/maintenance\VERIFY_Reports.py` — 164, 0 failed;
+>   `python -m unittest discover -s dev\tests` — 69 tests. The modal was measured
 >   in headless Edge with the fragment stubbed: fixed at z-index 9999, centred,
 >   83 rows, count `83 records`, `thead` at the same offset before and after
 >   260px of body scroll, Escape and backdrop both close. Screenshots remain
@@ -1259,7 +1865,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 >   copy of the update logic. Admin hitting the URL is redirected to their own
 >   two-card sheet. Every staff sidebar now carries a **Settings** entry under
 >   OTHERS, so Staff OTHERS = Product · Report · Settings.
-> - **Verified live:** `python maintenance\VERIFY_Settings_Profile.py` — 52 checks,
+> - **Verified live:** `python dev/maintenance\VERIFY_Settings_Profile.py` — 52 checks,
 >   0 failed, database AND avatar files restored afterwards. Browser-checked at 1440px (two
 >   531px columns, no overflow), header photo 40×40 `object-fit: cover`, modal
 >   Cancel/Okay, per-form save bars, global→category mirror. The Staff sheet was
@@ -1267,7 +1873,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 >   active, dirty-bar/Cancel/save/photo add+remove/password modal all working,
 >   no horizontal overflow, no console errors on load.
 > - **Demo seed data is still planted** — run
->   `python maintenance\UNSEED_Dashboard_Demo_Data.py` before the real demo.
+>   `python dev/maintenance\UNSEED_Dashboard_Demo_Data.py` before the real demo.
 
 > **2026-10-31 handover (Tier 1 + Tier 2 pass).**
 > - **The 2026-10-18 "no y-axis / blank Withdrawn card" bug is FIXED and
@@ -1284,14 +1890,14 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 > - **`/admin/users` had a console `ReferenceError`** (dead
 >   `#custom-date-picker` / `toggleCustomDate` block). Removed from
 >   `user_logic.js` and `product_logic.js`.
-> - **New since the last handover:** `requirements.txt`, `tests/` (20 stdlib
->   `unittest` tests, `python -m unittest discover -s tests`), refreshed
+> - **New since the last handover:** `requirements.txt`, `dev/tests/` (20 stdlib
+>   `unittest` tests, `python -m unittest discover -s dev\tests`), refreshed
 >   `README.md`, `FLASK_DEBUG` opt-in for `app.run`, multi-year month labels
 >   (`Oct 2025` only when the window spans >1 calendar year).
 > - **Nothing is committed.** Working tree carries the above on top of
 >   `091900c`.
 > - **The database holds demo seed data.** Run
->   `python maintenance\UNSEED_Dashboard_Demo_Data.py` before the real demo/defence.
+>   `python dev/maintenance\UNSEED_Dashboard_Demo_Data.py` before the real demo/defence.
 > - **Backlog after the 2026-11-02 planning pass.** Removed from scope by the
 >   owner and not to be built: scheduled reports, charts inside reports, moving
 >   Import to Settings (Import already lives in the PR module). Report
@@ -1304,15 +1910,22 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 
 ## 1. Environment
 - **Working dir:** `C:\Users\user\OneDrive\Desktop\BSIT 3A 1ST SEM\IM 103 - ADVANCE DATABASE SYSTEM 2\CPSC INVENTORY FRESH`
-- **Layout (reorganized 2026-11-05):** only `App.py`, the Markdown docs,
-  `requirements.txt` and `.gitignore` live at the root. Shared support modules
-  are now a package in **`core/`** (`db.py`, `logging_setup.py`,
-  `pagination.py`, `report_specs.py`, `report_csv.py`), so every importer uses
-  `from core.db import …`, `from core.pagination import paginate`,
-  `from core import report_specs, report_csv`. The production runner is
-  **`scripts/run_production.py`** (run from the project root) and the reference
-  workbook is **`assets/PR_Import_Template.xlsx`** (the app builds the download
-  in memory; the file is not read at runtime). `core/db.py` and
+- **Layout (reorganized 2026-11-05; dev tooling folded into `dev/` on
+  2026-11-29):** `App.py`, the Markdown docs, `PR_Import_Template.xlsx` and
+  `.gitignore` live at the root (the workbook is a reference copy — the app
+  builds the download in memory and never reads the file at runtime).
+  `requirements.txt` was DELETED on 2026-11-29 at the owner's request; the
+  libraries are installed directly (`flask mysql-connector-python openpyxl
+  Pillow waitress`). Shared support modules are a package in **`core/`**
+  (`db.py`, `logging_setup.py`, `pagination.py`, `report_specs.py`,
+  `report_csv.py`), so every importer uses `from core.db import …`,
+  `from core.pagination import paginate`, `from core import report_specs,
+  report_csv`. The production runner is **`scripts/run_production.py`**
+  (run from the project root). **`dev/` holds `dev/maintenance/` (table
+  setup, seed/wipe, verifiers, backups) and `dev/tests/` (the unittest
+  suite)** — every dated log block below was written before that move, so
+  read its `maintenance/…` and `tests/…` paths as `dev/maintenance/…`
+  and `dev/tests/…` today. `core/db.py` and
   `core/logging_setup.py` resolve `instance/` and `logs/` from the PROJECT
   ROOT (the parent of `core/`), never from their own directory.
 - **Python:** 3.14 via `python` (never `python3` — that alias is 3.12).
@@ -1384,7 +1997,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
        means the database grant is lost.
      - **Repair:** back up `data\mysql\*.MAD/.MAI` first, then
        `REPAIR TABLE mysql.db` (online; may report "rows changed 4 to 0",
-       which is expected), re-run `python maintenance\SETUP_APP_DB_USER.py`,
+       which is expected), re-run `python dev/maintenance\SETUP_APP_DB_USER.py`,
        and restore phpMyAdmin with
        `GRANT ALL PRIVILEGES ON \`phpmyadmin\`.* TO 'pma'@'localhost'`.
      - ⚠ **NEVER `REPAIR TABLE mysql.proxies_priv` on a running server — it
@@ -1426,7 +2039,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
   `mysql.user` / `mysql.global_priv`, or read the startup line (the app now
   probes with `db.check_connection()` and prints `[db] OK` or
   `[db] ATTENTION - …1045 Access denied…` before the URL; Waitress does the
-  same). **Recovery is one command:** `python maintenance\SETUP_APP_DB_USER.py`,
+  same). **Recovery is one command:** `python dev/maintenance\SETUP_APP_DB_USER.py`,
   then restart the app. The script is idempotent, rotates the password,
   rewrites `instance/db_config.json`, verifies the new login, and now
   self-heals the 1396 case by deleting the orphan `mysql.db` row and
@@ -1468,27 +2081,44 @@ tutorial — for that, read `README.md` (how to run and use the system) and
   `get_approved_prs_for_delivery`). Merge-print needs director-approval only;
   PO-Rejected is locked out (checkbox + server skip); single prints stay as
   evidence for any status.
-- **PR → DR → IAR (Delivery step reinstated 2026-11-14, UI shipped).** The
-  supply office now hands goods over on a **Delivery Receipt** before the
-  production office accepts them on the IAR. The step lives INSIDE the
-  Delivery &amp; IAR page as a tab — **there is no sidebar entry**:
+- **PR → DR → IAR (Delivery step reinstated 2026-11-14; Option B tightened
+  2026-11-26).** The supply office hands goods over on a **Delivery Receipt**
+  before the production office accepts them on the IAR. The step lives INSIDE
+  the Delivery &amp; IAR page as a tab — **there is no sidebar entry**:
   `/delivery` opens the **Deliveries** tab (default, `?tab=dr`) and
-  **Acceptance (IAR)** is the second tab (`?tab=iar`).
+  **Acceptance (IAR)** is the second tab (`?tab=iar`). Since 2026-11-26 every
+  IAR is created FROM a DR row — there is no DR-less acceptance path left.
   - Tables: `delivery` (header: `delivery_id`, `pr_id`, `user_id`,
     `delivery_number` `DR-YYYY-NNN` UNIQUE, `supplier_name`, `po_number`,
     `po_date`, `delivery_date`, `received_by`, `remarks`,
     `status ENUM('Pending','Received','Cancelled')`, `created_at`) and
     `delivery_items` (lines mirroring `pr_items` + `delivery_id` CASCADE,
     `pr_item_id` nullable). `iar.delivery_id` is the nullable link back.
-    DDL lives in `maintenance/ADD_DELIVERY_TABLES.py` (shared with
-    `Database_Tables.py`) and the link in `maintenance/ADD_IAR_DELIVERY_LINK.py`.
+    DDL lives in `dev/maintenance/ADD_DELIVERY_TABLES.py` (shared with
+    `Database_Tables.py`) and the link in `dev/maintenance/ADD_IAR_DELIVERY_LINK.py`.
   - **Data layer = `crud_delivery_receipt.py`, never `crud_delivery.py`.**
     The latter implements the IAR and kept the old delivery name.
-  - **Chain rules:** DR needs a dual-approved PR; a PR that already has an IAR
-    is not offered for a DR (old PRs recorded before this step keep working,
-    they simply never appear); delivered quantity is summed across ALL DRs, so
-    partial deliveries cannot exceed the PR; a DR snapshots the PR estimate
-    (or a quoted `unit_price`) and **never changes stock or product price**.
+  - **Chain rules:** DR needs a dual-approved PR; delivery is capped by the
+    per-product **room** `ordered − accepted − awaiting` (Option B,
+    2026-11-26), so partial deliveries can never over-deliver and a unit on a
+    DR waiting for inspection cannot be delivered a second time; a DR snapshots
+    the PR estimate (or a quoted `unit_price`) and **never changes stock or
+    product price**. A PR whose IAR REFUSED a share returns to the dropdown —
+    the refused quantity is re-delivered on a NEW DR. One IAR per **DR** still
+    holds, and **no IAR can exist without a DR**.
+  - **Option B (2026-11-26): acceptance is the only refusal mechanism.**
+    `get_deliverable_prs_for_dr()` keeps a PR while
+    `ordered > accepted + awaiting` **and it carries no Pending DR** (one
+    unaccepted delivery at a time — the later 2026-11-26 pass);
+    `get_all_delivery_receipts()` derives the PER-RECEIPT `dr_delivered`
+    (`total_qty`), `dr_accepted` / `dr_refused` (both `None` until an IAR
+    inspects THAT receipt; the template prints `—`), plus the internal
+    `dr_room` and the PR-wide `delivery_status` (`Complete` when the PR's total
+    accepted reaches `ordered`, else `Partial`; `''` for Cancelled) at read
+    time. Nothing is stored for a refusal — refusing simply leaves room, which
+    the next DR fills. The Complete (no-DR) route, helper, modal and IAR row
+    `+` were deleted; a zero-acceptance IAR and a DR-less IAR are both refused
+    server-side.
   - **Status is one-way:** Pending → Received (an IAR accepted it) or
     Pending → Cancelled. `set_delivery_receipt_status()` puts the current
     state in the WHERE (`rowcount == 0` = refused); a DR referenced by an IAR
@@ -1504,30 +2134,56 @@ tutorial — for that, read `README.md` (how to run and use the system) and
     Pending · Received · Cancelled), the DR table with the shared sticky
     mirror, and **Record Delivery** (`#dr-modal`, `#dr-form`) — a smart
     PR dropdown (`#dr-pr-select` hidden + `#dr-pr-smart-search`) that loads
-    the remaining rows and caps input at `remaining_quantity`. A Pending DR
-    row offers **Accept (IAR)** and **Delete** (Admin password gate); a
-    Received DR is read-only.
+    the remaining rows and caps input at `remaining_quantity`. **Table columns
+    (13):** `DR Number · PR Number · Supplier · PO Number · Delivery Date ·
+    Requested · Delivered · Accepted · Refused · Delivery Status · Acceptance
+    Status · IAR · Actions` — per-receipt numbers, `—` before an IAR verdict,
+    no Amount and no Total Remaining (the first 2026-11-26 layout pass still
+    listed both; the last pass removed them). Row actions
+    (Option B, 2026-11-26): **Accept (IAR)** on any Pending DR, **Edit** only
+    on a Pending DR no IAR references, **Delete** (Admin password) on a Pending
+    DR with no IAR, and the amber **`+`** only on the PR's NEWEST **Received**
+    DR while `dr_room > 0` (`can_add_remaining` — a Pending DR never offers
+    it). A Received DR is read-only. The `+`
+    (`btn-action btn-complete`, `#i-plus`) → `addDeliveryRemaining(id)` fetches
+    `/delivery-receipt/details/<id>`, calls `openDRModal()` (**the reset runs
+    first**), fills supplier / P.O. number / P.O. date / received by /
+    remarks, pins the PR, then re-runs `loadDRRemaining(pr_id)` — so the user
+    never re-picks the PR. Lines with `remaining <= 0` disable
+    `product_id[]`, `quantity[]` **and** `unit_price[]` together; they must
+    leave the POST as a set or the positional arrays mis-pair.
   - **One module-audit trigger per page.** Both tabs are one document, so the
     Audit button lives once in the page toolbar — never add a second inside a
     tab. Two sticky mirrors exist (one per tab) and the hidden panel's mirror
     re-measures from `switchIarTab()`'s synthetic resize.
-  - **`static/js/delivery_logic.js` (`?v=7`)** owns the IAR form;
-    **`static/js/delivery_receipt_logic.js` (`?v=1`)** owns the tabs, the DR
-    modal, the remaining feed and the DR table helpers. Both sheets load them
-    in that order. New classes added for the tab/DR surfaces are layout-only,
-    so `dark-theme.css` needed no new rules.
-  - **Verified 2026-11-14:** `python maintenance\VERIFY_Delivery_Receipt.py`
+  - **`static/js/delivery_logic.js` (`?v=11`)** owns the IAR form;
+    **`static/js/delivery_receipt_logic.js` (`?v=4`)** owns the tabs, the DR
+    modal (create, edit and the row **`+`**), the remaining feed and the DR
+    table helpers. `filter-panel.js` (`?v=5`) fits every legacy filter
+    pop-out inside the viewport. Both sheets load them in that order. New
+    classes added for the tab/DR surfaces
+    are layout-only, so `dark-theme.css` needed no new rules.
+  - **The IAR picker lists Pending DRs, never PRs (2026-11-26).** Its label
+    reads **`Delivery:`** and the toolbar's orphan `+ Receive IAR` button is
+    gone — acceptance starts at the DR row's Accept button. `po_date` on
+    `#receive-form` carries **no static `required`**: when the linked DR has
+    one it is copied and locked, and when it has none only that box is left
+    typeable (with a note), because the IAR still needs a date. The server
+    keeps the typed value and always requires one.
+  - **Verified 2026-11-14:** `python dev/maintenance\VERIFY_Delivery_Receipt.py`
     → **40/40**, database restored (8 table counts + product stock/price);
-    `python -m unittest discover -s tests` → **335 OK** (26 of them
-    `tests/test_delivery_receipt.py`); a live 63-check HTTP+DB probe walked
+    `python -m unittest discover -s dev\tests` → **335 OK** (26 of them
+    `dev/tests/test_delivery_receipt.py`); a live 63-check HTTP+DB probe walked
     the whole chain (over-delivery refused, over-acceptance refused,
     replay-locked statuses, one stock_movements row per accepted IAR,
     Received-DR delete refused) and a browser pass confirmed tab switching,
     DR submit, the IAR prefill and both themes.
-  - **Two known boundaries (deliberate, not bugs):** a PR whose IAR accepted
-    only part of a delivery cannot receive a follow-up DR (the one-IAR-per-PR
-    rule wins), and the IAR **Complete** action credits the remainder without
-    a DR. Changing either is a workflow decision.
+  - **Known boundaries (deliberate, not bugs):** one IAR per DR; a DR cannot
+    re-cover what an IAR already accepted (the refused share must be delivered
+    on a fresh DR); a DR an IAR references can be neither edited, cancelled nor
+    deleted; and **the Complete (no-DR) path no longer exists** (deleted
+    2026-11-26 under Option B), so every accepted unit traces back to a real
+    Delivery Receipt.
 - **PR → IAR direct** (no PO tables). Tables: `iar`/`iar_items`
   (`iar_number` yearly `IAR-YYYY-001` UNIQUE, staff-typed `po_date`,
   `iar_date`, NO delivery number), `items.iar_id`, `purchase_requests.po_status`.
@@ -1650,7 +2306,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
   `core/report_specs.py` + `crud_reports` reads.
   - **`core/report_specs.py` is the single description of a report** — columns,
     `fmt` vocabulary, totals, summary, filters, `date_field`, empty text, and
-    `resolve_range()`. Screen, print sheet and `tests/test_reports.py` all read
+    `resolve_range()`. Screen, print sheet and `dev/tests/test_reports.py` all read
     it. Adding a column means editing ONE dict; a template that hand-lists
     columns is the drift this module exists to prevent.
   - **Range semantics:** `DEFAULT_RANGE = "this_year"`; `this_month`,
@@ -1934,15 +2590,15 @@ tutorial — for that, read `README.md` (how to run and use the system) and
   section tint; 24px glyph; centered icon + label-over-count + sub.
   Five-in-one-line grid (inventory: four); linked to filtered queues.
 - **Demo-seed tooling (2026-10-17; span and user rules changed 2026-11-14):**
-  `maintenance/SEED_Dashboard_Demo_Data.py` plants history so the analytics
-  rows can be judged with real spread; `maintenance/UNSEED_Dashboard_Demo_Data.py`
+  `dev/maintenance/SEED_Dashboard_Demo_Data.py` plants history so the analytics
+  rows can be judged with real spread; `dev/maintenance/UNSEED_Dashboard_Demo_Data.py`
   puts the database back. Run SEED → review → UNSEED, and **always UNSEED
   before the real demo or the defense.** Since 2026-11-14 the span is **one
   month per calendar month from January 2025 through the current month**
   (dates on the 14th, clamped to the month), so This Year, Last Year, every
   quarter, a named month and a week view all hold records, and it creates
   **no demo users** — activity rides on the owner's real accounts. It also
-  dumps the database to `maintenance/backups/pre_demo_seed_<date>.sql` before
+  dumps the database to `dev/maintenance/backups/pre_demo_seed_<date>.sql` before
   the first write.
   Rules that must not be broken:
   - **Backdate the movements.** `crud_*` stamps `stock_movements.created_at`
@@ -1953,7 +2609,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
     movement after the loop. Check a non-current window before believing a
     seed worked.
   - SEED records `MAX(pk)` per table BEFORE inserting and writes
-    `maintenance/demo_seed_manifest.json` before the first write. UNSEED only ever
+    `dev/maintenance/demo_seed_manifest.json` before the first write. UNSEED only ever
     issues `DELETE ... WHERE pk > watermark`, so pre-existing rows are
     structurally unreachable. A missing watermark **aborts** — never defaults to
     0, which would mean "delete everything".
@@ -1967,7 +2623,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
   - **Never run an UNSEED whose manifest predates the last wipe.** The
     2026-11-12 manifest still described pre-wipe stock, so replaying it would
     have resurrected obsolete product values; it was moved to
-    `maintenance/backups/demo_seed_manifest.stale-2026-11-12.json` instead.
+    `dev/maintenance/backups/demo_seed_manifest.stale-2026-11-12.json` instead.
     A manifest older than the newest clean script is stale by definition.
   - Data is created through the app's own `crud_*` helpers, never raw INSERT,
     so stock maths and weighted-average valuation stay consistent. Any read that
@@ -1975,7 +2631,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
     a long-lived cursor keeps its REPEATABLE READ snapshot and sees stale data.
   - The loop must reach `n = 0` (today): the activity feed is strictly
     `CURDATE()`, so without a today pass the panel is empty.
-  - `maintenance/backups/`, `*.sql` and the manifest are gitignored. Never commit a
+  - `dev/maintenance/backups/`, `*.sql` and the manifest are gitignored. Never commit a
     dump or the manifest.
 - **Dashboard analytics — STOCK-FIRST SINCE 2026-11-14 (authoritative; see the
   top START HERE block).** Both dashboards are five stock KPIs → **Low Stock
@@ -2233,7 +2889,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
     deliberately scoped to the chart/filter modules; it embeds a self-test that
     re-injects the original defect and asserts it is still detected.
     ⚠ **That script is NOT in the repository (checked 2026-11-01)** — only
-    `maintenance/VERIFY_Settings_Profile.py` is committed. Re-create it before
+    `dev/maintenance/VERIFY_Settings_Profile.py` is committed. Re-create it before
     relying on the word "guard" anywhere below.
   - **No entrance sweep on the donut (owner call 2026-10-17).** A doughnut
     animates `circumference` off requestAnimationFrame, and the page arms a
@@ -2467,7 +3123,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
     (`disabled=false`) but unclickable — the reported "can't pick or type a
     date after choosing Custom range". Verified in headless Edge: default →
     `pointer-events:none`, Custom → `auto`, back to default → `none`.
-    `tests/test_reports.CustomRangeToggleTests` guards the class removal.
+    `dev/tests/test_reports.CustomRangeToggleTests` guards the class removal.
     `reports_filters.js` is at `?v=2` on both registers (it was `?v=1`).
   - **Every register carries a period pill and a KPI strip,** and
     `active_filter_count` is 0 at the untouched default. Without the pill a
@@ -2647,27 +3303,35 @@ tutorial — for that, read `README.md` (how to run and use the system) and
   - The Staff dashboard's internal panels use the SAME
     `.scroll-panel .data-table thead th` rule as the Admin dashboard (one rule
     copied verbatim into `staff_dashboard.css`); neither uses the wrapper.
-  - **Frozen identity columns (2026-11-15, opt-in `data-table-freeze`).** The
-    two inventory ledgers freeze their first two cells (Product Code, Item
-    Name) while the table is panned horizontally, so Stock Status can be read
-    without losing the row's identity. `position: sticky; left` cannot work
-    here (paint-level transform inside a clip box), so the cells carry the SAME
-    pan as a counter-transform fed by `--table-pan`, which
-    `table_sticky_scroll.js` writes in the clip branch only. The cells are
-    opaque per theme and their hover tint is opaque too; the empty-state row is
-    excluded with `:not([colspan])`; under 760px the freeze is dropped. Never
-    enable it on another module table without a reason and a test update.
+  - **Frozen identity columns (2026-11-15, opt-in `data-table-freeze`;
+    two widths since 2026-11-26).** The two inventory ledgers freeze their
+    first two cells (Product Code, Item Name) while the table is panned
+    horizontally, so Stock Status can be read without losing the row's
+    identity. `position: sticky; left` cannot work here (paint-level transform
+    inside a clip box), so the cells carry the SAME pan as a counter-transform
+    fed by `--table-pan`, which `table_sticky_scroll.js` writes in the clip
+    branch only. The cells are opaque per theme and their hover tint is opaque
+    too; the empty-state row is excluded with `:not([colspan])`; under 760px
+    the freeze is dropped. **The delivery sheets opt in as well:** the DR table
+    freezes two cells (DR Number, PR Number) and the IAR table freezes three
+    (`data-table-freeze="3"` — merge checkbox, IAR Number, Delivery Number),
+    with the seam shadow moved under the last frozen column. Never enable it on
+    another module table without a reason and a test update.
 
 ## 5. Verification Protocol (every build)
 - **Guard inventory (checked 2026-11-14):** the committed verifiers are
-  `maintenance/VERIFY_Settings_Profile.py`, `maintenance/VERIFY_Reports.py`,
-  `maintenance/VERIFY_Inventory_Movements.py`,
-  `maintenance/VERIFY_Product_History.py` (**83 checks, all read-only GETs** —
+  `dev/maintenance/VERIFY_Settings_Profile.py`, `dev/maintenance/VERIFY_Reports.py`,
+  `dev/maintenance/VERIFY_Inventory_Movements.py`,
+  `dev/maintenance/VERIFY_Product_History.py` (**83 checks, all read-only GETs** —
   the flow filter against SQL for all three flows, the product-history JSON's
   guards and tab totals, the dossier URLs, the window CSS/JS contract) and
-  `maintenance/VERIFY_Delivery_Receipt.py` (40 checks; creates one marked
-  throwaway PR and deletes it again, restoring 8 table counts and the watched
-  product's stock/price).
+  `dev/maintenance/VERIFY_Delivery_Receipt.py` (**58 checks as of 2026-11-26**;
+  it creates marked throwaway PRs and deletes them again,
+  restoring 8 table counts and the watched product's stock/price — the option
+  B path itself: room maths, one Pending delivery at a time, an IAR accepting
+  part of a DR, the read-time PER-RECEIPT delivered/accepted/refused numbers
+  (`None` until inspected), the refused unit being re-delivered on a new DR,
+  and the reference + status delete/cancel guards).
   **Three of them are DATA-DEPENDENT on the clean slate (2026-11-14).** With the
   transaction tables empty and every product `is_active = 0`:
   `VERIFY_Reports.py` reports **148** checks (counts shrink because per-record
@@ -2676,10 +3340,10 @@ tutorial — for that, read `README.md` (how to run and use the system) and
   `VERIFY_Product_History.py` FAILS its "a product with history exists to
   probe" check (nothing to open a window on), and
   `VERIFY_Delivery_Receipt.py` **prints its prerequisites and exits 2 without
-  writing anything** (it needs two active products and one non-approved PR).
-  That is the honest outcome on a clean database, not a regression — to run the
-  delivery probe, activate two products and leave one PR pending first. Use the
-  `purchase_requests`/`delivery`/`iar`/`stock_movements` counts and
+  writing anything** (it needs two active products; since 2026-11-26 it makes
+  its own non-approved PR). That is the honest outcome on a clean database, not
+  a regression — to run the delivery probe, activate two products first. Use
+  the `purchase_requests`/`delivery`/`iar`/`stock_movements` counts and
   `products.is_active` to prove the probe left the database alone.
   `verify_no_dup_keys.py`, `verify_offline.py`, `verify_filter_bindings.py` and
   `verify_plain_card.py` are referenced in §4 but are **not in the
@@ -2688,41 +3352,99 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 - `python -m py_compile <touched .py>` · `node --check <touched .js>` ·
   div open/close balance on every touched template · live render via
   `test_client` (login admin/123) for new routes · `Ctrl+Shift+R` after CSS.
-- **Run `python -m unittest discover -s tests` after ANY change here**
-  (stdlib `unittest`, no pytest — the demo machine is offline). **550 tests.**
+- **Run `python -m unittest discover -s dev\tests` after ANY change here**
+  (stdlib `unittest`, no pytest — the demo machine is offline). **636 tests.**
+  The 2026-11-29 pass added 11: `dev/tests/test_reports.py`
+  `DeliveryRegisterTests` (7 — the spec's `date_field`/status choices, the
+  `int_opt` accepted/refused pair, totals summing only verdict rows, the hub
+  card between PR and IAR, a blank CSV cell while a receipt is Pending, the
+  em-dash branch on both registers and the print sheet, and the
+  `get_all_delivery_receipts(` / `"delivery": "iar"` context wiring),
+  `dev/tests/test_dark_mode.py`
+  `test_report_tables_and_the_import_preview_are_themed` (1), and
+  `dev/tests/test_delivery_receipt.py` `IarKpiLandsOnTheIarTabTests` (3 — the five
+  `tab='iar'` KPI links, the two hidden tab fields per sheet, Refresh/Clear
+  staying on the tab). ⚠ The `int_opt` fmt is in `FORMATS` and must be handled
+  by the register macro, the print sheet and `core/report_csv._format`'s
+  "empty while None" rule together.
+  The 2026-11-26 Inventory-visibility pass added `dev/tests/test_inventory_visibility.py`
+  (**17**): the `received_only` flag and its off default, the implies-flow
+  expression, the `total_delivered` gate, the summary's two-query `EXISTS`
+  gate, all eight opt-in call sites in `App.py` (and exactly eight), the
+  absence of bare `get_inventory_items() or []` / `get_inventory_summary()`
+  calls, the bell's two gated queries, the honest captions on the ledger and
+  the dashboards, and both sheets' empty state;
+  `dev/tests/test_inventory_flow.py` was updated for the new `include_flow`
+  expression. Do NOT add `received_only=True` to any other caller — the
+  PR/withdraw/return pickers and the Products page are catalog surfaces, and
+  a new item must stay selectable there until its first IAR.
+  The last 2026-11-26 pass added 4 to `dev/tests/test_delivery_receipt.py` (now
+  **81**): `PendingDeliveryGuardTests` (the create refusal while a delivery
+  waits, the edit path staying open, the Received-only `+`) and the rewritten
+  `DeliveryStatusColumnTests` (the 6 per-receipt headers, the removed
+  Amount/Total Remaining columns and aliases, the `—` cells, `colspan="13"`,
+  `dr_delivered` belonging to its own receipt, and the dropdown holding BOTH
+  `NOT EXISTS` clauses).
+  The Option B pass added 8 to `dev/tests/test_delivery_receipt.py` (77 at the
+  time):
+  `OptionBAcceptanceGuardTests` (7 — the DR-less IAR refusal, the PR taken
+  from the DR, the zero-acceptance refusal, the out-of-delivery line refusal,
+  the acceptance-based cumulative map, the DR-scoped `is_partial` and the
+  deleted Complete path) plus
+  `test_the_dropdown_option_reads_the_room_aliases` (the template binding that
+  caused a 500 on `/delivery`).
+  The 2026-11-26 layout pass added 1 test to `dev/tests/test_table_sticky.py`
+  (`FrozenColumnTests.test_three_columns_freeze_and_the_seam_moves_with_them`,
+  plus the four-host opt-in matrix) and 6 to `dev/tests/test_delivery_receipt.py`
+  (`DeliveryTableLayoutTests` — the DR 2-cell host, the IAR `="3"` host, the
+  `.row-actions` wrappers, both page CSS blocks, the shared 3-column rules and
+  `table_sticky.css?v=4`). The 2026-11-26 DR-review pass added 5 classes /
+  17 tests to
+  `dev/tests/test_delivery_receipt.py` (`DeliveryDropdownRuleTests`,
+  `DeliveryStatusColumnTests`, `DeliveryEditActionTests`,
+  `IarDeliveryNumberFieldTests`, `FilterPanelFitsViewportTests` — the
+  one-live-DR dropdown rule, the cumulative Partial/Complete maths, the edit
+  route's locks and refusals, the `exclude_dr` head-room, the IAR number
+  field, and the shared filter-panel fit).
+  The 2026-11-26 pass before it added 4 classes to `dev/tests/test_delivery_receipt.py`
+  (`DeliveryRemainingActionTests`, `IarPicksADeliveryTests`, `SecondIarTests`,
+  `FullyDeliveredRowTests` — the `can_add_remaining` flags, the row `+` and
+  its prefill, the `Delivery:` label, the orphan-button removal, the
+  date-only unlock, the required `po_date` on the IAR route, the disabled
+  triple on fully delivered rows and the route's parallel-array guard).
   The 2026-11-15 frozen-column pass added 6
-  (`tests/test_table_sticky.FrozenColumnTests`: `--table-pan` published from
+  (`dev/tests/test_table_sticky.FrozenColumnTests`: `--table-pan` published from
   the clip branch only, the counter-translate on the first two cells, no
   sticky-left, opaque fill + hover tokens in both themes, the empty-state
   `colspan` exclusion, the 760px drop, and the two-sheet opt-in);
-  `tests/test_table_sticky.py` is now **24 tests**. The suggestion-memory pass
-  then added 36 (`tests/test_suggestion_memory.py`: `_clean_values` /
+  `dev/tests/test_table_sticky.py` is now **24 tests**. The suggestion-memory pass
+  then added 36 (`dev/tests/test_suggestion_memory.py`: `_clean_values` /
   `_union_values`, the `delivery` allowlist entry, every shared feed read from
   BOTH sources, the DR/IAR/Return/Withdraw/Product/PR wiring on both roles,
   the client helper's letter-only compare, CRLF hygiene and `pr_logic.js?v=7`),
-  rewrote the purpose tests in `tests/test_withdraw_purpose.py` and bumped the
-  `?v=7` expectation in `tests/test_dark_mode.py`. The
+  rewrote the purpose tests in `dev/tests/test_withdraw_purpose.py` and bumped the
+  `?v=7` expectation in `dev/tests/test_dark_mode.py`. The
   suite's startup-script tests STOP a running local server as part of their
   checks — start it again after a suite run.
-  The major groups: 34 inventory-flow tests (`tests/test_inventory_flow.py`:
+  The major groups: 34 inventory-flow tests (`dev/tests/test_inventory_flow.py`:
   the three signed-ledger aggregate arms and their opt-in defaults, the `flow`
   resolver allowlist + the legacy `returned=1` spelling, the row drop on the
   requested flow, the three `flow-link` cells per row, the four select options,
   the chip / print-link / print label / colspan / per-flow empty states, the
   PRD history trigger and the token-first CSS block, and both unserviceable
-  restock paths), 31 product-history tests (`tests/test_inventory_history.py`:
+  restock paths), 31 product-history tests (`dev/tests/test_inventory_history.py`:
   the route's 401/403/404 guards, the dossier URL per row, the three ledger
   reads and their sign conditions, the window script's tabs / new-tab links /
   dock / drag / Escape / sessionStorage memory, no `innerHTML` of server data,
   no arrow functions, script placement before the sticky table, and the CSS
   contract — fixed, no backdrop, z-index 1200, dark tokens, LF), 33
   per-line-purpose tests
-  (`tests/test_withdraw_purpose.py`: `_resolve_line_purposes` precedence and
+  (`dev/tests/test_withdraw_purpose.py`: `_resolve_line_purposes` precedence and
   the distinct `"A | B"` join, the blank-line refusal, the data layer's
   4-way INSERT and update revalidation, both routes, both sheets, both JS
   files, the print sheet, the suggestion feed and the migration; the
   purpose↔reason pairing is pinned here too), 36 suggestion-memory tests
-  (`tests/test_suggestion_memory.py`: `_clean_values` trimming / blank-drop /
+  (`dev/tests/test_suggestion_memory.py`: `_clean_values` trimming / blank-drop /
   case-collapse / first-spelling / case-insensitive sort / cap,
   `_union_values`, the allowlist including `delivery`, unknown table or column
   returning `[]` without touching the database, every shared feed proved to
@@ -2730,7 +3452,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
   IAR / Return / Withdraw / Product / PR wiring on both roles, the client
   helper's `toLowerCase()` compare, CRLF hygiene and `pr_logic.js') }}?v=7`),
   46 stock-dashboard tests
-  (`tests/test_stock_dashboard.py`: the five KPI keys/tones/`stock_status`
+  (`dev/tests/test_stock_dashboard.py`: the five KPI keys/tones/`stock_status`
   buckets and the broken-summary fallback, the Low Stock Watchlist ordering
   (out-of-stock first, then biggest shortfall), limit-vs-total and skip rules,
   the category math + blank→General, the four flow granularities and the
@@ -2741,27 +3463,43 @@ tutorial — for that, read `README.md` (how to run and use the system) and
   Admin card tokens with none of its retired ones), the chart module (three drawers,
   retired drawers absent, grouped-not-stacked, ring never animates, theme
   rebuild, the rail's `getPixelForValue` lookup), and both routes' helper
-  calls + default periods), 26 delivery-receipt tests
-  (`tests/test_delivery_receipt.py`: DR numbering/uniqeness, the three statuses,
+  calls + default periods), 81 delivery-receipt tests
+  (`dev/tests/test_delivery_receipt.py`: DR numbering/uniqeness, the three statuses,
   the guarded current-state transition, the Received-is-immutable rule, the
-  dual-approval + one-IAR-per-PR refusals, the cumulative cap, "a DR moves no
-  stock", the four routes (POST/GET) and their anonymous 401 JSON, the
+  dual-approval refusal, the per-receipt columns (`dr_delivered` from
+  `total_qty`, `dr_accepted`/`dr_refused` `None` until inspected, the `—`
+  cells, `colspan="13"`, no Amount/Total Remaining), the one-Pending-delivery
+  guard (dropdown NOT EXISTS, create refusal, edit path untouched, the
+  Received-only `+`), the Delivery Status maths (Cancelled excluded
+  from every sum), the six per-receipt DR headers + IAR Delivery Number/Status,
+  the edit
+  route (Pending-only, no password, PR/Number/user locked in the SET clause,
+  `exclude_dr` head-room, both sheets' hooks and the JS mode switch), the IAR
+  creation modal's number field, the shared filter-panel viewport fit, a PR
+  staying deliverable after an IAR while outstanding remains, the re-cover
+  refusal, the cumulative cap, "a DR moves
+  no stock", the four routes (POST/GET) and their anonymous 401 JSON, the
   password-gated delete, `mark_delivery_receipt_received` on IAR create, the
   tab markup on both sheets, `data-did` on the picker options, both native
-  form posts, the cache-busted scripts, CRLF, the single audit trigger, the
-  shared DDL and the clean-script coverage), 12 startup-script tests
-  (`tests/test_startup_scripts.py`:
+  form posts, the `?v=11`/`?v=4` scripts, CRLF, the single audit trigger, the
+  shared DDL and the clean-script coverage, plus the row `+` and its prefill,
+  the `Delivery:` label with no orphan button, the date-only unlock on a DR
+  with no P.O. Date, the disabled triple on fully delivered rows, and the
+  table layout — the DR 2-cell freeze + IAR 3-cell freeze, the non-wrapping
+  `.row-actions` and `table_sticky.css?v=4`),
+  12 startup-script tests
+  (`dev/tests/test_startup_scripts.py`:
   the App.py/`run_production.py` command-line detection and what it must NOT
   match, the live port probe, the stop path's taskkill `/F` + wait, the
   "unmanaged listener is a failure" case, launch-after-stop order with
   `cwd=PROJECT_ROOT`, the App.py guard running before `app.run`, LF/compile
-  hygiene), 33 user-status tests (`tests/test_user_status.py`: the four
+  hygiene), 33 user-status tests (`dev/tests/test_user_status.py`: the four
   `Approved_By` codes, each transition's current-state guard, the login gate,
   the filter bucket, the three routes (POST-only, password checked before the
   write, self-deactivate refused, role-gated), the 5-card page chrome, the two
   dialogs and their `.btn-modal-cancel` / `.btn-confirm-go` parity with the
   delete flow, the JS handlers, CRLF, and the dark slate overrides), 32
-  dashboard tests (`tests/test_analytics_filters.py`:
+  dashboard tests (`dev/tests/test_analytics_filters.py`:
   period resolution, week bucketing, multi-year labels, the per-scope split,
   Top-10 period binding, and the Recent Activity period/type resolver + card
   chrome), 42 reports tests (range
@@ -2770,7 +3508,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
   CRLF hygiene, the KPI-first + back-button template order, the shared compare
   body, the sticky-header/clip-pan contract, the custom-range toggle clearing
   `.filter-field.is-disabled`), 26 audit-viewer tests
-  (`tests/test_audit_viewer.py`: route guard, read-only handler, filter
+  (`dev/tests/test_audit_viewer.py`: route guard, read-only handler, filter
   allowlist (period / category / `event`), the plain-language labels (every live
   POST endpoint covered, no label that still looks like an endpoint), the
   Done/Blocked/Failed words and tones, the action-aware entity label,
@@ -2780,26 +3518,27 @@ tutorial — for that, read `README.md` (how to run and use the system) and
   template
   contract — plain headers, no IP column, colspan 8, the collapsed
   `<details id="ad-tech">`, `data-result`, the CSS block, `?v=4`), 18 CSV tests
-  (`tests/test_report_csv.py`: formatting, formula guard, all six specs, route
+  (`dev/tests/test_report_csv.py`: formatting, formula guard, all six specs, route
   contract, export button), 28 module-audit tests
-  (`tests/test_module_audit.py`: area allowlist and path isolation, the
+  (`dev/tests/test_module_audit.py`: area allowlist and path isolation, the
   retired `users` area answering 400, staff `hide_auth`, the 401/400 endpoint
   guards, both roles' IP visibility, report kind → area mapping, the modal
   wiring on 14 templates, the Admin-only sidebar entry on every Admin sheet,
   and the fixed-layout `<colgroup>` contract), 9
   inventory-movement tests
   (own endpoint, JSON 401, body-level modal wiring, pinned header CSS,
-  separation from the Reports register), 24 system-table tests
-  (`tests/test_table_sticky.py`: the shared CSS/JS contract, the bound-flag
+  separation from the Reports register), 25 system-table tests
+  (`dev/tests/test_table_sticky.py`: the shared CSS/JS contract, the bound-flag
   order, all 13 module templates opting in exactly once, CRLF, the wrapper
   closing directly after `</table>`, link/script placement, the Staff dashboard
-  snapshot rule, and the 2026-11-15 frozen-column block above), 11 pagination tests (`tests/test_pagination.py`: clamping,
+  snapshot rule, and the frozen-column block above — 2-cell inventory/DR hosts,
+  the 3-cell IAR host, the seam move and the ≤760px drop), 11 pagination tests (`dev/tests/test_pagination.py`: clamping,
   accepted sizes, All mode, the zero-row case, filter-preserving links, the
   size dropdown round-trip, the page window and the full-set badge total),
-  4 header-chrome tests (`tests/test_header_nav.py`: the avatar link on all 25
+  4 header-chrome tests (`dev/tests/test_header_nav.py`: the avatar link on all 25
   sheets pointing at the role's Settings page, exactly one per sheet, CRLF,
   and that every template rendering `notif-bell` also loads
-  `js/filter-panel.js`), 44 dark-mode tests (`tests/test_dark_mode.py`: layer
+  `js/filter-panel.js`), 44 dark-mode tests (`dev/tests/test_dark_mode.py`: layer
   wiring + version parity across all 26 app sheets and 2 auth pages, the
   print/error exclusions, the toggle on both Settings sheets and its position
   outside every form, every selector scoped, freeze-safety, the auth surfaces,
@@ -2817,7 +3556,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
   `/reports` route table.
 - **After editing a template, restart `python App.py`.** With `FLASK_DEBUG`
   off, Jinja caches templates and the change will not appear.
-- **Settings / profile changes: run `python maintenance\VERIFY_Settings_Profile.py`**
+- **Settings / profile changes: run `python dev/maintenance\VERIFY_Settings_Profile.py`**
   against a running server. 52 assertions cover render, both saves, `fullname`
   sync, the structural role freeze, duplicate username, contact validation,
   PNG accept / `.txt` reject / a 9 MB accept / an 11 MB reject naming the cap,
@@ -2828,7 +3567,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
   you cannot restore. (It used to restore only the DB column, so its upload
   step deleted the real photo off disk. Fixed 2026-11-01; that is why the file
   restore check exists.)
-- **Reports changes: run `python maintenance\VERIFY_Reports.py`** against a running
+- **Reports changes: run `python dev/maintenance\VERIFY_Reports.py`** against a running
   server (`python App.py`) and a live MySQL. 164 checks, **all read-only GETs**,
   so it needs no snapshot/restore step — but that also means it proves the
   surface, not the maths. It covers: anonymous → 302 `/login`; Admin and Staff
@@ -2852,7 +3591,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
   anonymous → **401 JSON**, staff → 200, and a bookmarked `?ids=` still
   rendering inline).
 - **Inventory movement modal changes: run
-  `python maintenance\VERIFY_Inventory_Movements.py`** (57 read-only checks).
+  `python dev/maintenance\VERIFY_Inventory_Movements.py`** (57 read-only checks).
   It covers the two route guards (anonymous `/admin/inventory` and
   `/inventory` → 302), the fragment's **401 JSON** for an expired session,
   both inventory sheets (toolbar button inside `.filter-controls`, `#i-ledger`,
@@ -2882,7 +3621,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
   HTTP — a restart is not evidence on its own. The routine is now
   `python scripts\start_local.py` (stop, then start) and
   `python scripts\stop_local.py` (stop only); `App.py` itself refuses to bind
-  while port 5000 answers, and `tests/test_startup_scripts.py` (12) pins the
+  while port 5000 answers, and `dev/tests/test_startup_scripts.py` (12) pins the
   detection, the probe and the launch order. Two limits worth knowing: the
   detection matches the script name in `CommandLine`, so a server launched
   under a renamed copy is invisible to the stopper, and the guard cannot see a
@@ -2926,6 +3665,10 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 - Routes: `/pr`, `/pr/print/<id>`, `/pr/print_merged`, `/pr/import` (modal +
   validate-first POST + split-preview + confirm; template download),
   `/delivery/*` (IAR),
+  `/delivery-receipt/create` · `/delivery-receipt/update` (Pending-only edit,
+  no password) · `/delivery-receipt/details/<id>` ·
+  `/delivery-receipt/remaining/<pr_id>` (`?exclude_dr=<id>` = the edit form's
+  head-room) · `/delivery-receipt/delete/<id>` (password-gated),
   `/withdraw`, `/withdraw/print/<id>`, `/returns`, `/returns/print/<id>`,
   `/inventory`, `/inventory/print` (`?flow=` echoes its label),
   `/inventory/stock-movements` (JSON
@@ -2956,7 +3699,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
   Staff lose the IP column and the `auth.%` family),
   `/admin/reports/comparative`, `/reports/comparative` (Admin + Staff).
   Static rules outrank the `<kind>` converter, so `comparative` and `record`
-  still resolve — held by a route-map test in `tests/test_reports.py`.
+  still resolve — held by a route-map test in `dev/tests/test_reports.py`.
 - Import (live: PR only) — openpyxl `.xlsx` templates, validate-all-first zero-writes,
   `source` column backfill (`Encoded` default, `Imported` badge; workflow
   ENUMs untouched), imported PRs land `Pending/Pending` for the normal flow.
@@ -2971,11 +3714,11 @@ tutorial — for that, read `README.md` (how to run and use the system) and
   header `#aae0f7` · body `#eaf3f8` · navy `#0d47a1`.
 - Clean slate — USE THE SCRIPT FILES (never hand-SQL, the Temp one-off
   skipped the stock zeroing and left phantom quantities once):
-  keep-variant `python maintenance/PR_Delivery_Inventory_Withdraw_Return_Record_Clean.py`
+  keep-variant `python dev/maintenance/PR_Delivery_Inventory_Withdraw_Return_Record_Clean.py`
   (transactions wiped, `users` + `products` kept, product stock zeroed so no
   ghost quantities survive, retained products deactivated `is_active=0` so the
   ledger renders empty and re-wakes on the next IAR approval, counters reset) or
-  full-reset `python maintenance/Database_Cleanup.py` (also clears `products`).
+  full-reset `python dev/maintenance/Database_Cleanup.py` (also clears `products`).
   No orphan sweep lives in the keep-script (post-deactivation every retained
   row looks like a draft — a sweep there would eat the catalog); litter is
   prevented at the source by the PR-delete GC below.

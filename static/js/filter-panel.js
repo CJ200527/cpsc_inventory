@@ -167,6 +167,47 @@
         }
     }
 
+    /* The legacy panel hangs under its funnel by CSS alone. A four-field card
+       (the Acceptance tab) is ~50px taller than the Deliveries one, so on a
+       short screen it runs past the bottom edge and the reader has to scroll
+       the page to reach Apply - which reads as a stray scrollbar beside the
+       pop-out. Prefer the side that holds it whole; when neither side does
+       (a very short window), keep it fully on screen and let it overlap its
+       own toolbar. Measured AFTER `.open` is set, because a display:none
+       panel has no height. Inline offsets are cleared on every open so the
+       CSS anchor is the default. */
+    function fitLegacyPanel(pop, btn) {
+        pop.classList.remove('drop-up');
+        pop.style.top = '';
+        pop.style.bottom = '';
+        pop.style.maxHeight = '';
+        pop.style.overflowY = '';
+        var panelH = pop.getBoundingClientRect().height;
+        if (!panelH) return;
+        var btnRect = btn.getBoundingClientRect();
+        var vh = window.innerHeight || document.documentElement.clientHeight;
+        var roomBelow = vh - btnRect.bottom - 10;
+        var roomAbove = btnRect.top - 10;
+        if (panelH <= roomBelow) return;              /* CSS default: below */
+        if (panelH <= roomAbove) {                    /* whole panel above */
+            pop.classList.add('drop-up');
+            return;
+        }
+        /* Fits neither way: clamp it inside the viewport. */
+        var natTop = roomAbove > roomBelow
+            ? btnRect.top - 10 - panelH
+            : btnRect.bottom + 10;
+        var maxTop = vh - 8 - panelH;
+        var top = Math.min(Math.max(8, natTop), Math.max(8, maxTop));
+        if (panelH > vh - 16) {
+            pop.style.maxHeight = (vh - 16) + 'px';
+            pop.style.overflowY = 'auto';
+            top = 8;
+        }
+        pop.style.top = Math.round(top - btnRect.top) + 'px';
+        pop.style.bottom = 'auto';
+    }
+
     function bindLegacy() {
         document.querySelectorAll('.filter-wrap').forEach(function (wrap) {
             var btn = wrap.querySelector('.filter-btn');
@@ -184,6 +225,7 @@
                 var willOpen = !pop.classList.contains('open');
                 closeAllPanels(false);
                 pop.classList.toggle('open', willOpen);
+                if (willOpen) fitLegacyPanel(pop, btn);
                 btn.classList.toggle('open', willOpen);
                 btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
             });

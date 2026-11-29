@@ -102,6 +102,7 @@
                         {%- elif col.fmt == 'date' -%}{{ row[col.key]|ph_date }}
                         {%- elif col.fmt == 'datetime' -%}{{ row[col.key]|ph_datetime }}
                         {%- elif col.fmt == 'int' -%}{{ row[col.key] if row[col.key] is not none else 0 }}
+                        {%- elif col.fmt == 'int_opt' -%}{{ row[col.key] if row[col.key] is not none else '—' }}
                         {%- elif col.fmt == 'partial' -%}{{ 'Partial' if row[col.key] else 'Complete' }}
                         {%- elif col.fmt == 'status' -%}{{ row[col.key] or 'Pending' }}
                         {%- elif col.fmt == 'qty_signed' -%}{{ '+' if (row[col.key] or 0) > 0 else '' }}{{ row[col.key] or 0 }}

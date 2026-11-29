@@ -6,20 +6,18 @@ WHAT THIS FILE DOES
     stock; approving one does. This is the only module that adds stock.
 
 WHO CALLS IT
-    App.py routes: /delivery (list), /delivery/create, /delivery/complete/<id>,
+    App.py routes: /delivery (list), /delivery/create,
     /delivery/approve/<id>, /delivery/delete/<id>, /delivery/details/<id>,
     plus reports (crud_reports.py) and the dashboards (KPI counts).
 
 FUNCTION MAP (read in this order)
     1. generate_iar_number ............ next IAR-YYYY-NNN number
-    2. get_deliverable_prs ............ dual-approved PRs with no IAR yet
-    3. get_pr_remaining ............... ordered minus everything already received
-    4. create_delivery (create_iar) ... Step 1: record a delivery (Pending)
-    5. create_completion_delivery ..... Step 1b: receive the REST of a partial PR
-    6. get_all_deliveries ............. list screen (search/status/date/partial)
-    7. get_delivery_details ........... one IAR's header + lines (view modal)
-    8. approve_delivery (approve_iar) . Step 2: Admin approval -> stock in
-    9. delete_delivery ................ delete a PENDING IAR only
+    2. get_deliverable_prs ............ legacy PR picker (the picker lists DRs)
+    3. create_delivery (create_iar) ... Step 1: record a delivery (Pending)
+    4. get_all_deliveries ............. list screen (search/status/date/partial)
+    5. get_delivery_details ........... one IAR's header + lines (view modal)
+    6. approve_delivery (approve_iar) . Step 2: Admin approval -> stock in
+    7. delete_delivery ................ delete a PENDING IAR only
 
 THE TWO-STEP RULE (most important idea in the IAR module)
     Step 1 — create:    iar.status = 'Pending', iar_items saved, stock UNCHANGED.
@@ -27,9 +25,10 @@ THE TWO-STEP RULE (most important idea in the IAR module)
                         products.current_stock += received_quantity for each line,
                         products.price = weighted average with the actual cost,
                         one stock_movements row per line (reference_type='IAR').
-    A Partial IAR stays Pending until approved; the remaining quantity is then
-    received with create_completion_delivery (a SECOND IAR for the same PR,
-    never an edit of the first one).
+    A Partial IAR stays Pending until approved. A second IAR is never created
+    for the same PR without a DR behind it: goods the production office did
+    not accept are re-delivered by the supply office and accepted on a NEW
+    delivery receipt.
 
 CHANGE HERE (values you are most likely to want to change)
     * IAR number format ............... generate_iar_number(): "IAR-{year}-" and
@@ -103,16 +102,25 @@ def generate_iar_number():
         if conn: conn.close()
 
 
-def _compute_is_partial(pr_items_map, received_items):
+def _compute_is_partial(pr_items_map, received_items, delivered_map=None):
     """
-    Auto-determine partial: if ANY received_quantity != ordered_quantity => partial.
+    Auto-determine partial: 1 when this IAR accepted LESS than it was handed.
+
+    With a Delivery Receipt the comparison is that DR's delivered quantity per
+    product, so whatever the production office refused keeps the IAR Partial
+    and the refused share goes back to be re-delivered on a new DR. Legacy
+    PR-direct IARs fall back to the PR's ordered quantity.
     Returns 1 if partial, 0 if complete (all equal).
     """
+    base = delivered_map or {}
     for it in received_items:
         pid = int(it.get('product_id'))
         recv = int(it.get('received_quantity', 0))
-        ordered = int(pr_items_map.get(pid, {}).get('quantity', 0))
-        if recv != ordered:
+        if base:
+            target = int(base.get(pid, 0))
+        else:
+            target = int(pr_items_map.get(pid, {}).get('quantity', 0))
+        if recv != target:
             return 1
     return 0
 
@@ -200,71 +208,6 @@ def search_deliverable_prs(search_query, user_id=None):
 
 
 # ============================================================
-# 1b. Remaining quantity per PR — ordered minus SUM(all deliveries received)
-# ============================================================
-def get_pr_remaining(pr_id):
-    """
-    Computes remaining per product for a PR.
-    Returns list of dicts merging pr_items with remaining_quantity.
-    Remaining = ordered_quantity - COALESCE(SUM iar_items.received_quantity for that product)
-    """
-    conn = None
-    cursor = None
-    try:
-        conn = get_db_connection()
-        cursor = conn.cursor(dictionary=True)
-        # Fetch PR items authoritative
-        cursor.execute("SELECT * FROM pr_items WHERE pr_id = %s", (pr_id,))
-        pr_items = cursor.fetchall()
-        if not pr_items:
-            return []
-
-        # Sum received per product across ALL IARs for this PR
-        cursor.execute("""
-            SELECT product_id, COALESCE(SUM(received_quantity),0) AS total_received
-            FROM iar_items
-            WHERE pr_id = %s
-            GROUP BY product_id
-        """, (pr_id,))
-        received_map = {int(r['product_id']): int(r['total_received']) for r in cursor.fetchall()}
-
-        result = []
-        for item in pr_items:
-            pid = int(item['product_id'])
-            ordered = int(item['quantity'])
-            total_recv = received_map.get(pid, 0)
-            remaining = max(0, ordered - total_recv)
-            result.append({
-                'product_id': pid,
-                'item_name': item['item_name'],
-                'category': item.get('category'),
-                'unit': item.get('unit'),
-                'details': item.get('details'),
-                'size': item.get('size'),
-                'price': float(item['price']),
-                'ordered_quantity': ordered,
-                'total_received': total_recv,
-                'remaining_quantity': remaining,
-            })
-        return result
-    except Exception as err:
-        print(f"[get_pr_remaining] DB error: {err}")
-        return []
-    finally:
-        if cursor:
-            try: cursor.close()
-            except: pass
-        if conn:
-            try: conn.close()
-            except: pass
-
-
-def get_po_remaining(po_id):
-    """Deprecated alias — PR-direct workflow uses pr_id; delegates to get_pr_remaining."""
-    return get_pr_remaining(po_id)
-
-
-# ============================================================
 # 2. CREATE: Step 1 — Receiving & IAR Submission (PR-direct)
 #    AUTO partial, empty received default, guard received > ordered
 # ============================================================
@@ -296,14 +239,15 @@ def create_delivery(pr_id, user_id, iar_number, inspected_by, supply_officer,
     - po_reference_number / supplier_name are free-text tracking columns;
       po_date is the staff-typed P.O. Date (YYYY-MM-DD, never future).
     - iar_number is required unique (yearly IAR-YYYY-001). No Delivery Number.
-    - is_partial AUTO-computed: 1 if any received != ordered, else 0.
+    - is_partial AUTO-computed: 1 when this IAR accepted less than its DR
+      handed over (legacy PR-direct IARs compare against the PR order).
     - received_items: [{product_id, received_quantity, unit_price?}] — received
       must be <= ordered; unit_price is the actual invoice cost (falls back to
       the PR estimate when blank) and is stored as the line's true cost.
-    - delivery_id (optional): the DR this IAR accepts. When present the DR
-      must be Pending, belong to the same PR, and carry no other IAR; accepted
-      quantities are capped by what that DR actually delivered. The caller
-      marks the DR Received after this returns.
+    - delivery_id: the DR this IAR accepts (required — every IAR is backed by
+      a delivery). The DR must be Pending, belong to the same PR, and carry no
+      other IAR; accepted quantities are capped by what that DR actually
+      delivered. The caller marks the DR Received after this returns.
     - Returns (True, iar_id) or (False, error_msg)
 
     Backwards compat: also accepts po_id= kwarg (treated as pr_id),
@@ -368,7 +312,11 @@ def create_delivery(pr_id, user_id, iar_number, inspected_by, supply_officer,
             delivered_map = {int(r['product_id']): int(r['delivered'])
                              for r in cursor.fetchall()}
         else:
-            delivery_id = None
+            # Every IAR is backed by a delivery receipt. Accepting a PR's
+            # remainder with no DR behind it would invent goods the supply
+            # office never handed over.
+            return False, ("Every IAR must accept a Delivery Receipt. "
+                           "Record the delivery on the Deliveries tab first.")
 
         if not iar_number or not inspected_by or not supply_officer:
             return False, "IAR Number, Inspected By and Supply Officer are required."
@@ -428,8 +376,8 @@ def create_delivery(pr_id, user_id, iar_number, inspected_by, supply_officer,
         if all(int(it.get('received_quantity', 0)) == 0 for it in received_items):
             return False, "Please enter at least one received quantity greater than 0."
 
-        # Auto is_partial: any received != ordered => partial
-        is_partial_flag = _compute_is_partial(pr_items_map, received_items)
+        # Auto is_partial: accepted less than the DR handed over => partial
+        is_partial_flag = _compute_is_partial(pr_items_map, received_items, delivered_map)
 
         # Also consider already-received sum for remaining validation (prevent over-receiving across multiple IARs)
         cursor.execute("SELECT product_id, COALESCE(SUM(received_quantity),0) AS tot FROM iar_items WHERE pr_id=%s GROUP BY product_id", (pr_id,))
@@ -504,150 +452,92 @@ def create_delivery(pr_id, user_id, iar_number, inspected_by, supply_officer,
 
 
 # ============================================================
-# 2b. COMPLETE — create follow-up IAR for remaining qty (same PR)
+# 3. READ — all IARs (PR-direct, no PO/Supplier joins)
 # ============================================================
-def create_completion_delivery(original_delivery_id, user_id, iar_number,
-                               inspected_by, supply_officer, iar_date, received_items,
-                               po_reference_number=None, po_date=None, supplier_name=None, **kwargs):
-    """
-    Creates a NEW IAR for remaining quantity of same PR as original iar_id.
-    Shows remaining = ordered - sum(all IARs) so user never sees initial qty when completing.
-    Validates received <= remaining.
-    Each line may carry its own actual `unit_price` (a new partial batch can
-    arrive at an adjusted price); blank falls back to the PR estimate.
-    po_reference_number / supplier_name / po_date default to the original
-    IAR's values if omitted.
-    Returns (True, new_iar_id) or (False, msg)
+def _delivery_cumulative_map(cursor, pr_ids):
+    """{delivery_id: (cumulative_accepted, ordered_qty)} for a PR set.
 
-    Backwards compat: original_delivery_id may be passed as original_iar_id;
-    delivery_number kwarg ignored (removed); delivery_date kwarg used as
-    iar_date fallback.
+    Cumulative = what IARs ACCEPTED on this DR plus every earlier LIVE (not
+    Cancelled) DR of the same PR, read in creation order. Acceptance is the
+    verdict, so a DR the production office partly refused reads Partial even
+    though its delivered quantity met the request — the refused share is
+    re-delivered on a new DR and only acceptance can close the request.
+
+    That is what makes the record that finally meets the requested quantity
+    read Complete while the earlier partial ones keep reading Partial — the
+    same rule the Deliveries tab shows.
     """
-    if kwargs.get('delivery_date') and (iar_date is None or (isinstance(iar_date, str) and not iar_date.strip())):
-        iar_date = kwargs.get('delivery_date')
-    if kwargs.get('original_iar_id') is not None and original_delivery_id is None:
-        original_delivery_id = kwargs.get('original_iar_id')
+    result = {}
+    if not pr_ids:
+        return result
+    fmt = ",".join(["%s"] * len(pr_ids))
+    cursor.execute(
+        f"SELECT pr_id, COALESCE(SUM(quantity),0) AS ordered "
+        f"FROM pr_items WHERE pr_id IN ({fmt}) GROUP BY pr_id", tuple(pr_ids))
+    ordered_map = {int(r['pr_id']): int(r['ordered']) for r in cursor.fetchall()}
+    cursor.execute(f"""
+        SELECT del.delivery_id, del.pr_id, del.created_at, del.status,
+               COALESCE(SUM(ii.received_quantity), 0) AS qty
+        FROM delivery del
+        LEFT JOIN iar i ON i.delivery_id = del.delivery_id
+        LEFT JOIN iar_items ii ON ii.iar_id = i.iar_id
+        WHERE del.pr_id IN ({fmt}) AND del.status <> 'Cancelled'
+        GROUP BY del.delivery_id, del.pr_id, del.created_at, del.status
+        ORDER BY del.created_at, del.delivery_id
+    """, tuple(pr_ids))
+    running = {}
+    for r in cursor.fetchall():
+        pid = int(r['pr_id'])
+        running[pid] = running.get(pid, 0) + int(r['qty'] or 0)
+        result[int(r['delivery_id'])] = (running[pid], ordered_map.get(pid, 0))
+    return result
+
+
+def _status_for_row(cumulative, ordered, is_partial):
+    """Partial / Complete verdict for one record ('' when there is no basis)."""
+    if cumulative is None:
+        return '' if is_partial is None else ('Partial' if is_partial else 'Complete')
+    if ordered > 0 and cumulative >= ordered:
+        return 'Complete'
+    return 'Partial'
+
+
+def get_iar_status_counts():
+    """{'total', 'complete', 'partial'} using the same cumulative DR rule.
+
+    The stored `is_partial` only compares ONE IAR against the PR, so the
+    follow-up IAR that finally completes a two-part delivery used to be
+    counted as Partial. The KPI cards, the filter and the column must agree,
+    so all three read this one verdict.
+    """
+    counts = {'total': 0, 'complete': 0, 'partial': 0}
     conn = None
     cursor = None
     try:
         conn = get_db_connection()
         cursor = conn.cursor(dictionary=True)
-
-        cursor.execute("SELECT * FROM iar WHERE iar_id=%s", (original_delivery_id,))
-        orig = cursor.fetchone()
-        if not orig:
-            return False, "Original IAR not found."
-        pr_id = int(orig['pr_id'])
-        if po_reference_number is None:
-            po_reference_number = orig.get('po_reference_number')
-        if po_date is None:
-            po_date = orig.get('po_date')
-        if not supplier_name:
-            supplier_name = orig.get('supplier_name') or kwargs.get('supplier') or ""
-        supplier_name = str(supplier_name).strip()
-        if not supplier_name:
-            return False, "Supplier Name is required (text input)."
-        if po_reference_number is not None:
-            po_reference_number = str(po_reference_number).strip() or None
-        ok, po_date_val = _normalize_po_date(po_date)
-        if not ok:
-            return False, po_date_val
-
-        # Check remaining >0
-        remaining_list = get_pr_remaining(pr_id)
-        if not remaining_list:
-            return False, "PR has no remaining items."
-        total_remaining = sum(r['remaining_quantity'] for r in remaining_list)
-        if total_remaining <= 0:
-            return False, "All items already fully received — nothing remaining to complete."
-
-        if not iar_number or not inspected_by or not supply_officer:
-            return False, "IAR Number, Inspected By and Supply Officer are required."
-
-        cursor.execute("SELECT iar_id FROM iar WHERE iar_number=%s", (iar_number,))
-        if cursor.fetchone():
-            return False, f"IAR Number '{iar_number}' already exists."
-
-        cursor.execute("SELECT * FROM pr_items WHERE pr_id=%s", (pr_id,))
-        pr_items = cursor.fetchall()
-        pr_map = {int(r['product_id']): r for r in pr_items}
-        remain_map = {int(r['product_id']): int(r['remaining_quantity']) for r in remaining_list}
-
-        # Validate each received <= remaining and prices >= 0
-        for it in received_items:
+        cursor.execute("SELECT iar_id, pr_id, delivery_id, is_partial FROM iar")
+        rows = cursor.fetchall()
+        counts['total'] = len(rows)
+        pr_ids = sorted({int(r['pr_id']) for r in rows if r.get('pr_id')})
+        cum_map = _delivery_cumulative_map(cursor, pr_ids)
+        for r in rows:
             try:
-                pid = int(it.get('product_id'))
-                recv = int(it.get('received_quantity', 0))
-            except:
-                return False, "Invalid received quantity."
-            if recv < 0:
-                return False, "Received cannot be negative."
-            if pid not in remain_map:
-                return False, f"Product {pid} not in PR."
-            if recv > remain_map[pid]:
-                return False, f"Received ({recv}) exceeds remaining ({remain_map[pid]}) for '{pr_map[pid]['item_name']}'."
-            try:
-                _resolve_actual_price(it, pr_map[pid])
-            except ValueError as verr:
-                return False, str(verr)
+                is_partial = int(r['is_partial'] or 0)
             except Exception:
-                return False, f"Invalid unit price for '{pr_map[pid]['item_name']}'. Must be 0 or more."
-
-        if all(int(it.get('received_quantity', 0)) == 0 for it in received_items):
-            return False, "Enter at least one received quantity >0."
-
-        # Auto is_partial: if sum of new received < total remaining => still partial
-        total_new_recv = sum(int(it.get('received_quantity', 0)) for it in received_items)
-        is_partial_flag = 0 if total_new_recv >= total_remaining else 1
-
-        if not iar_date:
-            iar_date = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        else:
-            iar_date = str(iar_date).strip()
-            if len(iar_date) == 10:
-                iar_date += " 00:00:00"
-
-        sql_header = """
-            INSERT INTO iar
-            (pr_id, user_id, iar_number, po_reference_number, po_date, supplier_name,
-             inspected_by, supply_officer, is_partial, iar_date, status)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'Pending')
-        """
-        cursor.execute(sql_header, (pr_id, user_id, iar_number,
-                                    po_reference_number, po_date_val, supplier_name,
-                                    inspected_by, supply_officer,
-                                    is_partial_flag, iar_date))
-        new_id = cursor.lastrowid
-
-        sql_item = """
-            INSERT INTO iar_items
-            (iar_id, pr_id, user_id, product_id, item_name, ordered_quantity,
-             received_quantity, category, details, unit, size, price, total_price, fund_source)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-        """
-        for it in received_items:
-            pid = int(it['product_id'])
-            recv = int(it['received_quantity'])
-            # Store ordered_quantity = remaining before this completion (so comparison is recv vs remaining).
-            ordered_for_display = remain_map[pid]
-            price = _resolve_actual_price(it, pr_map[pid])
-            item_name = pr_map[pid]['item_name']
-            total = round(recv * price, 2)
-            cursor.execute(sql_item, (new_id, pr_id, user_id, pid, item_name,
-                                      ordered_for_display, recv,
-                                      pr_map[pid].get('category'), pr_map[pid].get('details'),
-                                      pr_map[pid].get('unit'), pr_map[pid].get('size'),
-                                      price, total,
-                                      (pr_map[pid].get('fund_source') or '').strip()))
-
-        conn.commit()
-        return True, new_id
+                is_partial = 0
+            pair = cum_map.get(int(r['delivery_id'])) if r.get('delivery_id') else None
+            status = _status_for_row(pair[0] if pair else None,
+                                     pair[1] if pair else 0,
+                                     is_partial)
+            if status == 'Complete':
+                counts['complete'] += 1
+            elif status == 'Partial':
+                counts['partial'] += 1
+        return counts
     except Exception as err:
-        if conn:
-            try: conn.rollback()
-            except: pass
-        print(f"[create_completion_delivery] DB error: {err}")
-        return False, str(err)
+        print(f"[get_iar_status_counts] DB error: {err}")
+        return counts
     finally:
         if cursor:
             try: cursor.close()
@@ -657,17 +547,13 @@ def create_completion_delivery(original_delivery_id, user_id, iar_number,
             except: pass
 
 
-# ============================================================
-# 3. READ — all IARs (PR-direct, no PO/Supplier joins)
-# ============================================================
 def get_all_deliveries(search_query="", status_filter="All", date_filter="All", custom_date="", user_id=None,
                        date_from="", date_to="", partial_filter="All"):
     """Every IAR row for the list screen, newest first, plus computed columns.
 
     Adds `total_qty` / `total_amount` (sum of the IAR's lines),
-    `pr_remaining` (what is still outstanding on the PR),
-    `is_latest_for_pr` (newest IAR of that PR — only it shows "Complete") and
-    `show_complete` (remaining > 0 AND this is the latest IAR).
+    `dr_number` (the Delivery Receipt it accepted) and `delivery_status`
+    (cumulative Partial / Complete, same verdict as the Deliveries tab).
     `user_id` is passed as None everywhere by the app (shared workspace).
     """
     conn = None
@@ -681,7 +567,8 @@ def get_all_deliveries(search_query="", status_filter="All", date_filter="All", 
                    d.supplier_name,
                    d.inspected_by, d.supply_officer,
                    d.is_partial, d.iar_date, d.iar_date AS delivery_date,
-                   d.status, d.approved_by,
+                   d.status, d.approved_by, d.delivery_id AS dr_id,
+                   dr.delivery_number AS dr_number,
                    pr.pr_number,
                    u.Firstname, u.Lastname, u.username,
                    approver.Firstname AS approver_first, approver.Lastname AS approver_last,
@@ -693,6 +580,7 @@ def get_all_deliveries(search_query="", status_filter="All", date_filter="All", 
             JOIN purchase_requests pr ON d.pr_id = pr.pr_id
             JOIN users u ON d.user_id = u.id
             LEFT JOIN users approver ON d.approved_by = approver.id
+            LEFT JOIN delivery dr ON dr.delivery_id = d.delivery_id
             WHERE 1=1
         """
         params = []
@@ -702,10 +590,6 @@ def get_all_deliveries(search_query="", status_filter="All", date_filter="All", 
         if status_filter != "All":
             sql += " AND d.status = %s"
             params.append(status_filter)
-        if partial_filter == "Partial":
-            sql += " AND d.is_partial = 1"
-        elif partial_filter == "Complete":
-            sql += " AND d.is_partial = 0"
         if search_query:
             pat = f"%{search_query}%"
             sql += """ AND (
@@ -734,66 +618,33 @@ def get_all_deliveries(search_query="", status_filter="All", date_filter="All", 
             try: r['is_partial'] = int(r['is_partial'] or 0)
             except: r['is_partial'] = 0
 
-        # --- Enrich with PR remaining + latest flag for Complete button logic ---
-        # Compute remaining per PR (ordered - sum received across ALL IARs for that PR)
-        # and mark is_latest_for_pr (only newest IAR per PR keeps Complete button)
+        # --- Enrich with the DR's cumulative delivery verdict ---
         if rows:
             try:
-                # Gather distinct pr_ids
                 pr_ids = list({int(r['pr_id']) for r in rows if r.get('pr_id')})
                 if pr_ids:
-                    fmt = ",".join(["%s"]*len(pr_ids))
-                    # Ordered totals per PR
-                    cursor.execute(f"SELECT pr_id, COALESCE(SUM(quantity),0) AS ordered FROM pr_items WHERE pr_id IN ({fmt}) GROUP BY pr_id", tuple(pr_ids))
-                    ordered_map = {int(r['pr_id']): int(r['ordered']) for r in cursor.fetchall()}
-                    # Received totals per PR (all IARs, any status)
-                    cursor.execute(f"SELECT pr_id, COALESCE(SUM(received_quantity),0) AS received FROM iar_items WHERE pr_id IN ({fmt}) GROUP BY pr_id", tuple(pr_ids))
-                    received_map = {int(r['pr_id']): int(r['received']) for r in cursor.fetchall()}
-                    remaining_map = {}
-                    for pid in pr_ids:
-                        ordered = ordered_map.get(pid, 0)
-                        received = received_map.get(pid, 0)
-                        remaining_map[pid] = max(0, ordered - received)
-
-                    # is_latest_for_pr: first occurrence in DESC order is latest
-                    seen = set()
+                    # Cumulative DR position per accepted delivery, so the
+                    # Partial/Complete verdict matches the Deliveries tab.
+                    cum_map = _delivery_cumulative_map(cursor, pr_ids)
                     for r in rows:
-                        pid = int(r['pr_id'])
-                        r['pr_remaining'] = remaining_map.get(pid, 0)
-                        # Backwards-compat keys for templates still referencing PO names
-                        r['po_remaining'] = r['pr_remaining']
-                        r['po_is_complete'] = 1 if r['pr_remaining'] == 0 else 0
-                        r['pr_is_complete'] = r['po_is_complete']
-                        if pid not in seen:
-                            r['is_latest_for_pr'] = 1
-                            r['is_latest_for_po'] = 1
-                            seen.add(pid)
-                        else:
-                            r['is_latest_for_pr'] = 0
-                            r['is_latest_for_po'] = 0
-                        r['show_complete'] = 1 if (r['pr_remaining'] > 0 and r['is_latest_for_pr'] == 1) else 0
-                        # Compat: expose po_number/pr_number and supplier for old templates
+                        pair = cum_map.get(int(r['dr_id'])) if r.get('dr_id') else None
+                        r['delivery_status'] = _status_for_row(
+                            pair[0] if pair else None,
+                            pair[1] if pair else 0,
+                            r['is_partial'])
                         r.setdefault('po_number', r.get('po_reference_number') or '')
                         r.setdefault('po_id', r.get('pr_id'))
                 else:
                     for r in rows:
-                        r['pr_remaining'] = 0
-                        r['po_remaining'] = 0
-                        r['po_is_complete'] = 0
-                        r['pr_is_complete'] = 0
-                        r['is_latest_for_pr'] = 0
-                        r['is_latest_for_po'] = 0
-                        r['show_complete'] = 0
+                        r['delivery_status'] = _status_for_row(None, 0, r['is_partial'])
             except Exception as e:
                 print(f"[get_all_deliveries enrich] {e}")
                 for r in rows:
-                    r.setdefault('pr_remaining', 0)
-                    r.setdefault('po_remaining', 0)
-                    r.setdefault('po_is_complete', 0)
-                    r.setdefault('pr_is_complete', 0)
-                    r.setdefault('is_latest_for_pr', 0)
-                    r.setdefault('is_latest_for_po', 0)
-                    r.setdefault('show_complete', 0)
+                    r.setdefault('delivery_status', '')
+        # The Completion filter reads the SAME cumulative verdict the column
+        # shows, so a filtered list can never contradict its own chips.
+        if partial_filter in ("Partial", "Complete"):
+            rows = [r for r in rows if r.get('delivery_status') == partial_filter]
         return rows
     except Exception as err:
         print(f"[get_all_deliveries] DB error: {err}")
@@ -992,7 +843,6 @@ def approve_delivery(delivery_id, admin_user_id):
 
 # --- Canonical IAR names (new code should use these) ---
 create_iar = create_delivery
-create_completion_iar = create_completion_delivery
 get_all_iars = get_all_deliveries
 get_iar_details = get_delivery_details
 approve_iar = approve_delivery

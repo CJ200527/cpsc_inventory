@@ -2,7 +2,7 @@
    Loaded AFTER admin_reports.css / staff_reports.css so it only adds what the
    comparative sheet never needed: hub cards, KPI strip, period pill,
    document badges, signed quantities, and the dossier blocks.
-   Cache-busting: ?v=4 (outside the {{ }} in each template). */
+   Cache-busting: ?v=5 (outside the {{ }} in each template). */
 
 /* ---------------------------------------------------------------------------
    STUDY NOTES — extras every report page needs: hub grid, KPI strip, scroll mirror, badges.
@@ -149,11 +149,18 @@
 .compare-modal-body .rpt-table-scroll { overflow-x: visible; width: auto; }
 
 /* --- Document / state badges the reports stylesheets do not define --- */
-.badge-received, .badge-incomplete, .badge-issued, .badge-complete {
+.badge-received, .badge-incomplete, .badge-issued, .badge-complete, .badge-cancelled {
     display: inline-block; padding: 4px 10px; border-radius: 20px;
     font-size: 11px; font-weight: 700; white-space: nowrap;
 }
 .badge-received { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+/* A voided delivery receipt. Token-first so it re-colours in dark mode with no
+   dark-theme.css edit (that file is shared by every sheet and version-pinned). */
+.badge-cancelled {
+    background: var(--dk-surface-2, #e2e3ff);
+    color: var(--dk-muted, #383d8a);
+    border: 1px solid var(--dk-border, #c5cae9);
+}
 .badge-incomplete { background: #fde2c8; color: #8a4b08; border: 1px solid #f6cf9f; }
 .badge-issued { background: #e1f3fe; color: #0277bd; border: 1px solid #b6dcf5; }
 .badge-complete { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; }

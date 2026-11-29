@@ -87,7 +87,7 @@ def app_login_works():
 
 
 def backup_files(data_dir, stamp):
-    target = os.path.join(BASE_DIR, "maintenance", "backups", f"sys_repair_{stamp}")
+    target = os.path.join(BASE_DIR, "dev", "maintenance", "backups", f"sys_repair_{stamp}")
     os.makedirs(target, exist_ok=True)
     copied = 0
     for table in GRANT_TABLES + UNTOUCHED_TABLES:
@@ -100,7 +100,7 @@ def backup_files(data_dir, stamp):
 
 
 def run_setup_script():
-    script = os.path.join(BASE_DIR, "maintenance", "SETUP_APP_DB_USER.py")
+    script = os.path.join(BASE_DIR, "dev", "maintenance", "SETUP_APP_DB_USER.py")
     print("[repair] re-provisioning the app account ...")
     result = subprocess.run([sys.executable, script], cwd=BASE_DIR,
                             capture_output=True, text=True, timeout=180)

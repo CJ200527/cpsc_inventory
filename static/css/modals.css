@@ -781,6 +781,15 @@ textarea:focus {
     from { opacity: 0; transform: translateY(-6px); }
     to { opacity: 1; transform: none; }
 }
+/* A legacy panel that would run past the bottom edge flips above its funnel
+   (filter-panel.js measures on open and sets .drop-up), so it always opens
+   fully visible instead of forcing a page scroll. */
+.filter-panel.drop-up { top: auto; bottom: calc(100% + 10px); }
+.filter-panel.drop-up.open { animation-name: filterPopUp; }
+@keyframes filterPopUp {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: none; }
+}
 /* Filter panel fields: plain stacked labels (compact card language). */
 .filter-field { margin-bottom: 12px; }
 .filter-field label { display: block; font-size: 12px; font-weight: 600; color: #555555; margin-bottom: 5px; }

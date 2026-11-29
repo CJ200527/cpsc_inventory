@@ -303,9 +303,23 @@ html[data-theme="dark"] .count-pill {
 }
 
 /* --- tables ------------------------------------------------------------- */
-html[data-theme="dark"] .data-table thead th {
+html[data-theme="dark"] .data-table thead th,
+html[data-theme="dark"] .rpt-table-card thead th,
+html[data-theme="dark"] .compare-card thead th,
+html[data-theme="dark"] .compare-modal-body thead th {
     background: var(--dk-surface-2);
     color: #cfe4f2;
+}
+
+/* Report registers, the merged-compare card and its modal body all render a
+   BARE <table>. admin_reports.css carries `td { color:#333333 }`, so without
+   these cells every value is near-black on the dark surface — the reported
+   "cannot read the reports in dark mode". */
+html[data-theme="dark"] .rpt-table-card tbody td,
+html[data-theme="dark"] .compare-card tbody td,
+html[data-theme="dark"] .compare-modal-body tbody td {
+    color: var(--dk-text);
+    border-bottom-color: var(--dk-border-soft);
 }
 
 html[data-theme="dark"] .data-table tbody td,
@@ -1109,6 +1123,18 @@ html[data-theme="dark"] .empty-state {
 
 html[data-theme="dark"] .empty-state .empty-action {
     color: var(--dk-sky-text);
+}
+
+/* PR import preview. pr_logic.js builds this markup as strings and its table
+   carries `.item-table`, but the group heading and the grand total keep inline
+   light-theme colours — they need an explicit override. */
+html[data-theme="dark"] .import-preview-group {
+    color: var(--dk-strong) !important;
+    border-bottom-color: var(--dk-border) !important;
+}
+
+html[data-theme="dark"] .import-preview-total {
+    color: var(--dk-green) !important;
 }
 
 /* Pagers (both the module lists and the registers). */

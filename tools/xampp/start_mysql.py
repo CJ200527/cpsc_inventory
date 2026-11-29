@@ -75,7 +75,7 @@ def probe(timeout=5):
     try:
         import mysql.connector
     except ImportError:
-        return False, "mysql-connector-python is not installed (pip install -r requirements.txt)"
+        return False, "mysql-connector-python is not installed (pip install mysql-connector-python)"
     try:
         conn = mysql.connector.connect(
             host="127.0.0.1", port=3306, user=ROOT_USER, password=ROOT_PASSWORD,

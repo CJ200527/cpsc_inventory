@@ -154,17 +154,15 @@ from crud_pr import (
 # --- IMPORTS FOR IAR MODULE (PR-direct 2-step; canonical iar_* aliases) ---
 from crud_delivery import (
     create_delivery,
-    create_completion_delivery,
     get_all_deliveries,
+    get_iar_status_counts,
     get_delivery_details,
     approve_delivery,
     delete_delivery,
     get_deliverable_prs,
     search_deliverable_prs,
-    get_pr_remaining,
     generate_iar_number,
     create_iar,
-    create_completion_iar,
     get_all_iars,
     get_iar_details,
     approve_iar,
@@ -178,6 +176,7 @@ from crud_delivery_receipt import (
     get_deliverable_prs_for_dr,
     get_dr_remaining,
     create_delivery_receipt,
+    update_delivery_receipt,
     get_all_delivery_receipts,
     get_dr_status_counts,
     get_delivery_receipt_details,
@@ -649,7 +648,7 @@ def login():
                 flash("Database access was denied. The app database account "
                       "needs to be restored (run tools/xampp/REPAIR_DB_ACCESS.py; "
                       "if the database itself is fine, run "
-                      "maintenance/SETUP_APP_DB_USER.py instead), then restart "
+                      "dev/maintenance/SETUP_APP_DB_USER.py instead), then restart "
                       "the app.", "error")
             elif getattr(err, "errno", None):
                 flash(describe_connection_error(err), "error")
@@ -1287,7 +1286,7 @@ def _stock_kpi_cards(summary):
         {"key": "tracked", "label": "Tracked Items",
          "value": f"{count('total_unique'):,}",
          "icon": "k-products", "tone": "purple",
-         "sub": "Active catalog entries", "stock_status": ""},
+         "sub": "Received through an IAR", "stock_status": ""},
         {"key": "in_stock", "label": "In Stock",
          "value": f"{count('in_stock_count'):,}",
          "icon": "k-check", "tone": "green",
@@ -1454,8 +1453,10 @@ def admin_dashboard():
 
     try:
         # --- Global inventory health (existing helper, core/db.py-backed) ---
+        # received_only: the dashboard reports the LEDGER, so a catalog entry
+        # that no accepted IAR has delivered yet is not "tracked stock" here.
         try:
-            summary = get_inventory_summary() or summary
+            summary = get_inventory_summary(received_only=True) or summary
         except Exception as err:
             print(f"[admin_dashboard] summary error: {err}")
         stock_kpis = _stock_kpi_cards(summary)
@@ -1488,7 +1489,7 @@ def admin_dashboard():
         # get_inventory_items already applies effective_reorder_for(), so these
         # statuses agree with the Inventory page and the bell by construction.
         try:
-            items = get_inventory_items() or []
+            items = get_inventory_items(received_only=True) or []
         except Exception as err:
             print(f"[admin_dashboard] inventory items error: {err}")
             items = []
@@ -1596,8 +1597,9 @@ def staff_dashboard():
 
     try:
         # --- Global inventory health (shared workspace: same helper as Admin) ---
+        # received_only keeps the dashboard on the LEDGER, never the catalog.
         try:
-            summary = get_inventory_summary() or summary
+            summary = get_inventory_summary(received_only=True) or summary
         except Exception as err:
             print(f"[staff_dashboard] summary error: {err}")
         stock_kpis = _stock_kpi_cards(summary)
@@ -1625,7 +1627,7 @@ def staff_dashboard():
 
         # --- Watchlist and category split ------------------------------------
         try:
-            items = get_inventory_items() or []
+            items = get_inventory_items(received_only=True) or []
         except Exception as err:
             print(f"[staff_dashboard] inventory items error: {err}")
             items = []
@@ -1864,6 +1866,12 @@ def _report_context(kind, paginate_rows=True):
                 status_filter=values["status_filter"],
                 po_status_filter=values["po_status_filter"],
                 date_from=date_from, date_to=date_to, user_id=None)
+        elif kind == "delivery":
+            # Every number belongs to the DR's own receipt; accepted/refused
+            # stay None (printed as —) until an IAR inspects that receipt.
+            rows = get_all_delivery_receipts(
+                search_query=search, status_filter=values["status_filter"],
+                date_from=date_from, date_to=date_to)
         elif kind == "iar":
             rows = get_all_deliveries(
                 search_query=search,
@@ -1879,9 +1887,12 @@ def _report_context(kind, paginate_rows=True):
                 search_query=search, status_filter=values["status_filter"],
                 date_from=date_from, date_to=date_to, user_id=None)
         elif kind == "inventory":
+            # The Inventory register reports the LEDGER, so it gates on a
+            # received IAR exactly like the ledger page it summarises.
             rows = get_inventory_items(search_query=search,
                                        category_filter=category,
-                                       stock_status=values["stock_status"])
+                                       stock_status=values["stock_status"],
+                                       received_only=True)
         else:
             rows = get_stock_movement_rows(
                 search_query=search, reference_type=values["reference_type"],
@@ -1902,6 +1913,10 @@ def _report_context(kind, paginate_rows=True):
                                         **{link["print_arg"]: row.get(link["id_key"])})
         if not (row.get("fund_source") or "").strip():
             row["fund_source"] = ""
+        if kind == "inventory":
+            # Name each item the way the ledger does, so a printed snapshot
+            # and the Stock Inventory page agree on product identity.
+            row["product_code"] = _product_code(row.get("product_id"))
 
     totals = report_specs.build_totals(rows, spec)
     if kind == "inventory":
@@ -2632,7 +2647,8 @@ def admin_audit_log():
 # reports the true total separately, so 50 keeps the pop-up fast without
 # pretending the list is complete.
 _MODULE_AUDIT_LIMIT = 50
-_REPORT_AUDIT_AREA = {"pr": "pr", "iar": "iar", "withdraw": "withdraw",
+_REPORT_AUDIT_AREA = {"pr": "pr", "delivery": "iar", "iar": "iar",
+                      "withdraw": "withdraw",
                       "return": "return", "inventory": "inventory",
                       "stock-movement": "inventory"}
 
@@ -3851,14 +3867,15 @@ def delivery_dashboard():
     deliveries, pager = paginate(deliveries)
 
     # --- IAR KPI row (information totals, shared workspace, both roles) ---
+    # Complete/Partial come from the cumulative Delivery Status verdict, the
+    # same one the table column and the Completion filter use, so a card can
+    # never disagree with the list it opens.
     iar_kpi = {"total": 0, "complete": 0, "partial": 0, "pending": 0, "injected": 0}
     try:
         _kconn = get_db_connection()
         _kcur = _kconn.cursor(dictionary=True)
         _kcur.execute("""
             SELECT COUNT(*) AS total,
-                   SUM(COALESCE(is_partial, 0) = 0) AS complete,
-                   SUM(COALESCE(is_partial, 0) = 1) AS partial,
                    SUM(status = 'Pending') AS pending,
                    SUM(status = 'Received') AS injected
             FROM iar
@@ -3866,8 +3883,6 @@ def delivery_dashboard():
         _krow = _kcur.fetchone() or {}
         try:
             iar_kpi["total"] = int(_krow.get("total") or 0)
-            iar_kpi["complete"] = int(_krow.get("complete") or 0)
-            iar_kpi["partial"] = int(_krow.get("partial") or 0)
             iar_kpi["pending"] = int(_krow.get("pending") or 0)
             iar_kpi["injected"] = int(_krow.get("injected") or 0)
         except (TypeError, ValueError):
@@ -3876,6 +3891,12 @@ def delivery_dashboard():
         _kconn.close()
     except Exception as err:
         print(f"[delivery_dashboard] KPI error: {err}")
+    try:
+        _status_counts = get_iar_status_counts()
+        iar_kpi["complete"] = int(_status_counts.get("complete") or 0)
+        iar_kpi["partial"] = int(_status_counts.get("partial") or 0)
+    except Exception as err:
+        print(f"[delivery_dashboard] IAR status KPI error: {err}")
 
     template_file = "Admin Dashboards/admin_delivery_dashboard.html" if user_role == "Admin" else "Staff Dashboards/staff_delivery_dashboard.html"
 
@@ -3953,9 +3974,32 @@ def create_delivery_action():
         except Exception:
             flash("Invalid Delivery selected.", "error")
             return redirect(url_for("delivery_dashboard", tab="iar"))
+    # The IAR's supplier / PO reference / PO date COPY the Delivery Receipt.
+    # The form locks those three fields, and this re-read means a crafted POST
+    # cannot make the IAR disagree with the DR it accepts.
+    dr_header = None
+    if delivery_id_val is not None:
+        dr = get_delivery_receipt_details(delivery_id_val)
+        dr_header = (dr or {}).get("header")
+        if not dr_header:
+            flash("Invalid Delivery selected.", "error")
+            return redirect(url_for("delivery_dashboard", tab="iar"))
+        if dr_header.get("iar_id"):
+            flash("That delivery has already been accepted on an IAR.", "error")
+            return redirect(url_for("delivery_dashboard", tab="iar"))
+        # The DR owns the PR — a crafted POST cannot accept it against another.
+        pr_id = str(dr_header.get("pr_id"))
+        supplier_name = (dr_header.get("supplier_name") or "").strip()
+        po_reference_number = (dr_header.get("po_number") or "").strip()
+        if dr_header.get("po_date"):
+            po_date = str(dr_header.get("po_date"))[:10]
     # is_partial AUTO-computed inside create_delivery — checkbox removed per new spec
 
-    if not all([pr_id, iar_number, po_date, supplier_name, inspected_by, supply_officer, iar_date]):
+    # A DR is not required to carry a P.O. Date, so when the linked DR has
+    # none the acceptance form takes the date from the user (the field is left
+    # typeable in that case). Either way the IAR itself always carries one.
+    required_header = [pr_id, iar_number, po_date, supplier_name, inspected_by, supply_officer, iar_date]
+    if not all(required_header):
         flash("Purchase Request, IAR Number, P.O. Date, Supplier Name, Inspected By, Supply Officer, and IAR Date are required.", "error")
         return redirect(url_for("delivery_dashboard", tab="iar"))
 
@@ -4008,6 +4052,12 @@ def create_delivery_action():
     if not received_items:
         flash("No valid accepted quantities provided.", "error")
         return redirect(url_for("delivery_dashboard", tab="iar"))
+
+    # An acceptance that accepts NOTHING is not a record — it would mark the
+    # delivery as inspected while leaving every unit to be re-delivered.
+    if sum(int(it.get("received_quantity") or 0) for it in received_items) <= 0:
+        flash("Accept at least one unit. To reject the whole delivery, cancel the delivery receipt instead.", "error")
+        return redirect(url_for("delivery_dashboard", tab="dr"))
 
     success, result = create_delivery(
         pr_id=pr_id_int,
@@ -4186,6 +4236,12 @@ def create_delivery_receipt_action():
     if not product_ids:
         flash("No items. Pick a Purchase Request and enter the delivered quantities.", "error")
         return redirect(url_for("delivery_dashboard", tab="dr"))
+    # The arrays are paired by POSITION. A shorter quantity list would shift
+    # every row onto the wrong product (a disabled input drops out of the
+    # POST), so a mismatch is refused instead of silently mis-paired.
+    if len(quantities) != len(product_ids) or len(unit_prices) != len(product_ids):
+        flash("The item rows could not be read. Reload the page and try again.", "error")
+        return redirect(url_for("delivery_dashboard", tab="dr"))
 
     items = []
     for i, pid_raw in enumerate(product_ids):
@@ -4231,6 +4287,92 @@ def create_delivery_receipt_action():
     return redirect(url_for("delivery_dashboard", tab="dr"))
 
 
+@app.route("/delivery-receipt/update", methods=["POST"])
+def update_delivery_receipt_action():
+    """Correct a Pending delivery — header + line quantities, no password.
+
+    The PR link and the Delivery Number are locked by the data layer; only a
+    Pending DR with no IAR behind it can be edited.
+    """
+    if "user_id" not in session:
+        flash("Please log in to edit a delivery.", "error")
+        return redirect(url_for("login"))
+
+    try:
+        delivery_id = int((request.form.get("delivery_id", "") or "").strip())
+    except Exception:
+        flash("Invalid delivery selected.", "error")
+        return redirect(url_for("delivery_dashboard", tab="dr"))
+
+    delivery_date = (request.form.get("delivery_date", "") or "").strip()
+    supplier_name = (request.form.get("supplier_name", "") or "").strip()
+    po_number = (request.form.get("po_number", "") or "").strip()
+    po_date = (request.form.get("po_date", "") or "").strip()
+    received_by = (request.form.get("received_by", "") or "").strip()
+    remarks = (request.form.get("remarks", "") or "").strip()
+
+    if not all([delivery_date, supplier_name]):
+        flash("Delivery Date and Supplier Name are required.", "error")
+        return redirect(url_for("delivery_dashboard", tab="dr"))
+    if len(delivery_date) >= 10 and delivery_date[:10] > datetime.now().strftime("%Y-%m-%d"):
+        flash("Delivery Date cannot be in the future.", "error")
+        return redirect(url_for("delivery_dashboard", tab="dr"))
+    if po_date and len(po_date) >= 10 and po_date[:10] > datetime.now().strftime("%Y-%m-%d"):
+        flash("P.O. Date cannot be in the future.", "error")
+        return redirect(url_for("delivery_dashboard", tab="dr"))
+
+    product_ids = request.form.getlist("product_id[]")
+    quantities = request.form.getlist("quantity[]")
+    unit_prices = request.form.getlist("unit_price[]")
+    if not product_ids:
+        flash("No items on the delivery — nothing to save.", "error")
+        return redirect(url_for("delivery_dashboard", tab="dr"))
+    if len(quantities) != len(product_ids) or len(unit_prices) != len(product_ids):
+        flash("The item rows could not be read. Reload the page and try again.", "error")
+        return redirect(url_for("delivery_dashboard", tab="dr"))
+
+    items = []
+    for i, pid_raw in enumerate(product_ids):
+        try:
+            pid = int(pid_raw.strip()) if pid_raw else None
+            if pid is None:
+                continue
+            qty_raw = quantities[i].strip() if i < len(quantities) and quantities[i] is not None else ""
+            qty = int(qty_raw) if qty_raw != "" else 0
+            if qty < 0:
+                raise ValueError
+            price_raw = unit_prices[i].strip() if i < len(unit_prices) and unit_prices[i] is not None else ""
+            price_val = None
+            if price_raw != "":
+                price_val = float(price_raw)
+                if price_val < 0:
+                    raise ValueError
+            if qty > 0:
+                items.append({"product_id": pid, "quantity": qty, "unit_price": price_val})
+        except (ValueError, IndexError, AttributeError):
+            flash(f"Invalid quantity or unit price for item row {i+1}.", "error")
+            return redirect(url_for("delivery_dashboard", tab="dr"))
+    if not items:
+        flash("Enter a delivered quantity greater than 0 for at least one item.", "error")
+        return redirect(url_for("delivery_dashboard", tab="dr"))
+
+    success, result = update_delivery_receipt(
+        delivery_id=delivery_id,
+        delivery_date=delivery_date,
+        items=items,
+        supplier_name=supplier_name,
+        po_number=po_number or None,
+        po_date=po_date or None,
+        received_by=received_by or None,
+        remarks=remarks or None,
+    )
+    if success:
+        flash(f"Delivery {result} updated.", "success")
+        return redirect(url_for("delivery_dashboard", tab="dr"))
+    flash(f"Failed to update delivery: {result}", "error")
+    return redirect(url_for("delivery_dashboard", tab="dr"))
+
+
 @app.route("/delivery-receipt/details/<int:delivery_id>")
 def get_delivery_receipt_details_api(delivery_id):
     """JSON for the DR view modal and the IAR prefill."""
@@ -4258,10 +4400,16 @@ def get_delivery_receipt_details_api(delivery_id):
 
 @app.route("/delivery-receipt/remaining/<int:pr_id>")
 def get_delivery_receipt_remaining_api(pr_id):
-    """Per-line ordered / delivered / remaining for the DR create modal."""
+    """Per-line ordered / delivered / remaining for the DR form.
+
+    `?exclude_dr=<id>` drops that delivery from the delivered sum — the EDIT
+    form uses it so a row's own quantity comes back as head-room.
+    """
     if "user_id" not in session:
         return {"error": "Unauthorized"}, 401
-    return {"items": get_dr_remaining(pr_id)}
+    exclude_raw = (request.args.get("exclude_dr", "") or "").strip()
+    exclude_id = int(exclude_raw) if exclude_raw.isdigit() else None
+    return {"items": get_dr_remaining(pr_id, exclude_delivery_id=exclude_id)}
 
 
 @app.route("/delivery-receipt/delete/<int:delivery_id>", methods=["POST"])
@@ -4307,103 +4455,6 @@ def search_pos_api():
     return {"results": out}
 
 
-# --- Remaining quantities for a PR (for Complete action) ---
-@app.route("/delivery/remaining/<int:pr_id>")
-@app.route("/delivery/remaining_po/<int:pr_id>")
-def get_remaining_api(pr_id):
-    """Return requested minus received for each PR line."""
-    if "user_id" not in session:
-        return {"error": "Unauthorized"}, 401
-    data = get_pr_remaining(pr_id)
-    # Also fetch PR header for context
-    header, _ = get_pr_details(pr_id) if pr_id else (None, [])
-    if header:
-        try:
-            header["total_amount"] = float(header.get("total_price") or 0)
-        except: pass
-        try:
-            raw = header.get("date_requested")
-            header["date_issued"] = raw.strftime("%Y-%m-%d %H:%M:%S") if hasattr(raw, "strftime") else str(raw or "")
-        except: pass
-    return {"header": header, "remaining": data}
-
-
-# --- COMPLETE REMAINING: create follow-up delivery for same PR ---
-@app.route("/delivery/complete/<int:delivery_id>", methods=["POST"])
-def complete_delivery_action(delivery_id):
-    """Create a follow-up IAR for the remaining quantities."""
-    if "user_id" not in session:
-        flash("Please log in.", "error")
-        return redirect(url_for("login"))
-
-    user_id = session.get("user_id")
-    iar_number = request.form.get("iar_number", "").strip()
-    po_reference_number = request.form.get("po_reference_number", "").strip()
-    po_date = request.form.get("po_date", "").strip()
-    supplier_name = request.form.get("supplier_name", "").strip()
-    inspected_by = request.form.get("inspected_by", "").strip()
-    supply_officer = request.form.get("supply_officer", "").strip()
-    iar_date = request.form.get("iar_date", "").strip() or request.form.get("delivery_date", "").strip()
-
-    if not all([iar_number, po_date, inspected_by, supply_officer, iar_date]):
-        flash("IAR Number, P.O. Date, Inspected By, Supply Officer, IAR Date required for completion.", "error")
-        return redirect(url_for("delivery_dashboard", tab="iar"))
-
-    # IAR Date guard: past/present only — future dates are rejected.
-    if len(iar_date) >= 10 and iar_date[:10] > datetime.now().strftime("%Y-%m-%d"):
-        flash("IAR Date cannot be in the future.", "error")
-        return redirect(url_for("delivery_dashboard", tab="iar"))
-    if po_date and len(po_date) >= 10 and po_date[:10] > datetime.now().strftime("%Y-%m-%d"):
-        flash("P.O. Date cannot be in the future.", "error")
-        return redirect(url_for("delivery_dashboard", tab="iar"))
-
-    product_ids = request.form.getlist("product_id[]")
-    received_qtys = request.form.getlist("received_quantity[]")
-    unit_prices = request.form.getlist("unit_price[]")
-
-    if not product_ids:
-        flash("No items for completion.", "error")
-        return redirect(url_for("delivery_dashboard", tab="iar"))
-
-    received_items = []
-    for i, pid_raw in enumerate(product_ids):
-        try:
-            pid = int(pid_raw.strip()) if pid_raw else None
-            if pid is None: continue
-            # Blank means zero arriving units for this row (partial shipment) — NOT an error.
-            qty_raw = received_qtys[i].strip() if i < len(received_qtys) and received_qtys[i] else ""
-            qty = int(qty_raw) if qty_raw != "" else 0
-            if qty < 0: raise ValueError
-            # Actual batch unit price; blank keeps the PR estimate (resolved in crud).
-            price_raw = unit_prices[i].strip() if i < len(unit_prices) and unit_prices[i] else ""
-            price_val = None
-            if price_raw != "":
-                price_val = float(price_raw)
-                if price_val < 0: raise ValueError
-            received_items.append({"product_id": pid, "received_quantity": qty, "unit_price": price_val})
-        except (ValueError, IndexError, AttributeError):
-            flash(f"Invalid received quantity or unit price row {i+1}.", "error")
-            return redirect(url_for("delivery_dashboard", tab="iar"))
-
-    success, result = create_completion_delivery(
-        original_delivery_id=delivery_id,
-        user_id=user_id,
-        iar_number=iar_number,
-        po_reference_number=po_reference_number or None,
-        po_date=po_date or None,
-        supplier_name=supplier_name or None,
-        inspected_by=inspected_by,
-        supply_officer=supply_officer,
-        iar_date=iar_date,
-        received_items=received_items
-    )
-    if success:
-        flash(f"Completion IAR {iar_number} received. Waiting for admin approval for stock ingestion.", "success")
-    else:
-        flash(f"Complete failed: {result}", "error")
-    return redirect(url_for("delivery_dashboard", tab="iar"))
-
-
 # ============================================================
 # INVENTORY MODULE — Live Ledger (inventory table via Products)
 # Split into two separate routes as per spec
@@ -4436,12 +4487,17 @@ def _inventory_context(search, category_filter, stock_filter, flow_filter=""):
     `items` is the current page slice. The Delivered/Withdrawn/Returned
     columns come from stock_movements, so include_flow is always on here
     (the dashboards' own snapshot calls leave it off).
+
+    received_only is what makes this a LEDGER: both the table and its KPI
+    cards count only products that entered through an accepted IAR, so a
+    catalog entry is invisible here until its first delivery is approved.
     """
     try:
-        summary = get_inventory_summary()
+        summary = get_inventory_summary(received_only=True)
         items = get_inventory_items(search_query=search, category_filter=category_filter,
                                     stock_status=stock_filter, include_flow=True,
-                                    flow_filter=flow_filter or "all")
+                                    flow_filter=flow_filter or "all",
+                                    received_only=True)
         categories = get_inventory_categories()
         items, pager = paginate(items)
         return summary, items, categories, pager
@@ -4535,6 +4591,7 @@ def inventory_print_view():
             stock_status=stock_filter,
             include_flow=True,
             flow_filter=flow_filter or "all",
+            received_only=True,
         ) or []
     except Exception as err:
         print(f"[inventory_print_view] DB error: {err}")

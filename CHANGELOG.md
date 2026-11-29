@@ -5,6 +5,364 @@ Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Ver
 
 ---
 
+## [Unreleased] — one dev folder, both registers readable in dark mode, a Delivery register, and two misplaced icons fixed (2026-11-29)
+
+> Why: the owner asked for a simpler tree (one folder for the test suite and the
+> maintenance scripts, no `assets/`, no `requirements.txt`), for the dark-mode
+> Reports screens he could not read, for a Delivery register he could not find,
+> for the IAR KPI cards to stop jumping to the wrong tab, and for two toolbar
+> icons that were either duplicated or in the wrong place.
+
+#### Changed
+- **The project tree is flat at the root and dev tooling lives in `dev/`:**
+  `dev/tests/` holds the whole unittest suite and `dev/maintenance/` holds table
+  setup, seed/wipe, the verifiers and `backups/`. `assets/` is deleted and its
+  `PR_Import_Template.xlsx` sits beside `App.py` (still a reference copy only —
+  the app builds the download in memory). `requirements.txt` is deleted; the
+  libraries are installed directly. Every path anchor moved with the files
+  (`parents[2]` in the tests, a third `dirname` in the scripts) and the test
+  command is `python -m unittest discover -s dev/tests`. Earlier entries below
+  that name `tests/…` or `maintenance/…` now live under `dev/`.
+- **Reports are readable in dark mode:** the page sheets' bare `td { color:#333 }`
+  beat every inherited colour, so registers, the comparative card and the
+  compare modal printed near-black text on the dark surface. `dark-theme.css`
+  now pins their `thead th` / `tbody td` colours and the modal row hover, and
+  the PR Import preview's two inline light-theme colours are overridden.
+- **Reports gains a DELIVERY register** between PR and IAR: DR No. · Delivery
+  Date · PR No. · Supplier · PO Number · Requested · Delivered · Accepted ·
+  Refused · Delivery Status · Acceptance Status · IAR No., with each number
+  belonging to that receipt's own row. Accepted/Refused print **—** until an
+  IAR inspects that receipt (new `int_opt` format; the CSV leaves the cell
+  blank), and the totals sum only verdict rows.
+- **The IAR KPI cards filter their own tab** (`tab='iar'` on all five links and
+  a hidden `tab` field in both filter forms, Refresh and Clear included), so a
+  click no longer reopens the Deliveries tab.
+- **The Reports Inventory Snapshot leads with a product Code** (`PRD-NNN`), so
+  a printed snapshot names items the same way the ledger does.
+- **The Reports period label is compact:** `JAN 1 - DEC 31 | 2026`,
+  `NOV 1 - 30 | 2026`, `NOV 29 | 2026`, and
+  `DEC 15, 2025 - JAN 15, 2026` across two years.
+- **The period pill lost its clock glyph** — the clock beside it is the
+  module-audit button, and the duplicate read as two of the same control.
+- **The Delivery module-audit button moved into the filter row.** It is still
+  the single audit node for the whole page, but it now sits immediately before
+  the filter funnel in the visible tab's `.filter-controls` (the DR tab by
+  default) and `delivery_receipt_logic.js` re-parents it when the tabs switch,
+  matching every other module page.
+
+#### Internal
+- `delivery_receipt_logic.js` is `?v=5` on both delivery sheets;
+  `dark-theme.css` `?v=15` on all 28 templates; `pr_logic.js` `?v=8`;
+  `reports_extra.css` `?v=5`.
+- New guards: `dev/tests/test_reports.DeliveryRegisterTests` (7),
+  `dev/tests/test_reports.PeriodPillTests.test_period_pill_is_plain_text`,
+  `dev/tests/test_delivery_receipt.IarKpiLandsOnTheIarTabTests` (3),
+  `ModuleAuditPlacementTests.test_audit_trigger_sits_before_the_filter_funnel`,
+  and `dev/tests/test_dark_mode.test_report_tables_and_the_import_preview_are_themed`.
+  Suite **636 tests OK**.
+- Live proof: signed-in HTTP renders of `/reports/delivery?range=all` (200, 12
+  headers, per-receipt cells, `—` where no IAR verdict exists), the print sheet
+  and CSV, the hub card, `/delivery?tab=iar` (both KPI groups carry their own
+  tab), both delivery tabs' audit placement with exactly one audit node, and the
+  plain period pill on `/reports/pr` and `/reports/delivery`.
+
+---
+
+## [Unreleased] — the Stock Inventory lists only what was actually received (2026-11-26)
+
+> Why: a product typed on the Products page appeared in the Inventory Ledger
+> immediately, listed as "Out of Stock" with no delivery behind it. The owner
+> ruled it back to the supply rule: "the Product only shows if it came from IAR
+> and it is accepted".
+
+#### Changed
+- **Every STOCK surface now shows a product only after an approved IAR has
+  moved stock for it:** the Inventory Ledger (both roles), its four KPI cards,
+  the printed Inventory List, both dashboards (Tracked Items / In Stock / Low
+  Stock / Out of Stock cards, Low Stock Watchlist, Stock Status ring, Category
+  Breakdown) and the Reports inventory register (screen, print and CSV). The
+  test is the same signed `stock_movements` row the **Delivered** column
+  counts (positive `'IAR'` movement), so no two surfaces can disagree. A
+  catalog entry created on the Products page stays out of all of them until
+  its first delivery is accepted; the empty states already say so.
+- **Captions follow the truth:** the dashboard's Tracked Items caption reads
+  "Received through an IAR" (was "Active catalog entries") and the ledger's
+  Total Products caption reads "Items received on an IAR" (was "Distinct items
+  in catalog").
+- **The bell's "Items needing attention" queue counts the same rows** it links
+  to (`?stock_status=Needs+Attention` on the ledger), so a never-received
+  catalog entry no longer inflates it.
+- **The catalog surfaces still read the whole catalog:** the Products page,
+  the PR product picker and the withdraw/return pickers — a product must be
+  selectable there *before* its first IAR, or the first delivery could never
+  be raised.
+
+#### Internal
+- `crud_inventory.get_inventory_items(..., received_only=False)` and
+  `get_inventory_summary(received_only=False)` — one opt-in gate, off by
+  default (`EXISTS … 'IAR' … quantity_change > 0`), passed by
+  `_inventory_context()` (Admin + Staff), `inventory_print_view()`, both
+  dashboard routes (summary + items) and the `inventory` register inside
+  `_report_context()` — eight call sites, no more.
+  `crud_notifications` applies the same `EXISTS` to its low/out queue.
+- `tests/test_inventory_visibility.py` (new, 17 tests) pins the gate, its
+  opt-in default, all eight opt-in call sites, the untouched catalog readers,
+  the bell's matching count, the honest captions and the empty-state wording;
+  `tests/test_inventory_flow.py` updated for the new `include_flow`
+  expression. Suite **623 tests OK**.
+- Live proof: a reversible marked `stock_movements` row opened and closed the
+  gate everywhere at once (dashboard / ledger / register showed the product,
+  staff's own dashboard too, then all back to empty; baseline movement count
+  restored), and a signed-in HTTP render showed both dashboards, both ledgers
+  and the register empty (0 records, all KPIs 0) while the Products page still
+  listed the catalog.
+
+---
+
+## [Unreleased] — the Deliveries table reports each receipt honestly (2026-11-26)
+
+> Why: the DR table printed PR-wide running totals, so DR-005/006/007 all showed
+> "Total Delivered 8" and every row repeated the same Accepted figure, and
+> "Total Remaining" read 0 while units were still outstanding. The owner called
+> it "lie data" and approved this fix: per-receipt numbers, blank until they
+> mean something, plus a guard so two unaccepted deliveries cannot stack.
+
+#### Changed
+- **Every number now belongs to the row's own receipt.** Columns are
+  `Requested · Delivered · Accepted · Refused`: Requested is the PR's ordered
+  quantity, Delivered is what this receipt carried, and Accepted / Refused are
+  filled in only after an IAR inspects THIS receipt — before that they print
+  **—**, because no verdict exists yet. (`dr_delivered`/`dr_accepted`/`dr_refused`
+  are read-time values; `dr_room` stays internal to drive the `+`.)
+- **One unaccepted delivery per PR.** `get_deliverable_prs_for_dr()` drops a PR
+  that already carries a Pending DR, `create_delivery_receipt()` refuses the
+  save ("Delivery DR-… has not been accepted yet. Accept or cancel it before
+  recording another delivery."), and `can_add_remaining` now requires the newest
+  DR to be **Received** — the `+` appears only after acceptance. Editing the
+  same Pending DR is untouched.
+- **Amount removed from the list**, at the owner's request — the money stays in
+  the View record; **Total Remaining removed** (the room is an internal rule).
+- Delivery Status remains acceptance-based (Partial / Complete, `—` when
+  Cancelled) and is now easy to read beside per-receipt verdicts.
+
+#### Internal
+- `tests/test_delivery_receipt.py` **81** (new `PendingDeliveryGuardTests`;
+  `DeliveryStatusColumnTests` rewritten for the per-receipt columns and `—`
+  cells). Suite **606 tests OK**.
+- `maintenance/VERIFY_Delivery_Receipt.py` **58/58** on the live database,
+  baseline restored afterwards.
+- Clean slate for the owner's re-test: PR/DR/IAR (and the old `items` /
+  `stock_movements` rows) wiped, counters reset, `users` kept, catalogue kept at
+  three products at stock 0 and active. Prior state backed up to
+  `maintenance/backups/pre_dr_table_reset_2026-11-26.sql`.
+- Verified over HTTP on both roles: 13 headers with no Amount/Total Remaining,
+  `—` cells, `colspan="13"` empty state, `delivery_logic.js?v=11` /
+  `delivery_receipt_logic.js?v=4`, `/delivery` 200 on Admin and Staff.
+
+---
+
+## [Unreleased] — Option B: every IAR needs a real Delivery Receipt (2026-11-26)
+
+> Why: the IAR could previously be completed with no Delivery Receipt behind it,
+> which produced figures the system could not prove. The owner rejected that as
+> "lie data" and chose Option B: acceptance may only happen from a delivery, and
+> a share the Production Office refuses goes back to the delivery queue instead
+> of being written off.
+
+#### Changed
+- **Delivery room is one rule, computed per product at read time:**
+  `room = ordered − accepted − awaiting`. Accepted is what IARs already received;
+  awaiting is what sits on live (non-Cancelled) DRs that no IAR has inspected.
+  Both the Record Delivery dropdown and the save guards use it, so units waiting
+  for inspection cannot be delivered twice.
+- **Refused quantities are read-time only.** `refused = delivered − accepted`;
+  nothing is stored, the untouched quantity simply returns to the room, and the
+  next Delivery Receipt delivers it.
+- **Deliveries table columns:** `Qty (this receipt) · Amount · Total Requested ·
+  Total Delivered · Total Accepted · Total Refused · Total Remaining · Delivery
+  Status · Acceptance Status · IAR · Actions` (16 columns). Delivery Status is
+  judged on ACCEPTANCE — `Complete` once the request's accepted total reaches
+  the ordered quantity, otherwise `Partial`. *(Superseded later the same day by
+  the per-receipt table above: the running totals read as duplicates and the
+  Amount and Total Remaining columns were removed.)*
+- **Row actions follow the rules exactly:** Accept (IAR) on any Pending DR;
+  Edit only on a Pending DR no IAR references; Delete (Admin password) on a
+  Pending DR with no IAR; the amber `+` only on the PR's newest live DR while
+  room remains.
+
+#### Removed
+- **The Complete (no-DR) path**, entirely: the route, the data-layer helper, the
+  modal and form, the JavaScript handler and the IAR row `+`. An IAR now always
+  traces back to a Delivery Receipt.
+- An IAR submitted without a delivery is refused ("Every IAR must accept a
+  Delivery Receipt. Record the delivery on the Deliveries tab first."), as is
+  one that accepts nothing ("Accept at least one unit. To reject the whole
+  delivery, cancel the delivery receipt instead.").
+
+#### Fixed
+- **The Deliveries page crashed (HTTP 500) as soon as an eligible PR existed:**
+  the Record Delivery dropdown still printed a quantity alias the new room query
+  no longer returns. It now reads the room directly, and a test pins the
+  binding. The empty database had hidden this because the dropdown never ran.
+
+#### Internal
+- `delivery_logic.js` `?v=11`, `delivery_receipt_logic.js` `?v=4` on both
+  delivery sheets.
+- Suite **602 tests** (77 delivery-receipt tests; 8 new).
+- Clean slate for the demo: PR, DR and IAR rows wiped, numbering reset, catalogue
+  reduced to three products (Bondpaper A4, Laptop - Lenovo LOQ, Epson Ink Black).
+
+---
+
+## [Unreleased] — frozen identity columns, one-line row actions (2026-11-26)
+
+> Why: two screenshots of the Deliveries and Acceptance tabs showed the DR/IAR
+> number scrolled out of sight while the reader checked a long row, and the
+> action buttons stacked into a tall tower that stretched every record. The
+> owner asked for the identity columns to travel with the horizontal scroll and
+> the buttons to stay on one line.
+
+#### Changed
+- **DR Number + PR Number stay visible while the Deliveries table is panned
+  sideways** (`data-table-freeze`, the same contract the inventory ledger
+  uses): the cells carry a counter-transform fed by `--table-pan`, are opaque
+  in both themes, and drop back to normal under 760px.
+- **IAR Number + Delivery Number do the same on the IAR table**, on a new
+  three-column variant (`data-table-freeze="3"`) that also pins the merge
+  checkbox, with the seam shadow moved to the last frozen cell.
+- **Row actions sit on one line, aligned left.** The inline wrapping wrapper
+  is replaced by `.row-actions` (`flex-wrap: nowrap`) and the Actions header
+  keeps `min-width: 230px`, so the buttons ride the existing horizontal pan
+  instead of stacking four or five deep and growing every row.
+
+#### Internal
+- `table_sticky.css` `?v=4` on the four freeze sheets (two inventory, two
+  delivery). No backend, route, binding or Jinja change.
+- Suite **593 tests** (68 delivery-receipt tests, 6 new layout tests; 25
+  system-table tests, 1 new three-column test).
+
+---
+
+## [Unreleased] — DR status + numbers, in-place edit, one-PR-one-chain dropdown (2026-11-26)
+
+> Why: reviewing the Deliveries tab ("Deliveries (3)") and the Record Delivery
+> form (a PR that already had a DR was offered again), the owner asked for a
+> cleaner tab, a dropdown restricted to PRs with no delivery record, a
+> responsive Partial/Complete status on both DR and IAR, the missing
+> request/delivery columns, an Edit action that needs no admin password, and a
+> Delivery Number inside the IAR creation pop-up. A misbehaving IAR filter
+> pop-out was fixed in the same pass.
+
+#### Added
+- **Delivery Status (Partial / Complete), computed at read time on both tabs.**
+  The running delivered total is compared with the PR's requested quantity:
+  the receipt that reaches it reads Complete, earlier ones keep reading
+  Partial, Cancelled receipts show `—` and stay out of every sum. Nothing is
+  stored, so a correction re-computes the whole chain automatically.
+- **DR table columns:** Total Requested · Total Delivered · Total Remaining ·
+  Delivery Status; the old Status column is now **Acceptance Status** (the
+  DR's own Pending/Received/Cancelled state).
+- **IAR table:** a **Delivery Number** column (and the DR's Delivery Status),
+  so acceptance always names the delivery it came from.
+- **Edit on a Pending DR** (`editDelivery`): the Record Delivery form reopens
+  filled in, with the PR and Delivery Number locked and no password prompt.
+  New `POST /delivery-receipt/update` re-reads the PR lines server-side,
+  refuses a non-Pending DR and one an IAR already references, and re-runs the
+  over-delivery guard with the row's own quantity excluded
+  (`?exclude_dr=<id>`). Deleting still requires the admin password.
+- **Delivery Number in the IAR creation pop-up**, read-only, filled when the
+  DR is picked.
+
+#### Changed
+- **The Deliveries tab reads "Deliveries"** — the count is gone.
+- **One PR, one live delivery chain.** The Record Delivery dropdown offers
+  only PRs with no live DR; a Cancelled DR counts as none, so its PR returns.
+  The rest of a part-delivered PR is handed over from that row's `+` action.
+- **Audit wording:** `update_delivery_receipt_action` → "Edited a delivery
+  receipt".
+
+#### Fixed
+- **A filter pop-out no longer runs past the bottom of the screen.** The
+  shared `filter-panel.js` measures the legacy panel on open: below the funnel
+  when it fits, completely above it (`.drop-up`) when only that fits, and
+  clamped inside the viewport — scrolling internally only when it is taller
+  than the screen. The IAR (and every module-page) filter benefits.
+
+#### Internal
+- `filter-panel.js` `?v=5` (all sheets), `delivery_logic.js` `?v=10`,
+  `delivery_receipt_logic.js` `?v=3`; suite **586 tests** (62 delivery-receipt
+  tests, 17 new).
+
+---
+
+## [Unreleased] — DR row `+`, Delivery picker for the IAR, two save fixes (2026-11-26)
+
+> Why: final checking found that a second Delivery Receipt on the same PR
+> could not be accepted, that a second DR on an imported PR was refused with
+> "Delivered quantity would exceed the request … already 19 + new 2 > ordered
+> 19", and that the IAR tab carried an orphan add-record button. The owner
+> also asked the DR to work like the IAR flow.
+
+#### Fixed
+- **Second IAR of the same PR saves.** A DR with no P.O. Date left the IAR's
+  date box locked *and* statically `required`, so the form could never be
+  submitted. `#receive-po-date` no longer carries `required`;
+  `iarHeaderLockState()` unlocks ONLY the P.O. Date when the DR has none
+  (with a note), keeps supplier and P.O. Reference locked, and the route still
+  requires a P.O. Date on every IAR without changing the DR.
+- **Fully delivered lines no longer shift the DR's parallel arrays.** Their
+  hidden `product_id[]` now leaves the POST together with `quantity[]` and
+  `unit_price[]`, and the route refuses a mismatched array length with
+  "The item rows could not be read." instead of pairing rows to the wrong
+  products.
+- **A PR with outstanding quantity stays deliverable after an IAR**, and a new
+  DR may not re-cover a quantity an IAR already accepted.
+
+#### Added
+- **Row `+` on a partial DR** (`btn-action btn-complete`, `#i-plus`,
+  `addDeliveryRemaining(id)`): opens Record Delivery pre-filled from that DR
+  (supplier, P.O. number, P.O. date, received by, remarks, same PR) and
+  re-loads the remaining lines, so the PR is never re-picked.
+  `get_all_delivery_receipts()` carries `pr_ordered` / `pr_delivered` /
+  `pr_received` and `can_add_remaining`.
+
+#### Changed
+- **The IAR picker is a Delivery picker:** label reads `Delivery:`, the
+  orphan `+ Receive IAR` toolbar button is gone (Accept on a DR row is the
+  only entry), and the empty states point at the Deliveries tab.
+- `delivery_logic.js` `?v=9`, `delivery_receipt_logic.js` `?v=2`; 13 new
+  tests in `tests/test_delivery_receipt.py` (now 45); suite is **569 tests**.
+
+---
+
+## [Unreleased] — IAR header locked to the Delivery Receipt (2026-11-20)
+
+> Why: the IAR repeats header facts the Delivery Receipt already recorded
+> (supplier, P.O. reference, P.O. date). The acceptance sheet must display
+> them, never rewrite them.
+
+#### Added
+- **Locked IAR headers.** Picking a Delivery Receipt in *Receive & Submit
+  IAR* fills Supplier, P.O. Reference and P.O. Date and locks them (read-only
+  styling + a note naming the DR). *Complete Remaining IAR* shows the same
+  three fields locked, with a note that they come from the original IAR.
+- `iarHeaderLockState()` in `static/js/delivery_logic.js` (now `?v=8`);
+  `.iar-lock-note` / `input.is-locked` in `admin_delivery.css` and
+  `staff_delivery.css` (now `?v=2`), token-first so dark mode needs no new
+  rules.
+
+#### Changed
+- **Server-side authority.** `create_delivery_action` re-reads the DR and
+  overwrites the three header facts, so a crafted POST cannot disagree with
+  it; a linked DR with no P.O. Date no longer blocks acceptance.
+  `complete_delivery_action` ignores the posted copies and lets the data layer
+  re-read the original IAR.
+- `readonly` (not `disabled`) keeps every value inside the POST, so the IAR
+  saves exactly as before.
+- 6 new tests (`IarHeaderLockTests`); suite is **556 tests**.
+
+---
+
 ## [Unreleased] — Stable base: repo tidy, MySQL rescue kit, clear docs (2026-11-20)
 
 > Why: the system is about to be used as the starting base for the next build.

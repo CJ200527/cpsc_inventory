@@ -104,14 +104,44 @@ html[data-theme="dark"] .table-scroll-host[data-table-freeze] {
     box-shadow: 6px 0 8px -6px var(--freeze-edge);
 }
 
-/* A phone cannot spare two frozen columns; hand the width back. */
+/* Three frozen columns (data-table-freeze="3"): the delivery sheets pin the
+   row's identity trio — merge checkbox, IAR number, delivery number — so a
+   long receipt can be panned sideways without losing which record it is.
+   The base rules above already cover cells 1-2; this block adds cell 3 and
+   moves the seam shadow under the LAST frozen column. */
+.table-scroll-host[data-table-freeze="3"] tbody td:nth-child(-n+3):not([colspan]) {
+    position: relative;
+    z-index: 2;
+    transform: translateX(var(--table-pan, 0px));
+    background-color: var(--freeze-bg);
+}
+.table-scroll-host[data-table-freeze="3"] thead th:nth-child(-n+3) {
+    z-index: 4;
+    transform: translateX(var(--table-pan, 0px));
+}
+.table-scroll-host[data-table-freeze="3"] tbody tr:hover td:nth-child(-n+3):not([colspan]) {
+    background-color: var(--freeze-bg-hover);
+}
+.table-scroll-host[data-table-freeze="3"] thead th:nth-child(2),
+.table-scroll-host[data-table-freeze="3"] tbody td:nth-child(2):not([colspan]) {
+    box-shadow: none;
+}
+.table-scroll-host[data-table-freeze="3"] thead th:nth-child(3),
+.table-scroll-host[data-table-freeze="3"] tbody td:nth-child(3):not([colspan]) {
+    box-shadow: 6px 0 8px -6px var(--freeze-edge);
+}
+
+/* A phone cannot spare frozen columns; hand the width back. */
 @media (max-width: 760px) {
     .table-scroll-host[data-table-freeze] thead th:nth-child(-n+2),
-    .table-scroll-host[data-table-freeze] tbody td:nth-child(-n+2):not([colspan]) {
+    .table-scroll-host[data-table-freeze] tbody td:nth-child(-n+2):not([colspan]),
+    .table-scroll-host[data-table-freeze="3"] thead th:nth-child(-n+3),
+    .table-scroll-host[data-table-freeze="3"] tbody td:nth-child(-n+3):not([colspan]) {
         transform: none;
         box-shadow: none;
     }
-    .table-scroll-host[data-table-freeze] tbody td:nth-child(-n+2):not([colspan]) {
+    .table-scroll-host[data-table-freeze] tbody td:nth-child(-n+2):not([colspan]),
+    .table-scroll-host[data-table-freeze="3"] tbody td:nth-child(-n+3):not([colspan]) {
         position: static;
         background-color: transparent;
     }

@@ -136,8 +136,16 @@ def _compute_counts(role="Staff"):
         try:
             from crud_settings import get_reorder_thresholds, effective_reorder_for
             thresholds = get_reorder_thresholds()
+            # The queue links to the Inventory ledger's "Needs Attention"
+            # filter, so it counts the SAME rows: items that actually entered
+            # through an accepted IAR (a catalog entry never received is not
+            # stock, and the filtered link would land on an empty table).
             cursor.execute("SELECT category, COALESCE(current_stock, quantity, 0) AS stock "
-                           "FROM products WHERE is_active = 1")
+                           "FROM products p WHERE p.is_active = 1 "
+                           "AND EXISTS (SELECT 1 FROM stock_movements sm "
+                           "            WHERE sm.product_id = p.product_id "
+                           "              AND sm.reference_type = 'IAR' "
+                           "              AND sm.quantity_change > 0)")
             n = 0
             for prow in (cursor.fetchall() or []):
                 try:
@@ -148,8 +156,12 @@ def _compute_counts(role="Staff"):
                 except Exception:
                     continue
         except Exception:
-            n = one("SELECT COUNT(*) FROM products WHERE is_active = 1 "
-                    "AND COALESCE(current_stock, quantity, 0) <= COALESCE(reorder_level, 10)")
+            n = one("SELECT COUNT(*) FROM products p WHERE p.is_active = 1 "
+                    "AND COALESCE(current_stock, quantity, 0) <= COALESCE(reorder_level, 10) "
+                    "AND EXISTS (SELECT 1 FROM stock_movements sm "
+                    "            WHERE sm.product_id = p.product_id "
+                    "              AND sm.reference_type = 'IAR' "
+                    "              AND sm.quantity_change > 0)")
         if n > 0:
             inv_url = ("/admin/inventory?stock_status=Needs+Attention"
                        if role == "Admin" else "/inventory?stock_status=Needs+Attention")

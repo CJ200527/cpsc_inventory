@@ -94,6 +94,10 @@ def _format(value, fmt):
     `fmt` comes from core/report_specs.py. Unknown formats fall through to
     guarded text, so adding a spec column with a typo cannot crash an export.
     """
+    if fmt == "int_opt":
+        # None means "no verdict yet" (a pending delivery receipt): the cell
+        # stays empty rather than claiming zero was accepted.
+        return "" if value is None else _number(value, "int")
     if fmt in ("money", "int", "qty_signed"):
         return _number(value, fmt)
     if fmt == "date":

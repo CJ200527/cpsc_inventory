@@ -51,8 +51,10 @@ RANGE_CHOICES = (
 RANGE_LABELS = dict(RANGE_CHOICES)
 
 
-def _fmt_day(d):
-    return f"{d.day} {d.strftime('%B')} {d.year}"
+def _fmt_short(d):
+    # Uppercase 3-letter month keeps the period pill compact:
+    #   JAN 1 - DEC 31 | 2026   (owner request 2026-11-29)
+    return f"{d.strftime('%b').upper()} {d.day}"
 
 
 def _month_bounds(year, month):
@@ -70,11 +72,18 @@ def _parse(raw):
 
 
 def _span(start, end):
+    # Compact forms, one year mentioned once:
+    #   same day        -> NOV 29 | 2026
+    #   same month      -> NOV 1 - 30 | 2026
+    #   same year       -> JAN 1 - DEC 31 | 2026
+    #   two years       -> DEC 15, 2025 - JAN 15, 2026
     if start == end:
-        return _fmt_day(start)
+        return f"{_fmt_short(start)} | {start.year}"
     if (start.year, start.month) == (end.year, end.month):
-        return f"{start.day} – {end.day} {end.strftime('%B')} {end.year}"
-    return f"{_fmt_day(start)} – {_fmt_day(end)}"
+        return f"{_fmt_short(start)} - {end.day} | {end.year}"
+    if start.year == end.year:
+        return f"{_fmt_short(start)} - {_fmt_short(end)} | {end.year}"
+    return f"{_fmt_short(start)}, {start.year} - {_fmt_short(end)}, {end.year}"
 
 
 def resolve_range(range_key, date_from="", date_to="", today=None):
@@ -95,7 +104,7 @@ def resolve_range(range_key, date_from="", date_to="", today=None):
     # "" and the crud query adds no date predicate.
     if key == "all":
         return {"key": "all", "start": None, "end": None,
-                "label": f"All time (through {_fmt_day(today)})", "error": None}
+                "label": f"All time (through {_fmt_short(today)}, {today.year})", "error": None}
 
     # Custom is the ONLY literal window. Both dates must parse, must not be
     # in the future, and must be in the right order. On failure we return the
@@ -179,8 +188,8 @@ def build_summary(rows, spec):
 # CHANGE HERE to add/remove a column, label, total, KPI card or filter.
 # A column is {"key": <row dict key>, "label": <header>, "fmt": <format>}.
 #   fmt values understood by the template/CSV: ref, ref_plain, text,
-#   text_strong, strong, fund, money, int, qty_signed, date, datetime,
-#   partial, status, stock.
+#   text_strong, strong, fund, money, int, int_opt (blank while None),
+#   qty_signed, date, datetime, partial, status, stock.
 # The register template loops over these lists — never hand-list columns in a
 # template. The print sheet, CSV export and tests all read this same dict.
 REPORT_SPECS = {
@@ -215,6 +224,50 @@ REPORT_SPECS = {
         "empty": "No purchase requests were created in this period.",
         "row_link": {"kind": "pr", "number_key": "pr_number", "id_key": "pr_id",
                      "print_endpoint": "pr_print_view", "print_arg": "pr_id"},
+    },
+    # Delivery register — source: delivery (DR) + its lines and linked IAR.
+    # Accepted / Refused stay blank (—) until an IAR inspects THAT receipt, so
+    # a pending row never borrows a number from another delivery of its PR.
+    "delivery": {
+        "title": "Delivery Register",
+        "print_title": "DELIVERY RECEIPT REGISTER",
+        "subtitle": "Delivery receipts recorded in the selected period.",
+        "date_field": "delivery_date",
+        "search_placeholder": "Search DR #, supplier, PO #, PR #...",
+        "filters": [
+            {"name": "status_filter", "label": "Status", "id": "rpt-dr-status",
+             "choices": ["All", "Pending", "Received", "Cancelled"]},
+        ],
+        "columns": [
+            {"key": "delivery_number", "label": "DR No.", "fmt": "ref_plain"},
+            {"key": "delivery_date", "label": "Delivery Date", "fmt": "date"},
+            {"key": "pr_number", "label": "PR No.", "fmt": "ref_plain"},
+            {"key": "supplier_name", "label": "Supplier", "fmt": "text"},
+            {"key": "po_number", "label": "PO Number", "fmt": "text"},
+            {"key": "dr_requested", "label": "Requested", "fmt": "int", "align": "right"},
+            {"key": "dr_delivered", "label": "Delivered", "fmt": "int", "align": "right"},
+            {"key": "dr_accepted", "label": "Accepted", "fmt": "int_opt", "align": "right"},
+            {"key": "dr_refused", "label": "Refused", "fmt": "int_opt", "align": "right"},
+            {"key": "delivery_status", "label": "Delivery Status", "fmt": "text"},
+            {"key": "status", "label": "Acceptance Status", "fmt": "status"},
+            {"key": "iar_number", "label": "IAR No.", "fmt": "ref_plain"},
+        ],
+        "totals": [
+            {"key": "dr_delivered", "label": "TOTAL DELIVERED", "fmt": "int"},
+            {"key": "dr_accepted", "label": "TOTAL ACCEPTED", "fmt": "int_opt"},
+        ],
+        "summary_lead": {"icon": "k-checks", "tone": "blue",
+                         "sub": "Delivery receipts in this period"},
+        "summary": [
+            {"key": "dr_delivered", "label": "Delivered Qty", "fmt": "int",
+             "icon": "k-products", "tone": "amber",
+             "sub": "Units handed over on these receipts"},
+            {"key": "dr_accepted", "label": "Accepted Qty", "fmt": "int",
+             "icon": "k-check", "tone": "blue",
+             "sub": "Units accepted by an IAR"},
+        ],
+        "empty": "No delivery receipts were recorded in this period.",
+        "row_link": None,
     },
     # IAR register — source: iar (+ joined PR), one row per received delivery.
     "iar": {
@@ -351,6 +404,7 @@ REPORT_SPECS = {
              "choices": ["All", "In Stock", "Low Stock", "Out of Stock", "Needs Attention"]},
         ],
         "columns": [
+            {"key": "product_code", "label": "Code", "fmt": "ref_plain"},
             {"key": "product_name", "label": "Item", "fmt": "strong"},
             {"key": "details", "label": "Details", "fmt": "text"},
             {"key": "category", "label": "Category", "fmt": "text"},
@@ -426,6 +480,8 @@ HUB_GROUPS = (
         "cards": (
             {"kind": "pr", "icon": "k-pr", "title": "PR Register",
              "blurb": "Purchase requests created within a period."},
+            {"kind": "delivery", "icon": "k-checks", "title": "Delivery Register",
+             "blurb": "Delivery receipts recorded within a period."},
             {"kind": "iar", "icon": "k-iar", "title": "IAR Register",
              "blurb": "Deliveries received within a period."},
             {"kind": "withdraw", "icon": "k-withdraw", "title": "Withdrawal Register",

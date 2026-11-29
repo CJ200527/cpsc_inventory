@@ -113,6 +113,7 @@ _AUDIT_ACTION_LABELS = {
     "pr_import_confirm": "Imported purchase requests",
     # Delivery receipts and IARs
     "create_delivery_receipt_action": "Recorded a delivery receipt",
+    "update_delivery_receipt_action": "Edited a delivery receipt",
     "delete_delivery_receipt_action": "Deleted a delivery receipt",
     "create_delivery_action": "Recorded an inspection and acceptance report (IAR)",
     "approve_delivery_action": "Approved an IAR and added the stock",

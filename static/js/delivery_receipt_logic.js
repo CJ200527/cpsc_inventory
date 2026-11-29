@@ -66,6 +66,22 @@ function switchIarTab(which){
     /* The sticky-table script measured both hosts while one was hidden, so a
        resize pass is what re-attaches the mirror to the panel just shown. */
     try{ window.dispatchEvent(new Event('resize')); }catch(e){}
+    placeIarAuditButton(showDR ? 'dr' : 'iar');
+}
+
+/* The module audit entry is ONE node for the whole page; it follows the
+   visible tab so it can sit immediately before the filter funnel, exactly
+   like every other module page's toolbar. */
+function placeIarAuditButton(which){
+    var btn = document.getElementById('iar-audit-btn');
+    var panel = document.getElementById(which === 'iar' ? 'iar-tab-iar' : 'iar-tab-dr');
+    if(!btn || !panel) return;
+    var host = panel.querySelector('.filter-controls');
+    if(!host) return;
+    var wrap = host.querySelector('.filter-wrap');
+    if(wrap){ host.insertBefore(btn, wrap); }
+    else if(host.firstChild){ host.insertBefore(btn, host.firstChild); }
+    else { host.appendChild(btn); }
 }
 
 /* ---- DR smart PR dropdown --------------------------------------------- */
@@ -110,6 +126,7 @@ function filterDRPRDropdown(input){
     }).slice(0, 50));
 }
 function showDRPRDropdown(input){
+    if(input && input.readOnly) return;
     renderDRPRDropdown(drPRDropdownData().slice(0, 50));
 }
 function hideDRPRDropdown(input){
@@ -131,7 +148,23 @@ function selectDRPRItem(el){
     if(el.dataset.pid) loadDRRemaining(el.dataset.pid);
 }
 
-/* ---- create modal ------------------------------------------------------ */
+/* ---- create / edit modal ----------------------------------------------
+   One modal serves both jobs. openDRModal() always resets it to CREATE mode
+   first, so an edit can never leak into the next Record Delivery; then
+   editDelivery() re-arms it with the saved DR. */
+var drNextNumberDefault = '';
+
+function setDRPRLocked(locked){
+    var sIn = document.getElementById('dr-pr-smart-search');
+    if(!sIn) return;
+    sIn.readOnly = !!locked;
+    sIn.classList.toggle('is-locked', !!locked);
+    sIn.style.backgroundColor = locked ? 'var(--dk-lock-bg, #e9ecef)' : '#f8fcff';
+    var wrap = sIn.parentNode;
+    var caret = wrap ? wrap.querySelector('.dd-caret') : null;
+    if(caret) caret.style.display = locked ? 'none' : '';
+}
+
 function openDRModal(){
     var m = document.getElementById('dr-modal');
     if(!m) return;
@@ -141,6 +174,17 @@ function openDRModal(){
     if(d && !d.max) d.max = todayLocal();
     var pd = document.getElementById('dr-po-date');
     if(pd && !pd.max) pd.max = todayLocal();
+    var form = document.getElementById('dr-form');
+    if(form) form.action = '/delivery-receipt/create';
+    var title = document.getElementById('dr-modal-title');
+    if(title) title.textContent = 'Record Delivery';
+    var submitBtn = document.getElementById('dr-submit-btn');
+    if(submitBtn) submitBtn.textContent = 'Record Delivery (Pending)';
+    var editId = document.getElementById('dr-delivery-id-hidden');
+    if(editId) editId.value = '';
+    setDRPRLocked(false);
+    var num = document.getElementById('dr-number');
+    if(num && drNextNumberDefault) num.value = drNextNumberDefault;
     var sIn = document.getElementById('dr-pr-smart-search');
     if(sIn){ sIn.value = ''; sIn.classList.remove('has-content'); }
     var sHidden = document.getElementById('dr-pr-id-hidden');
@@ -220,6 +264,18 @@ function loadDRRemaining(prId){
                 + '<td class="readonly-cell" style="text-align:center;font-weight:700;">' + remaining + '</td>'
                 + '<td style="text-align:center;"><input type="number" name="quantity[]" class="effect-21" min="0" max="' + remaining + '" placeholder="0" style="width:75px;padding:6px;border:1.5px solid #d0dbe5;border-radius:6px;background:transparent;text-align:center;" oninput="if(parseInt(this.value||0)>' + remaining + '){this.setCustomValidity(\'Exceeds remaining ' + remaining + '\'); this.reportValidity();}else{this.setCustomValidity(\'\');}recalcDRTbody();"' + (remaining <= 0 ? ' disabled' : '') + '></td>'
                 + '<td class="readonly-cell delivery-row-total" style="font-weight:700;">₱ 0.00</td>';
+            /* A fully delivered line must drop OUT of the POST entirely. Its
+               quantity/price are disabled by the markup above, so leaving the
+               hidden product_id enabled would post one id fewer than the id
+               list expects and shift every later row onto the wrong product
+               (the "Book Paper 19 + 2" refusal). Disable it with them. */
+            if(remaining <= 0){
+                var pidInp = tr.querySelector('input[name="product_id[]"]');
+                var qInp = tr.querySelector('input[name="quantity[]"]');
+                if(pidInp) pidInp.disabled = true;
+                if(qInp){ qInp.disabled = true; qInp.value = '0'; }
+                tr.title = 'Fully delivered — nothing left to hand over for this item.';
+            }
             tbody.appendChild(tr);
         });
         recalcDRTbody();
@@ -395,3 +451,155 @@ function acceptDelivery(deliveryId){
         notifyErr('Could not load that delivery.');
     });
 }
+
+/* ---- "+" on a partial DR: record the rest, pre-filled -------------------
+   Re-delivery after a refusal: the user never re-picks the PR. The header
+   copies the previous DR (supplier / P.O. / receiving staff / remarks) and
+   the item table comes from the live room feed (ordered - accepted -
+   awaiting acceptance), so the quantities left are already capped. Only what
+   is still outstanding can be delivered — the same PR can carry several
+   DRs, one per hand-over. */
+function addDeliveryRemaining(deliveryId){
+    if(!deliveryId) return;
+    fetch('/delivery-receipt/details/' + deliveryId).then(function(r){ return r.json(); }).then(function(d){
+        if(d.error){ notifyErr(d.error); return; }
+        var h = d.header || {};
+        openDRModal();
+        var setVal = function(id, val){
+            var el = document.getElementById(id);
+            if(!el) return;
+            el.value = (val === null || val === undefined) ? '' : String(val);
+            el.classList.toggle('has-content', String(el.value).trim() !== '');
+        };
+        var sHidden = document.getElementById('dr-pr-id-hidden');
+        if(sHidden) sHidden.value = h.pr_id || '';
+        var sIn = document.getElementById('dr-pr-smart-search');
+        if(sIn){
+            sIn.value = h.pr_number || '';
+            sIn.classList.toggle('has-content', (sIn.value || '').trim() !== '');
+        }
+        setVal('dr-supplier', h.supplier_name);
+        setVal('dr-po-number', h.po_number);
+        setVal('dr-po-date', h.po_date ? String(h.po_date).slice(0, 10) : '');
+        setVal('dr-received-by', h.received_by);
+        setVal('dr-remarks', h.remarks);
+        if(h.pr_id) loadDRRemaining(h.pr_id);
+    }).catch(function(){
+        notifyErr('Could not load that delivery.');
+    });
+}
+
+/* ---- edit a Pending DR: same modal, PR and number locked ---------------
+   Errors are corrected instead of deleting the record. No admin password —
+   deleting needs one, editing is a correction. Only the header text fields
+   and the line quantities can change; the PR and the DR number are the
+   record's identity. The server re-validates cumulatively against the OTHER
+   deliveries of the same PR, so this DR's own numbers come back as room. */
+function editDelivery(deliveryId){
+    if(!deliveryId) return;
+    fetch('/delivery-receipt/details/' + deliveryId).then(function(r){ return r.json(); }).then(function(d){
+        if(d.error){ notifyErr(d.error); return; }
+        var h = d.header || {};
+        if(h.status !== 'Pending'){
+            notifyErr('Only a Pending delivery can be edited (' + (h.status || 'unknown') + ').');
+            return;
+        }
+        openDRModal();                       // resets to CREATE mode first
+        var form = document.getElementById('dr-form');
+        if(form) form.action = '/delivery-receipt/update';
+        var title = document.getElementById('dr-modal-title');
+        if(title) title.textContent = 'Edit Delivery — ' + (h.delivery_number || '');
+        var submitBtn = document.getElementById('dr-submit-btn');
+        if(submitBtn) submitBtn.textContent = 'Save Changes (Pending)';
+        var editId = document.getElementById('dr-delivery-id-hidden');
+        if(editId) editId.value = deliveryId;
+
+        var setVal = function(id, val){
+            var el = document.getElementById(id);
+            if(!el) return;
+            el.value = (val === null || val === undefined) ? '' : String(val);
+            el.classList.toggle('has-content', String(el.value).trim() !== '');
+        };
+        var sHidden = document.getElementById('dr-pr-id-hidden');
+        if(sHidden) sHidden.value = h.pr_id || '';
+        var sIn = document.getElementById('dr-pr-smart-search');
+        if(sIn){
+            sIn.value = h.pr_number || '';
+            sIn.classList.toggle('has-content', (sIn.value || '').trim() !== '');
+        }
+        setDRPRLocked(true);
+        setVal('dr-number', h.delivery_number);
+        setVal('dr-date', h.delivery_date ? String(h.delivery_date).slice(0, 10) : '');
+        setVal('dr-supplier', h.supplier_name);
+        setVal('dr-po-number', h.po_number);
+        setVal('dr-po-date', h.po_date ? String(h.po_date).slice(0, 10) : '');
+        setVal('dr-received-by', h.received_by);
+        setVal('dr-remarks', h.remarks);
+
+        var ownLines = d.items || [];
+        if(!h.pr_id){ notifyErr('This delivery has no Purchase Request behind it.'); return; }
+        var tbody = document.getElementById('dr-items-tbody');
+        var ph = document.getElementById('dr-items-empty');
+        if(!tbody) return;
+        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:12px;color:#888;">Loading lines…</td></tr>';
+        if(ph) ph.style.display = 'none';
+        fetch('/delivery-receipt/remaining/' + h.pr_id + '?exclude_dr=' + deliveryId)
+            .then(function(r){ return r.json(); })
+            .then(function(rem){
+                var room = {};
+                (rem.items || []).forEach(function(it){ room[String(it.product_id)] = parseInt(it.remaining_quantity || 0, 10); });
+                tbody.innerHTML = '';
+                ownLines.forEach(function(item){
+                    var pid = String(item.product_id);
+                    var own = parseInt(item.quantity || 0, 10);
+                    var maxQty = room.hasOwnProperty(pid) ? room[pid] : own;
+                    if(maxQty < own) maxQty = own;
+                    var price = Number(item.price || 0);
+                    var tr = document.createElement('tr');
+                    tr.innerHTML = ''
+                        + '<td class="readonly-cell"><strong>' + escHtml(item.item_name) + '</strong><br><small>' + escHtml(item.details || '') + (item.size ? ' (' + escHtml(item.size) + ')' : '') + '</small>'
+                        + '<input type="hidden" name="product_id[]" value="' + item.product_id + '"></td>'
+                        + '<td class="readonly-cell" style="text-align:center;">' + escHtml(item.category || '-') + '</td>'
+                        + '<td class="readonly-cell" style="text-align:center;">' + escHtml(item.unit || 'pcs') + '</td>'
+                        + '<td style="text-align:center;"><input type="number" name="unit_price[]" class="form-control delivery-unit-price" min="0" step="0.01" value="' + price.toFixed(2) + '" data-est-price="' + price.toFixed(2) + '" oninput="recalcDRTbody()" style="width:95px;border:1.5px solid #d0dbe5;background:transparent;text-align:center;"></td>'
+                        + '<td class="readonly-cell" style="text-align:center;font-weight:700;">' + maxQty + '</td>'
+                        + '<td style="text-align:center;"><input type="number" name="quantity[]" class="effect-21" min="0" max="' + maxQty + '" value="' + own + '" style="width:75px;padding:6px;border:1.5px solid #d0dbe5;border-radius:6px;background:transparent;text-align:center;" oninput="if(parseInt(this.value||0)>' + maxQty + '){this.setCustomValidity(\'Exceeds remaining ' + maxQty + '\'); this.reportValidity();}else{this.setCustomValidity(\'\');}recalcDRTbody();"></td>'
+                        + '<td class="readonly-cell delivery-row-total" style="font-weight:700;">₱ 0.00</td>';
+                    tbody.appendChild(tr);
+                });
+                if(!tbody.children.length && ph){ ph.style.display = ''; }
+                recalcDRTbody();
+            })
+            .catch(function(){
+                tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#c62828;">Failed to load the item lines.</td></tr>';
+                if(ph) ph.style.display = '';
+            });
+    }).catch(function(){
+        notifyErr('Could not load that delivery.');
+    });
+}
+
+/* Remember the server's next DR number so leaving edit mode restores it. */
+(function(){
+    function capture(){
+        var num = document.getElementById('dr-number');
+        if(num && !drNextNumberDefault) drNextNumberDefault = num.value || '';
+    }
+    capture();
+    if(document.readyState === 'loading'){
+        document.addEventListener('DOMContentLoaded', capture);
+    }
+})();
+
+/* Place the audit entry in the tab the server rendered as active. */
+(function(){
+    function place(){
+        var iar = document.getElementById('iar-tab-iar');
+        placeIarAuditButton(iar && !iar.classList.contains('hidden') ? 'iar' : 'dr');
+    }
+    if(document.readyState === 'loading'){
+        document.addEventListener('DOMContentLoaded', place);
+    } else {
+        place();
+    }
+})();

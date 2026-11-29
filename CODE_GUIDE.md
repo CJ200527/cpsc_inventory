@@ -73,7 +73,7 @@ Three layers you will keep meeting:
 
 Support code: `core/` (connection pool, logging, pagination, report registry,
 CSV). App launchers: `scripts/`. MySQL rescue kit: `tools/xampp/`. One-off
-maintenance scripts: `maintenance/`. Automated tests: `tests/`.
+maintenance scripts: `dev/maintenance/`. Automated tests: `dev/tests/`.
 
 ---
 
@@ -82,7 +82,7 @@ maintenance scripts: `maintenance/`. Automated tests: `tests/`.
 ```text
 CPSC INVENTORY FRESH/
 ├── App.py                     ← ALL web routes + app setup (the main door)
-├── requirements.txt
+├── PR_Import_Template.xlsx    ← reference copy of the Excel import template
 ├── CODE_GUIDE.md              ← you are here (how the code is wired)
 ├── README.md                  ← how to run and use the system (start here)
 ├── AGENTS.md                  ← engineering rules + decision history
@@ -98,8 +98,8 @@ CPSC INVENTORY FRESH/
 ├── CRUD_Operations/User_Authentication_and_Management/
 │   ├── crud_users.py          ← users, login, profiles, password hashing
 │   ├── crud_pr.py             ← purchase requests + two-stage approval
-│   ├── crud_delivery_receipt.py ← Delivery Receipts (DR) — no stock change
-│   ├── crud_delivery.py       ← IAR (acceptance) — the ONLY stock-in step
+│   ├── crud_delivery_receipt.py ← Delivery Receipts (DR) — room/refused maths, no stock change
+│   ├── crud_delivery.py       ← IAR (acceptance, DR-only) — the ONLY stock-in step
 │   ├── crud_inventory.py      ← stock ledger reads + summary
 │   ├── crud_withdrawal.py     ← RIS / withdraw
 │   ├── crud_returns.py        ← return slip
@@ -133,8 +133,9 @@ CPSC INVENTORY FRESH/
 │   ├── stop_mysql.py          ← stop cleanly and PROVE it
 │   ├── CHECK_SYSTEM.py        ← read-only 6-section health report
 │   └── REPAIR_DB_ACCESS.py    ← repair the 1044 grant damage
-├── maintenance/               ← table setup / seed / cleanup / verifier scripts
-├── tests/                     ← stdlib unittest suite (offline, no pytest)
+├── dev/                       ← development-side tooling
+│   ├── maintenance/           ← table setup / seed / cleanup / verifier scripts
+│   └── tests/                 ← stdlib unittest suite (offline, no pytest)
 ├── instance/                  ← secret_key + db_config.json (gitignored)
 └── logs/                      ← rotating app.log (gitignored)
 ```
@@ -215,6 +216,7 @@ JSON block `#dash-chart-data`. Period maths lives in `_admin_scope_period`,
 | PO status (procurement) | `POST /admin/pr/po_approve|po_reject/<id>` | `po_approve_pr_action`, `po_reject_pr_action` | (row buttons) | `pr_logic.js` | `admin_pr.css` | `crud_pr.py` |
 | Delivery Receipts (DR tab) | `/delivery?tab=dr` | `receive_iar` | `admin_delivery_dashboard.html` / `staff_delivery_dashboard.html` | `delivery_receipt_logic.js` | `admin_delivery.css` / `staff_delivery.css` | `crud_delivery_receipt.py` |
 | Create DR | `POST /delivery-receipt/create` | `create_delivery_receipt_action` | (modal) | `delivery_receipt_logic.js` | `admin_delivery.css` | `crud_delivery_receipt.py` |
+| Edit DR (Pending only) | `POST /delivery-receipt/update` | `update_delivery_receipt_action` | (same modal) | `delivery_receipt_logic.js` | `admin_delivery.css` | `crud_delivery_receipt.py` |
 | IAR / Acceptance (tab) | `/delivery?tab=iar` | `receive_iar` | (same sheets) | `delivery_logic.js` | `admin_delivery.css` | `crud_delivery.py` |
 | Create IAR | `POST /delivery/create` | `create_delivery_action` | (modal) | `delivery_logic.js` | `admin_delivery.css` | `crud_delivery.py` |
 | Approve IAR (stock in) | `POST /delivery/approve/<id>` | `approve_delivery_action` | (row button) | `delivery_logic.js` | `admin_delivery.css` | `crud_delivery.py` |
@@ -315,7 +317,7 @@ Shared JS: `reports_filters.js`, `reports_compare.js`,
 | Toast wording | the route's `flash(...)` calls | Flash text is emoji-free by design. |
 | Print layout | `Templates/*_print.html` + `@media print` rules | Print sheets load no sprite JS. |
 | Reports date window default | `core/report_specs.py` → `DEFAULT_RANGE = "this_year"` | Named ranges span their full calendar extent. |
-| Excel import template | `crud_pr_import.build_pr_template_bytes()` | Reference workbook: `assets/PR_Import_Template.xlsx`. |
+| Excel import template | `crud_pr_import.build_pr_template_bytes()` | Reference workbook: `PR_Import_Template.xlsx` in the project root. |
 
 ### File → responsibility (quick reference)
 
@@ -327,7 +329,8 @@ Shared JS: `reports_filters.js`, `reports_compare.js`,
 | `core/report_specs.py` | Columns, totals, summary cards, filters, range resolver, hub cards. |
 | `core/report_csv.py` | CSV bytes with BOM + CRLF, number/date formatting, formula-injection guard. |
 | `crud_pr.py` | PR numbering, duplicates, status transitions, PO status. |
-| `crud_delivery.py` | IAR creation/approval, stock-in, moving-average valuation, partials. |
+| `crud_delivery.py` | IAR creation/approval from a DR only, stock-in, moving-average valuation, acceptance-based partials. |
+| `crud_delivery_receipt.py` | DR numbering, room (`ordered − accepted − awaiting`), read-time refused/accepted/status, Pending-only edit and guarded delete/cancel. |
 | `crud_inventory.py` | Inventory summary + item rows + categories. |
 | `crud_withdrawal.py` | RIS creation/approval, stock-out, snapshot valuation. |
 | `crud_returns.py` | Return creation/approval, serviceable restock, unserviceable record-only. |
@@ -409,7 +412,7 @@ Where to look for them:
 | **CRUD** | Create, Read, Update, Delete. |
 | **Data layer** | The `crud_*.py` modules; the only place SQL should live. |
 | **Migration** | A small script that adds a column/table/index to an existing database. |
-| **Verifier** | A script under `maintenance/` that exercises the live app and prints pass/fail. |
+| **Verifier** | A script under `dev/maintenance/` that exercises the live app and prints pass/fail. |
 | **Golden path** | The normal successful user journey (login → create → approve → receive). |
 | **RBAC** | Role-Based Access Control: Admin vs Staff permissions. |
 | **Dual approval** | PR needs director approval (`status`) AND procurement approval (`po_status`) before an IAR can be created. |
@@ -460,10 +463,10 @@ data-table-scroll              → sticky table wrapper
 ```bash
 python -m py_compile App.py
 node --check static/js/<changed>.js
-python -m unittest discover -s tests
+python -m unittest discover -s dev\tests
 ```
 
-Expected: the full suite ends in `OK` (550 tests as of 2026-11-20).
+Expected: the full suite ends in `OK` (634 tests as of 2026-11-29).
 
 ---
 
@@ -471,17 +474,17 @@ Expected: the full suite ends in `OK` (550 tests as of 2026-11-20).
 
 ```bash
 # Unit + contract tests (offline, stdlib only)
-python -m unittest discover -s tests
+python -m unittest discover -s dev\tests
 
 # Database health (read-only; run any time)
 python tools\xampp\CHECK_SYSTEM.py
 
 # Live checks (app must be running with MySQL up)
-python maintenance\VERIFY_Reports.py
-python maintenance\VERIFY_Inventory_Movements.py
-python maintenance\VERIFY_Settings_Profile.py
-python maintenance\VERIFY_Product_History.py
-python maintenance\VERIFY_Delivery_Receipt.py
+python dev\maintenance\VERIFY_Reports.py
+python dev\maintenance\VERIFY_Inventory_Movements.py
+python dev\maintenance\VERIFY_Settings_Profile.py
+python dev\maintenance\VERIFY_Product_History.py
+python dev\maintenance\VERIFY_Delivery_Receipt.py
 ```
 
 When you present the system, a strong 5-minute route is:

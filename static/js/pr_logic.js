@@ -116,8 +116,8 @@
                     `${groups.length} PR${groups.length !== 1 ? 's' : ''} will be created \u00B7 Date: ${data.date_requested || 'today'} \u00B7 Status: Pending / Pending \u00B7 Origin: Imported`;
                 document.getElementById('import-preview-body').innerHTML = groups.map(g => `
                     <div style="margin-bottom:18px;">
-                        <div style="font-size:14px;font-weight:700;color:#0d47a1;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid #e3f2fd;">${escHtml(g.fund)} \u2014 ${g.items.length} item${g.items.length !== 1 ? 's' : ''}</div>
-                        <div style="overflow-x:auto;"><table style="min-width:720px;">
+                        <div class="import-preview-group" style="font-size:14px;font-weight:700;color:#0d47a1;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid #e3f2fd;">${escHtml(g.fund)} \u2014 ${g.items.length} item${g.items.length !== 1 ? 's' : ''}</div>
+                        <div style="overflow-x:auto;"><table class="item-table" style="min-width:720px;">
                             <thead><tr><th>#</th><th>Item</th><th>Category</th><th>Unit</th><th>Size</th><th>Specification</th><th style="text-align:right;">Price</th><th style="text-align:right;">Qty</th><th style="text-align:right;">Total</th></tr></thead>
                             <tbody>
                                 ${g.items.map((it, i) => `
@@ -136,7 +136,7 @@
                             </tbody>
                         </table></div>
                     </div>`).join('') +
-                    `<div style="text-align:right;font-size:14px;font-weight:700;color:#2e7d32;">Grand total: ${fmtPeso(data.grand_total)}</div>`;
+                    `<div class="import-preview-total" style="text-align:right;font-size:14px;font-weight:700;color:#2e7d32;">Grand total: ${fmtPeso(data.grand_total)}</div>`;
                 document.getElementById('import-preview-token').value = data.token;
                 document.getElementById('import-modal').classList.add('hidden');
                 document.getElementById('import-preview-modal').classList.remove('hidden');

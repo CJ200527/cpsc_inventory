@@ -1,11 +1,13 @@
-        /* delivery_logic.js — shared IAR receive / complete / view logic (Admin + Staff).
+        /* delivery_logic.js — shared IAR receive / view logic (Admin + Staff).
            Loaded after ui_helpers.js on both IAR pages.
 
            WHAT THIS FILE DOES
-             Drives the IAR (Inspection & Acceptance Report) pop-ups: pick a
-             dual-approved PR, fill the received quantities, submit, receive the
-             rest later (Complete), approve (the moment stock becomes real), and
-             view or delete one IAR.
+             Drives the IAR (Inspection & Acceptance Report) pop-ups: accept a
+             Delivery Receipt, fill the received quantities, submit, approve
+             (the moment stock becomes real), and view or delete one IAR.
+             Every IAR comes from a Delivery Receipt — there is no
+             "receive the rest" path any more; the supply office records a new
+             delivery for whatever was refused.
 
            WHO CALLS IT
              Templates/Admin Dashboards/admin_delivery_dashboard.html and
@@ -13,10 +15,9 @@
              through the buttons rendered in those pages.
 
            FUNCTION MAP
-             openReceiveModal ......... "Receive IAR" button
-             loadPRForDelivery ........ fill the item table from the chosen PR
+             openReceiveModal ......... the Accept button on a DR row
+             loadDeliveryForIar ....... fill the item table from that DR
              validateReceiveForm ...... every rule that can block Receive
-             openCompleteModal ........ receive the remaining quantities
              openViewModal ............ read-only IAR modal
              openApproveConfirmModal .. Approve confirmation
              openDeleteIarModal ....... Delete (Admin, Pending only)
@@ -24,12 +25,11 @@
            CHANGE HERE
              * the date guards            -> validateDeliveryDate / validatePODate
              * the Receive blocking rules -> validateReceiveForm
-             * the Complete blocking rules-> validateCompleteForm
 
            WATCH OUT
              * Creating an IAR is Pending and moves NO stock. Only Approve does.
-             * Approve and Complete use native form POSTs (flash + redirect),
-               never fetch, so the success toast can display.
+             * Approve uses a native form POST (flash + redirect), never fetch,
+               so the success toast can display.
              * The `name=` attributes on the quantity inputs are the POST
                payload (received_quantity[], ordered_quantity[], ...). Frozen.
         */
@@ -89,6 +89,36 @@
             return document.querySelector(formSel+' input[name="iar_date"]') || document.querySelector(formSel+' input[name="delivery_date"]');
         }
 
+        /* The IAR's Supplier / PO Reference / P.O. Date COPY the Delivery
+           Receipt, so they become read-only once a DR is picked. readonly
+           (never disabled) keeps the values in the POST, and the server
+           re-reads them from the DR anyway.
+           poDateEditable: a DR may legitimately carry no P.O. Date (the DR
+           form does not require one), so the IAR keeps that ONE field
+           typeable instead of locking an empty box the user cannot fill. */
+        function iarHeaderLockState(formSel, locked, noteId, noteText, poDateEditable){
+            const form=document.querySelector(formSel);
+            if(form){
+                const names=locked&&poDateEditable
+                    ? ['supplier_name','po_reference_number']
+                    : ['supplier_name','po_reference_number','po_date'];
+                names.forEach(function(name){
+                    const el=form.querySelector('input[name="'+name+'"]');
+                    if(!el) return;
+                    el.readOnly=locked;
+                    el.classList.toggle('is-locked',locked);
+                    if(locked){ el.setAttribute('tabindex','-1'); } else { el.removeAttribute('tabindex'); }
+                });
+                if(locked&&poDateEditable){
+                    const pd=form.querySelector('input[name="po_date"]');
+                    if(pd){ pd.readOnly=false; pd.classList.remove('is-locked'); pd.removeAttribute('tabindex'); }
+                }
+            }
+            const note=noteId? document.getElementById(noteId) : null;
+            if(!note) return;
+            if(locked){ note.textContent=noteText||''; note.classList.remove('hidden'); }
+            else { note.textContent=''; note.classList.add('hidden'); }
+        }
         function openReceiveModal(){
             document.getElementById('receive-modal').classList.remove('hidden');
             const d=iarDateInput('#receive-modal'); if(d && !d.value) d.valueAsDate=new Date(); if(d && !d.max) d.max=todayLocal();
@@ -106,9 +136,11 @@
             clearField('input[name="supplier_name"]');
             clearField('input[name="po_reference_number"]');
             clearField('input[name="po_date"]');
+            iarHeaderLockState('#receive-form', false, 'receive-header-lock-note', '');
             const sInput=document.getElementById('pr-smart-search'); if(sInput){ sInput.value=''; sInput.classList.remove('has-content'); }
             const sHidden=document.getElementById('pr-id-hidden'); if(sHidden) sHidden.value='';
             const dHidden=document.getElementById('delivery-id-hidden'); if(dHidden) dHidden.value='';
+            const drBadge=document.getElementById('receive-dr-number'); if(drBadge){ drBadge.value=''; drBadge.classList.remove('has-content'); }
             const sList=document.getElementById('pr-dropdown-list'); if(sList){ sList.innerHTML=''; sList.classList.add('hidden'); }
             document.getElementById('receive-no-results').classList.add('hidden');
             const tbody=document.getElementById('delivery-items-tbody'); if(tbody) tbody.innerHTML='';
@@ -189,6 +221,11 @@
         }
         function loadPRForDelivery(prId){
             if(!prId) return;
+            /* Legacy PR-direct path: no DR behind it, so the three header
+               fields stay typeable. */
+            iarHeaderLockState('#receive-form', false, 'receive-header-lock-note', '');
+            const drRef=document.getElementById('receive-dr-number');
+            if(drRef){ drRef.value=''; drRef.classList.remove('has-content'); }
             const tbody=document.getElementById('delivery-items-tbody');
             const ph=document.getElementById('delivery-items-empty');
             tbody.innerHTML='<tr><td colspan="7" style="text-align:center;padding:12px;color:#888;">Loading PR items…</td></tr>';
@@ -228,7 +265,7 @@
             tbody.innerHTML='<tr><td colspan="7" style="text-align:center;padding:12px;color:#888;">Loading delivered items…</td></tr>';
             if(ph) ph.style.display='none';
             fetch('/delivery-receipt/details/'+deliveryId).then(r=>r.json()).then(d=>{
-                if(d.error){ tbody.innerHTML='<tr><td colspan="7" style="text-align:center;color:#c62828;">'+escHtml(d.error)+'</td></tr>'; if(ph) ph.style.display=''; return; }
+                if(d.error){ tbody.innerHTML='<tr><td colspan="7" style="text-align:center;color:#c62828;">'+escHtml(d.error)+'</td></tr>'; if(ph) ph.style.display=''; iarHeaderLockState('#receive-form', false, 'receive-header-lock-note', ''); return; }
                 const h=d.header||{};
                 const setVal=(sel,val)=>{
                     const el=document.querySelector('#receive-form '+sel);
@@ -238,7 +275,22 @@
                 };
                 setVal('input[name="supplier_name"]', h.supplier_name);
                 setVal('input[name="po_reference_number"]', h.po_number);
-                if(h.po_date) setVal('input[name="po_date"]', String(h.po_date).slice(0,10));
+                setVal('input[name="po_date"]', h.po_date ? String(h.po_date).slice(0,10) : '');
+                // Read-only reference: which Delivery Receipt this IAR accepts.
+                const drRef=document.getElementById('receive-dr-number');
+                if(drRef){ drRef.value=String(h.delivery_number||''); drRef.classList.toggle('has-content',(drRef.value||'').trim()!==''); }
+                /* These three are the DR's facts — lock them so the IAR cannot
+                   rewrite what the supply office handed over. A DR with no
+                   P.O. Date keeps that one box typeable (the IAR still needs
+                   the date; the receipt itself is not changed). */
+                const drNo=String(h.delivery_number||'').trim();
+                const hasPoDate=!!(h.po_date && String(h.po_date).trim());
+                const copiedFrom=(drNo? 'These details are copied from '+drNo : 'These details are copied from the Delivery Receipt');
+                iarHeaderLockState('#receive-form', true, 'receive-header-lock-note',
+                    hasPoDate
+                        ? copiedFrom+' and are locked here. To change them, edit or cancel that delivery receipt.'
+                        : copiedFrom+', but it carries no P.O. Date — type the P.O. Date here. The delivery receipt is not changed.',
+                    !hasPoDate);
                 tbody.innerHTML='';
                 (d.items||[]).forEach(item=>{
                     const deliveredQty = parseInt(item.quantity||0);
@@ -257,7 +309,7 @@
                 });
                 recalcDeliveryTbody('delivery-items-tbody','delivery-total-price');
                 if(!tbody.children.length && ph) ph.style.display='';
-            }).catch(()=>{ tbody.innerHTML='<tr><td colspan="7" style="text-align:center;color:#c62828;">Failed to load the delivery.</td></tr>'; });
+            }).catch(()=>{ tbody.innerHTML='<tr><td colspan="7" style="text-align:center;color:#c62828;">Failed to load the delivery.</td></tr>'; iarHeaderLockState('#receive-form', false, 'receive-header-lock-note', ''); });
         }
         /* Receive rules. CHANGE HERE: these messages are what the user sees.
            Blank or 0 units is allowed on a row (a partial shipment); at least
@@ -281,83 +333,6 @@
             });
             // Actual invoice prices: blank falls back to the PR estimate server-side.
             document.querySelectorAll('#delivery-items-tbody input.delivery-unit-price').forEach(inp=>{
-                inp.setCustomValidity('');
-                const raw=(inp.value||'').trim();
-                if(raw!=='' && (isNaN(parseFloat(raw))||parseFloat(raw)<0)){ err='Unit price must be 0 or more (or blank to keep the PR estimate).'; badPrice=badPrice||inp; }
-            });
-            // Field-anchored bubble (never trapped behind the modal, unlike toasts).
-            if(err){ const target=badInput||badPrice; if(target){ target.setCustomValidity(err); target.reportValidity(); target.focus(); } else { notifyErr(err); } return false; }
-            if(!hasPositive){
-                const first=inputs[0];
-                if(first){ first.setCustomValidity('Enter a quantity greater than 0 for at least one item.'); first.reportValidity(); first.focus(); }
-                else { notifyErr('Enter a quantity greater than 0 for at least one item.'); }
-                return false;
-            }
-            return true;
-        }
-
-        let currentCompleteDeliveryId=null;
-        function openCompleteModal(deliveryId){
-            currentCompleteDeliveryId=deliveryId;
-            document.getElementById('complete-modal').classList.remove('hidden');
-            const form=document.getElementById('complete-form'); form.action='/delivery/complete/'+deliveryId;
-            const dateInput=form.querySelector('input[name="iar_date"]') || form.querySelector('input[name="delivery_date"]'); if(dateInput){ dateInput.valueAsDate=new Date(); dateInput.classList.add('has-content'); } if(dateInput && !dateInput.max) dateInput.max=todayLocal();
-            const poDateInput=form.querySelector('input[name="po_date"]'); if(poDateInput && !poDateInput.max) poDateInput.max=todayLocal();
-            // Auto-generated IAR number (readonly, yearly sequence).
-            const iarEl=document.getElementById('complete-iar-number-auto');
-            if(iarEl){ iarEl.value=''; iarEl.classList.remove('has-content'); iarEl.placeholder='Loading...'; }
-            fetch('/delivery/get_next_iar').then(r=>r.json()).then(dt=>{
-                if(iarEl){ if(dt.iar_number){ iarEl.value=dt.iar_number; iarEl.classList.add('has-content'); } else iarEl.placeholder='Auto-generated'; }
-            }).catch(()=>{ if(iarEl) iarEl.placeholder='Auto-generated'; });
-            document.getElementById('complete-items-tbody').innerHTML='<tr><td colspan="7" style="text-align:center;padding:12px;color:#888;">Loading remaining…</td></tr>';
-            document.getElementById('complete-pr-meta').innerHTML='Loading…';
-            const ctot0=document.getElementById('complete-total-price'); if(ctot0) ctot0.innerText='₱ 0.00';
-            fetch('/delivery/details/'+deliveryId).then(r=>r.json()).then(d=>{
-                if(d.error){ document.getElementById('complete-pr-meta').innerHTML=escHtml(d.error); return; }
-                const prId=d.header.pr_id;
-                const poRefInput=document.getElementById('complete-po-ref'); if(poRefInput){ poRefInput.value=d.header.po_reference_number||''; poRefInput.classList.toggle('has-content',(poRefInput.value||'').trim()!==''); }
-                const poDateInput=document.getElementById('complete-po-date'); if(poDateInput){ poDateInput.value=(d.header.po_date||'').slice(0,10); poDateInput.classList.toggle('has-content',(poDateInput.value||'').trim()!==''); }
-                const supInput=document.getElementById('complete-supplier'); if(supInput && !supInput.value) supInput.value=d.header.supplier_name||''; if(supInput) supInput.classList.toggle('has-content',(supInput.value||'').trim()!=='');
-                fetch('/delivery/remaining/'+prId).then(r=>r.json()).then(rem=>{
-                    const header=rem.header;
-                    const remaining=rem.remaining||[];
-                    const remTotal=remaining.reduce((a,b)=>a+(b.remaining_quantity||0),0);
-                    let meta=`<strong>Purchase Request:</strong> ${header? escHtml(shortDelNum(header.pr_number)):'?'} - <strong>Remaining Items Total:</strong> ${remTotal} Item${remTotal===1?'':'s'} Left to be Received`;
-                    if(remaining.length===0) meta+=' — <span style="color:#c62828;">No remaining</span>';
-                    document.getElementById('complete-pr-meta').innerHTML=meta;
-                    const tbody=document.getElementById('complete-items-tbody');
-                    tbody.innerHTML='';
-                    if(remaining.length===0){ tbody.innerHTML='<tr><td colspan="7" style="text-align:center;color:#c62828;">Nothing remaining.</td></tr>'; return; }
-                    remaining.forEach(rw=>{
-                        if(rw.remaining_quantity<=0) return;
-                        const estPrice=Number(rw.price||0);
-                        const tr=document.createElement('tr');
-                        tr.innerHTML=`<td class="readonly-cell"><strong>${escHtml(rw.item_name)}</strong><br><small>${escHtml(rw.details||'')} ${rw.size? '('+escHtml(rw.size)+')':''}</small><input type="hidden" name="product_id[]" value="${rw.product_id}"></td><td class="readonly-cell" style="text-align:center;">${escHtml(rw.category||'-')}</td><td class="readonly-cell" style="text-align:center;">${escHtml(rw.unit||'pcs')}</td><td style="text-align:center;"><div class="fx21-field" style="display:inline-block;"><input type="number" name="unit_price[]" class="form-control delivery-unit-price effect-21" min="0" step="0.01" value="${estPrice.toFixed(2)}" data-est-price="${estPrice.toFixed(2)}" title="Actual batch unit price — pre-filled with PR estimate, override if this batch differs" oninput="recalcDeliveryTbody('complete-items-tbody','complete-total-price')" style="width:95px;border:1.5px solid #d0dbe5;background:transparent;text-align:center;"><span class="focus-border"><i></i></span></div></td><td class="readonly-cell" style="font-weight:700;text-align:center;">${rw.remaining_quantity} <small style="color:#888;">/ ordered ${rw.ordered_quantity} (recv ${rw.total_received})</small></td><td style="text-align:center;"><div class="fx21-field" style="display:inline-block;"><input type="number" name="received_quantity[]" class="effect-21" min="0" max="${rw.remaining_quantity}" placeholder="0" style="width:75px;padding:6px;border:1.5px solid #d0dbe5;border-radius:6px;background:transparent;text-align:center;" oninput="if(parseInt(this.value||0)>${rw.remaining_quantity}){this.setCustomValidity('Exceeds remaining '+${rw.remaining_quantity}); this.reportValidity();}else{this.setCustomValidity('');}recalcDeliveryTbody('complete-items-tbody','complete-total-price');"><span class="focus-border"><i></i></span></div></td><td class="readonly-cell delivery-row-total" style="font-weight:700;">₱ 0.00</td>`;
-                        tbody.appendChild(tr);
-                    });
-                    // Sync footer to live-computed totals.
-                    recalcDeliveryTbody('complete-items-tbody','complete-total-price');
-                    if(tbody.children.length===0) tbody.innerHTML='<tr><td colspan="7" style="text-align:center;color:#888;">All fully delivered.</td></tr>';
-                });
-            });
-        }
-        function closeCompleteModal(){ document.getElementById('complete-modal').classList.add('hidden'); currentCompleteDeliveryId=null; }
-        function validateCompleteForm(){
-            // Blank or 0 = zero arriving units for that row (partial shipment); both are valid.
-            if(!validateDeliveryDate(iarDateInput('#complete-form'))) return false;
-            if(!validatePODate(document.querySelector('#complete-form input[name="po_date"]'))) return false;
-            const inputs=document.querySelectorAll('#complete-items-tbody input[name="received_quantity[]"]');
-            let hasPositive=false, err='', badInput=null, badPrice=null;
-            inputs.forEach(inp=>{
-                inp.setCustomValidity('');
-                if(inp.value.trim()==='') inp.value='0';
-                const n=parseInt(inp.value||0), mx=parseInt(inp.getAttribute('max')||0);
-                if(isNaN(n)||n<0){ err='Received quantity must be a whole number 0 or more.'; badInput=badInput||inp; }
-                else if(n>mx){ err=`Received ${n} exceeds remaining ${mx}.`; badInput=badInput||inp; }
-                if(n>0) hasPositive=true;
-            });
-            // Actual batch prices: blank falls back to the PR estimate server-side.
-            document.querySelectorAll('#complete-items-tbody input.delivery-unit-price').forEach(inp=>{
                 inp.setCustomValidity('');
                 const raw=(inp.value||'').trim();
                 if(raw!=='' && (isNaN(parseFloat(raw))||parseFloat(raw)<0)){ err='Unit price must be 0 or more (or blank to keep the PR estimate).'; badPrice=badPrice||inp; }
@@ -448,7 +423,7 @@
             document.getElementById('approve-pr-number').innerText = prNumber;
             const statusEl = document.getElementById('approve-partial-text');
             const isPartialFlag = parseInt(isPartial) === 1;
-            statusEl.innerText = isPartialFlag ? 'Partial IAR — remaining qty can be completed afterwards' : 'Complete IAR — all ordered quantities received';
+            statusEl.innerText = isPartialFlag ? 'Partial IAR — some delivered items were refused; the supply office delivers them again' : 'Complete IAR — every delivered item was accepted';
             /* The fallbacks are the exact light tints this used to hard-code. */
             statusEl.style.background = isPartialFlag
                 ? 'var(--dk-chip-partial-bg, #e2e3ff)' : 'var(--dk-chip-ok-bg, #d4edda)';
