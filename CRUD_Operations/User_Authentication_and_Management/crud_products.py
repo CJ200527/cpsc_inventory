@@ -109,15 +109,15 @@ def get_all_products_filtered(search_query="", date_filter="All", custom_date=""
         try:
             if cursor: cursor.close()
             if conn: conn.close()
-        except: pass
+        except Exception: pass
         return []
     finally:
         if cursor is not None:
             try: cursor.close()
-            except: pass
+            except Exception: pass
         if conn is not None:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 get_all_products = get_all_products_filtered
 
@@ -185,10 +185,10 @@ def get_distinct_units():
     finally:
         if cursor is not None:
             try: cursor.close()
-            except: pass
+            except Exception: pass
         if conn is not None:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 
 def get_distinct_funds():
@@ -225,10 +225,10 @@ def get_distinct_funds():
     finally:
         if cursor is not None:
             try: cursor.close()
-            except: pass
+            except Exception: pass
         if conn is not None:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 
 def get_distinct_values(table, column, limit=100):
@@ -271,10 +271,10 @@ def get_distinct_values(table, column, limit=100):
     finally:
         if cursor is not None:
             try: cursor.close()
-            except: pass
+            except Exception: pass
         if conn is not None:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 
 def get_distinct_suppliers():
@@ -332,10 +332,10 @@ def _withdraw_item_purposes():
     finally:
         if cursor is not None:
             try: cursor.close()
-            except: pass
+            except Exception: pass
         if conn is not None:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 
 def get_distinct_purposes():
@@ -387,10 +387,10 @@ def get_distinct_sizes():
     finally:
         if cursor is not None:
             try: cursor.close()
-            except: pass
+            except Exception: pass
         if conn is not None:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 
 def get_distinct_categories():
@@ -409,10 +409,10 @@ def get_distinct_categories():
     finally:
         if cursor is not None:
             try: cursor.close()
-            except: pass
+            except Exception: pass
         if conn is not None:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 
 def get_products_for_pr_picker(available_only=False):
@@ -470,10 +470,10 @@ def get_products_for_pr_picker(available_only=False):
     finally:
         if cursor is not None:
             try: cursor.close()
-            except: pass
+            except Exception: pass
         if conn is not None:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 
 def add_product(supplier_id=None, product_name="", category="General", details="", unit="pcs", size="N/A", price=0.00, quantity=0, **kwargs):
@@ -499,10 +499,10 @@ def add_product(supplier_id=None, product_name="", category="General", details="
     finally:
         if cursor is not None:
             try: cursor.close()
-            except: pass
+            except Exception: pass
         if conn is not None:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 
 def update_product(product_id, supplier_id=None, product_name="", category="General", details="", unit="pcs", size="N/A", price=0.00, quantity=0, **kwargs):
@@ -525,10 +525,10 @@ def update_product(product_id, supplier_id=None, product_name="", category="Gene
     finally:
         if cursor is not None:
             try: cursor.close()
-            except: pass
+            except Exception: pass
         if conn is not None:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 
 def delete_product(product_id):
@@ -595,7 +595,7 @@ def delete_product(product_id):
     finally:
         if cursor is not None:
             try: cursor.close()
-            except: pass
+            except Exception: pass
         if conn is not None:
             try: conn.close()
-            except: pass
+            except Exception: pass

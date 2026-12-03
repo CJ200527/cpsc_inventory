@@ -118,10 +118,10 @@ def ensure_settings_table():
     finally:
         if cur:
             try: cur.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 
 def init_default_settings():
@@ -137,10 +137,10 @@ def init_default_settings():
     finally:
         if cur:
             try: cur.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 
 def get_all_settings():
@@ -160,10 +160,10 @@ def get_all_settings():
     finally:
         if cur:
             try: cur.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 
 def get_setting(key, default=None):
@@ -180,10 +180,10 @@ def get_setting(key, default=None):
     finally:
         if cur:
             try: cur.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 
 def save_settings(settings_dict):
@@ -202,15 +202,15 @@ def save_settings(settings_dict):
     except Exception as e:
         print(f"[save_settings] {e}")
         try: conn.rollback()
-        except: pass
+        except Exception: pass
         return False
     finally:
         if cur:
             try: cur.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 
 def _coerce_threshold(value, fallback):

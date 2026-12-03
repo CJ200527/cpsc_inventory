@@ -203,7 +203,7 @@ class DeliverySheetTests(unittest.TestCase):
         for sheet in SHEETS:
             with self.subTest(sheet=sheet.name):
                 text = read(sheet)
-                self.assertIn("js/delivery_logic.js') }}?v=11", text)
+                self.assertIn("js/delivery_logic.js') }}?v=12", text)
                 self.assertIn("js/delivery_receipt_logic.js') }}?v=5", text)
 
     def test_templates_are_crlf(self):

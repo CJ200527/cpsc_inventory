@@ -173,6 +173,18 @@ body::after {
     box-shadow: var(--glass-shadow);
 }
 
+/* --- KPI sizing: 10% shorter everywhere. The row keeps the FULL container
+       width whatever the card count (4-card rows included), so the first card
+       starts on the same left edge as a 5-card row and the gaps stay even —
+       never shrink or centre the row. --- */
+.metric-card,
+.cards-grid .metric-card,
+.inv-kpi-grid .metric-card,
+.report-kpi-grid .metric-card {
+    padding: 18px 16px;
+    min-height: 126px;
+}
+
 /* --- dashboard chart + activity cards --- */
 .chart-box {
     background: var(--glass-panel);

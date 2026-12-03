@@ -823,7 +823,7 @@ def update_purchase_request(pr_id, fund_source="Fund 05", date_requested=None, i
     except Exception as err:
         if conn:
             try: conn.rollback()
-            except: pass
+            except Exception: pass
         print(f"[update_purchase_request] DB error: {err}")
         return False, str(err)
     finally:
@@ -865,7 +865,7 @@ def update_pr_status(pr_id, new_status):
     except Exception as err:
         if conn:
             try: conn.rollback()
-            except: pass
+            except Exception: pass
         print(f"[update_pr_status] DB error: {err}")
         return False
     finally:
@@ -901,7 +901,7 @@ def set_po_status(pr_id, new_status):
     except Exception as err:
         if conn:
             try: conn.rollback()
-            except: pass
+            except Exception: pass
         print(f"[set_po_status] DB error: {err}")
         return False
     finally:
@@ -983,7 +983,7 @@ def delete_purchase_request(pr_id):
         if conn:
             try:
                 conn.rollback()
-            except:
+            except Exception:
                 pass
         print(f"[delete_purchase_request] DB error: {err}")
         return False, "error", str(err)
@@ -991,10 +991,10 @@ def delete_purchase_request(pr_id):
         if cursor:
             try:
                 cursor.close()
-            except:
+            except Exception:
                 pass
         if conn:
             try:
                 conn.close()
-            except:
+            except Exception:
                 pass

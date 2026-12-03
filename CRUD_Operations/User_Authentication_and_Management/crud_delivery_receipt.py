@@ -104,10 +104,10 @@ def generate_delivery_number():
     finally:
         if cursor:
             try: cursor.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 
 def _normalize_date(value, label, required=False):
@@ -203,10 +203,10 @@ def get_deliverable_prs_for_dr(search_query=""):
     finally:
         if cursor:
             try: cursor.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 
 def get_dr_remaining(pr_id, exclude_delivery_id=None):
@@ -287,10 +287,10 @@ def get_dr_remaining(pr_id, exclude_delivery_id=None):
     finally:
         if cursor:
             try: cursor.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 
 # ============================================================
@@ -470,16 +470,16 @@ def create_delivery_receipt(pr_id, user_id, delivery_number, delivery_date, item
     except Exception as err:
         if conn:
             try: conn.rollback()
-            except: pass
+            except Exception: pass
         print(f"[create_delivery_receipt] DB error: {err}")
         return False, str(err)
     finally:
         if cursor:
             try: cursor.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 
 # ============================================================
@@ -608,6 +608,11 @@ def update_delivery_receipt(delivery_id, delivery_date, items,
             except Exception:
                 return False, f"Invalid unit price for '{line['item_name']}'."
 
+        # The row was locked and verified Pending above, so this UPDATE cannot
+        # be overtaken. Do NOT gate on cursor.rowcount here: MySQL counts only
+        # CHANGED rows, and the normal edit (line quantities only, header left
+        # as-is) changes no header column — rowcount would be 0 and the save
+        # would be wrongly refused with a misleading "no longer Pending".
         cursor.execute("""
             UPDATE delivery
                SET supplier_name = %s, po_number = %s, po_date = %s,
@@ -616,8 +621,13 @@ def update_delivery_receipt(delivery_id, delivery_date, items,
         """, (supplier, po_number, po_date_val, delivery_date_val,
               received_by, remarks, delivery_id))
         if cursor.rowcount == 0:
-            conn.rollback()
-            return False, "Delivery is no longer Pending - nothing changed."
+            cursor.execute("SELECT COUNT(*) AS n FROM delivery "
+                           "WHERE delivery_id = %s AND status = 'Pending'",
+                           (delivery_id,))
+            still_pending = int((cursor.fetchone() or {}).get('n') or 0)
+            if not still_pending:
+                conn.rollback()
+                return False, "Delivery is no longer Pending - nothing changed."
 
         cursor.execute("DELETE FROM delivery_items WHERE delivery_id = %s", (delivery_id,))
         sql_line = """
@@ -641,16 +651,16 @@ def update_delivery_receipt(delivery_id, delivery_date, items,
     except Exception as err:
         if conn:
             try: conn.rollback()
-            except: pass
+            except Exception: pass
         print(f"[update_delivery_receipt] DB error: {err}")
         return False, str(err)
     finally:
         if cursor:
             try: cursor.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 
 # ============================================================
@@ -781,10 +791,10 @@ def get_all_delivery_receipts(search_query="", status_filter="All",
     finally:
         if cursor:
             try: cursor.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 
 def get_dr_status_counts():
@@ -807,10 +817,10 @@ def get_dr_status_counts():
     finally:
         if cursor:
             try: cursor.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 
 # ============================================================
@@ -847,10 +857,10 @@ def get_delivery_receipt_details(delivery_id):
     finally:
         if cursor:
             try: cursor.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 
 # ============================================================
@@ -894,10 +904,10 @@ def get_awaiting_iar_deliveries(search_query=""):
     finally:
         if cursor:
             try: cursor.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 
 # ============================================================
@@ -935,16 +945,16 @@ def set_delivery_receipt_status(delivery_id, target):
     except Exception as err:
         if conn:
             try: conn.rollback()
-            except: pass
+            except Exception: pass
         print(f"[set_delivery_receipt_status] DB error: {err}")
         return False, str(err)
     finally:
         if cursor:
             try: cursor.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 
 def mark_delivery_receipt_received(delivery_id):
@@ -985,13 +995,13 @@ def delete_delivery_receipt(delivery_id):
     except Exception as err:
         if conn:
             try: conn.rollback()
-            except: pass
+            except Exception: pass
         print(f"[delete_delivery_receipt] DB error: {err}")
         return False, str(err)
     finally:
         if cursor:
             try: cursor.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass

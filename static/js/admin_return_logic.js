@@ -61,7 +61,10 @@
             addReturnRow();
             document.getElementById('return-modal').classList.remove('hidden');
             const numEl=document.getElementById('return-number-auto'); if(numEl && !numEl.value) fetchReturnNumber(numEl);
-            const d=document.querySelector('#return-modal input[name="date_returned"]'); if(d){ if(!d.value) d.valueAsDate=new Date(); d.max=todayLocal(); d.classList.toggle('has-content',!!d.value); }
+            /* Default to the LOCAL today, never valueAsDate (UTC) — before 08:00
+               PH time UTC is still yesterday, so the box would pre-fill the
+               wrong day. */
+            const d=document.querySelector('#return-modal input[name="date_returned"]'); if(d){ if(!d.value) d.value=todayLocal(); d.max=todayLocal(); d.classList.toggle('has-content',!!d.value); }
             const sInput=document.getElementById('withdraw-smart-search'); if(sInput){ sInput.value=''; sInput.classList.remove('has-content'); }
             const sHidden=document.getElementById('withdraw-id-hidden'); if(sHidden) sHidden.value='';
             const sList=document.getElementById('withdraw-dropdown-list'); if(sList){ sList.innerHTML=''; sList.classList.add('hidden'); }

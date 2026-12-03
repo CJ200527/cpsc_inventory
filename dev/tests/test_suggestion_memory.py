@@ -300,7 +300,7 @@ class TemplateHygieneTests(unittest.TestCase):
 
     def test_the_pr_script_is_cache_busted(self):
         for path in (ADMIN_PR, STAFF_PR):
-            self.assertIn("pr_logic.js') }}?v=8", read(path))
+            self.assertIn("pr_logic.js') }}?v=9", read(path))
 
 
 if __name__ == "__main__":

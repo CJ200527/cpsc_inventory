@@ -125,7 +125,7 @@ def register_user(first_name, middle_initial, last_name, username, password, rol
         print(f"Error registering user: {err}")
         try:
             conn.rollback()
-        except:
+        except Exception:
             pass
         return False
     finally:
@@ -413,19 +413,19 @@ def delete_user(user_id, requester_id=None):
         try:
             if conn:
                 conn.rollback()
-        except:
+        except Exception:
             pass
         return False, "error", str(err)
     finally:
         if cursor is not None:
             try:
                 cursor.close()
-            except:
+            except Exception:
                 pass
         if conn is not None:
             try:
                 conn.close()
-            except:
+            except Exception:
                 pass
     
 # --- UPDATE: Edit User Information ---
@@ -465,17 +465,17 @@ def update_user_info(user_id, first_name, middle_initial, last_name, username, r
         print(f"Error updating user: {err}")
         try:
             conn.rollback()
-        except:
+        except Exception:
             pass
         return False, str(err)
     finally:
         try:
             cursor.close()
-        except:
+        except Exception:
             pass
         try:
             conn.close()
-        except:
+        except Exception:
             pass
 
 
@@ -504,12 +504,12 @@ def verify_user_password(user_id, password):
         if cursor is not None:
             try:
                 cursor.close()
-            except:
+            except Exception:
                 pass
         if conn is not None:
             try:
                 conn.close()
-            except:
+            except Exception:
                 pass
 
 
@@ -548,19 +548,19 @@ def ensure_user_profile_columns():
         try:
             if conn:
                 conn.rollback()
-        except:
+        except Exception:
             pass
         return False
     finally:
         if cursor is not None:
             try:
                 cursor.close()
-            except:
+            except Exception:
                 pass
         if conn is not None:
             try:
                 conn.close()
-            except:
+            except Exception:
                 pass
 
 
@@ -602,19 +602,19 @@ def ensure_password_column_capacity(min_length=255):
         try:
             if conn:
                 conn.rollback()
-        except:
+        except Exception:
             pass
         return False
     finally:
         if cursor is not None:
             try:
                 cursor.close()
-            except:
+            except Exception:
                 pass
         if conn is not None:
             try:
                 conn.close()
-            except:
+            except Exception:
                 pass
 
 
@@ -647,19 +647,19 @@ def migrate_plaintext_passwords():
         try:
             if conn:
                 conn.rollback()
-        except:
+        except Exception:
             pass
         return 0
     finally:
         if cursor is not None:
             try:
                 cursor.close()
-            except:
+            except Exception:
                 pass
         if conn is not None:
             try:
                 conn.close()
-            except:
+            except Exception:
                 pass
 
 
@@ -694,12 +694,12 @@ def get_user_profile(user_id):
         if cursor is not None:
             try:
                 cursor.close()
-            except:
+            except Exception:
                 pass
         if conn is not None:
             try:
                 conn.close()
-            except:
+            except Exception:
                 pass
 
 
@@ -754,19 +754,19 @@ def update_own_profile(user_id, first_name, middle_initial, last_name, username,
         try:
             if conn:
                 conn.rollback()
-        except:
+        except Exception:
             pass
         return False, "Could not save your profile. Please try again."
     finally:
         if cursor is not None:
             try:
                 cursor.close()
-            except:
+            except Exception:
                 pass
         if conn is not None:
             try:
                 conn.close()
-            except:
+            except Exception:
                 pass
 
 
@@ -799,17 +799,17 @@ def set_profile_picture(user_id, filename):
         try:
             if conn:
                 conn.rollback()
-        except:
+        except Exception:
             pass
         return None
     finally:
         if cursor is not None:
             try:
                 cursor.close()
-            except:
+            except Exception:
                 pass
         if conn is not None:
             try:
                 conn.close()
-            except:
+            except Exception:
                 pass

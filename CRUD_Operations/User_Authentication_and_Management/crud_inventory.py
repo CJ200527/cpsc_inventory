@@ -148,10 +148,10 @@ def get_inventory_summary(received_only=False):
     finally:
         if cur:
             try: cur.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 def get_inventory_items(search_query="", category_filter="All", stock_status="All",
                         returned_only=False, include_flow=False, flow_filter="all",
@@ -252,15 +252,15 @@ def get_inventory_items(search_query="", category_filter="All", stock_status="Al
         # Normalize types (reorder_level surfaced = effective Settings threshold)
         for r in rows:
             try: r['current_stock']=int(r['current_stock'] or 0)
-            except: r['current_stock']=0
+            except Exception: r['current_stock']=0
             try: r['reorder_level']=int(effective_reorder_for(r.get('category'), thresholds))
-            except:
+            except Exception:
                 try: r['reorder_level']=int(r['reorder_level'] or 10)
-                except: r['reorder_level']=10
+                except Exception: r['reorder_level']=10
             try: r['price']=float(r['price'] or 0)
-            except: r['price']=0.0
+            except Exception: r['price']=0.0
             try: r['total_value']=float(r['total_value'] or 0)
-            except: r['total_value']=0.0
+            except Exception: r['total_value']=0.0
             r['supplier_name'] = ""
             # derive status
             if r['current_stock']==0:
@@ -311,10 +311,10 @@ def get_inventory_items(search_query="", category_filter="All", stock_status="Al
     finally:
         if cur:
             try: cur.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 def get_inventory_categories():
     """Distinct categories of active products, for the category filter dropdown."""
@@ -329,10 +329,10 @@ def get_inventory_categories():
     finally:
         if cur:
             try: cur.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 def _iso_date(value):
     """Render a DATE/DATETIME as YYYY-MM-DD (the window formats it for display)."""
@@ -445,8 +445,8 @@ def get_product_history(product_id):
     finally:
         if cur:
             try: cur.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 

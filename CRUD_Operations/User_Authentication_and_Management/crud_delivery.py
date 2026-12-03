@@ -185,10 +185,10 @@ def get_deliverable_prs(search_query="", user_id=None):
     finally:
         if cursor:
             try: cursor.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 
 # Backwards-compatible aliases (old PO-based names now serve PRs).
@@ -439,16 +439,16 @@ def create_delivery(pr_id, user_id, iar_number, inspected_by, supply_officer,
     except Exception as err:
         if conn:
             try: conn.rollback()
-            except: pass
+            except Exception: pass
         print(f"[create_delivery] DB error: {err}")
         return False, str(err)
     finally:
         if cursor:
             try: cursor.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 
 # ============================================================
@@ -541,10 +541,10 @@ def get_iar_status_counts():
     finally:
         if cursor:
             try: cursor.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 
 def get_all_deliveries(search_query="", status_filter="All", date_filter="All", custom_date="", user_id=None,
@@ -616,7 +616,7 @@ def get_all_deliveries(search_query="", status_filter="All", date_filter="All", 
         rows = cursor.fetchall()
         for r in rows:
             try: r['is_partial'] = int(r['is_partial'] or 0)
-            except: r['is_partial'] = 0
+            except Exception: r['is_partial'] = 0
 
         # --- Enrich with the DR's cumulative delivery verdict ---
         if rows:
@@ -652,10 +652,10 @@ def get_all_deliveries(search_query="", status_filter="All", date_filter="All", 
     finally:
         if cursor:
             try: cursor.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 
 def get_delivery_details(delivery_id):
@@ -702,10 +702,10 @@ def get_delivery_details(delivery_id):
     finally:
         if cursor:
             try: cursor.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 
 # ============================================================
@@ -829,16 +829,16 @@ def approve_delivery(delivery_id, admin_user_id):
     except Exception as err:
         if conn:
             try: conn.rollback()
-            except: pass
+            except Exception: pass
         print(f"[approve_delivery] DB error: {err}")
         return False, str(err)
     finally:
         if cursor:
             try: cursor.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 
 # --- Canonical IAR names (new code should use these) ---
@@ -887,7 +887,7 @@ def delete_delivery(delivery_id):
         if conn:
             try:
                 conn.rollback()
-            except:
+            except Exception:
                 pass
         print(f"[delete_delivery] DB error: {err}")
         return False, "error", str(err)
@@ -895,12 +895,12 @@ def delete_delivery(delivery_id):
         if cursor:
             try:
                 cursor.close()
-            except:
+            except Exception:
                 pass
         if conn:
             try:
                 conn.close()
-            except:
+            except Exception:
                 pass
 
 

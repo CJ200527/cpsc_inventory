@@ -66,7 +66,7 @@
         }
         function closeAddModal() { document.getElementById('add-modal').classList.add('hidden'); }
 
-        /* ===== EXCEL IMPORT — paper-mirror .xlsx upload (validate-first, split by Source) ===== */
+        /* ===== EXCEL IMPORT — paper-mirror .xlsx upload (validate-first; the whole file becomes ONE PR) ===== */
         function openImportModal() {
             var dateEl = document.getElementById('import-date');
             if (dateEl) {
@@ -112,8 +112,9 @@
                 const data = await res.json();
                 if (!data.ok) { showImportErrors(data.errors || ['Import failed.']); return false; }
                 const groups = data.groups || [];
+                const totalItems = groups.reduce((n, g) => n + (g.items || []).length, 0);
                 document.getElementById('import-preview-sub').textContent =
-                    `${groups.length} PR${groups.length !== 1 ? 's' : ''} will be created \u00B7 Date: ${data.date_requested || 'today'} \u00B7 Status: Pending / Pending \u00B7 Origin: Imported`;
+                    `1 Purchase Request \u00B7 ${groups.length} fund group${groups.length !== 1 ? 's' : ''} \u00B7 ${totalItems} item${totalItems !== 1 ? 's' : ''} \u00B7 Date: ${data.date_requested || 'today'} \u00B7 Status: Pending / Pending \u00B7 Origin: Imported`;
                 document.getElementById('import-preview-body').innerHTML = groups.map(g => `
                     <div style="margin-bottom:18px;">
                         <div class="import-preview-group" style="font-size:14px;font-weight:700;color:#0d47a1;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid #e3f2fd;">${escHtml(g.fund)} \u2014 ${g.items.length} item${g.items.length !== 1 ? 's' : ''}</div>
@@ -132,11 +133,11 @@
                                     <td style="text-align:right;">${it.quantity}</td>
                                     <td style="text-align:right;">${fmtPeso(it.price * it.quantity)}</td>
                                 </tr>`).join('')}
-                                <tr><td colspan="8" style="font-weight:700;">Group total</td><td style="text-align:right;font-weight:700;">${fmtPeso(g.total)}</td></tr>
+                                <tr><td colspan="8" style="font-weight:700;">Fund subtotal</td><td style="text-align:right;font-weight:700;">${fmtPeso(g.total)}</td></tr>
                             </tbody>
                         </table></div>
                     </div>`).join('') +
-                    `<div class="import-preview-total" style="text-align:right;font-size:14px;font-weight:700;color:#2e7d32;">Grand total: ${fmtPeso(data.grand_total)}</div>`;
+                    `<div class="import-preview-total" style="text-align:right;font-size:14px;font-weight:700;color:#2e7d32;">Grand total (one PR): ${fmtPeso(data.grand_total)}</div>`;
                 document.getElementById('import-preview-token').value = data.token;
                 document.getElementById('import-modal').classList.add('hidden');
                 document.getElementById('import-preview-modal').classList.remove('hidden');

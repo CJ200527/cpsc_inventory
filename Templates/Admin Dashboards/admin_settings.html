@@ -50,7 +50,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_settings.css') }}?v=3">
     <!-- GLASS THEME (remove this line to revert to the flat theme) -->
     <link rel="preload" as="image" href="{{ url_for('static', filename='cpsc_bg.jpg') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/glass-theme.css') }}?v=3">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/glass-theme.css') }}?v=5">
     <script src="{{ url_for('static', filename='js/action-icons.js') }}?v=7"></script>
     <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
     <!-- DARK MODE (Admin only; inert unless html[data-theme="dark"]) -->
@@ -250,6 +250,10 @@
                                 </div>
                             </div>
 
+                            <div class="settings-save-bar" id="settings-save-bar">
+                                <button type="button" class="btn-modal-cancel" id="settings-cancel">Cancel</button>
+                                <button type="submit" class="btn-modal-save btn-confirm-go"><svg class="act-icon" aria-hidden="true"><use href="#i-check"/></svg> Save Settings</button>
+                            </div>
                         </form>
 
                         <!-- Appearance: a per-browser preference, not a

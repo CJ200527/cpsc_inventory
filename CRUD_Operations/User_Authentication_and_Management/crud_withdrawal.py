@@ -131,10 +131,10 @@ def generate_withdraw_number():
     finally:
         if cursor:
             try: cursor.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 def get_available_products():
     """Products with stock > 0 for the withdraw modal."""
@@ -158,10 +158,10 @@ def get_available_products():
     finally:
         if cur:
             try: cur.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 def create_withdrawal(user_id, ris_number, department, purpose, received_by, date_requested, items_list):
     """
@@ -192,7 +192,7 @@ def create_withdrawal(user_id, ris_number, department, purpose, received_by, dat
         for it, _line_purpose in resolved:
             try:
                 pid=int(it['product_id']); qty=int(it['quantity'])
-            except:
+            except Exception:
                 return False, "Invalid item data."
             if qty <=0:
                 return False, "Quantity must be >0."
@@ -251,16 +251,16 @@ def create_withdrawal(user_id, ris_number, department, purpose, received_by, dat
     except Exception as e:
         if conn:
             try: conn.rollback()
-            except: pass
+            except Exception: pass
         print(f"[create_withdrawal] {e}")
         return False, str(e)
     finally:
         if cur:
             try: cur.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 def get_all_withdrawals(search_query="", status_filter="All", user_id=None,
                         date_from="", date_to=""):
@@ -311,10 +311,10 @@ def get_all_withdrawals(search_query="", status_filter="All", user_id=None,
     finally:
         if cur:
             try: cur.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 def get_withdrawal_details(withdraw_id):
     """Fetch header + items from `withdraw` / `withdraw_items`."""
@@ -350,10 +350,10 @@ def get_withdrawal_details(withdraw_id):
     finally:
         if cur:
             try: cur.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 def approve_withdrawal(withdraw_id, admin_user_id):
     """Approve Pending → deduct exact quantity from current_stock, log movement. Guard: only Pending.
@@ -389,7 +389,7 @@ def approve_withdrawal(withdraw_id, admin_user_id):
             cur.execute(f"UPDATE products SET {STOCK_COL} = {STOCK_COL} - %s WHERE product_id=%s", (qty, pid))
             try:
                 cur.execute("UPDATE products SET quantity = current_stock WHERE product_id=%s", (pid,))
-            except: pass
+            except Exception: pass
             cur.execute(f"SELECT COALESCE({STOCK_COL},0) AS bal FROM products WHERE product_id=%s", (pid,))
             bal=int(cur.fetchone()['bal'] or 0)
             cur.execute("""
@@ -402,16 +402,16 @@ def approve_withdrawal(withdraw_id, admin_user_id):
     except Exception as e:
         if conn:
             try: conn.rollback()
-            except: pass
+            except Exception: pass
         print(f"[approve_withdrawal] {e}")
         return False, str(e)
     finally:
         if cur:
             try: cur.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 def reject_withdrawal(withdraw_id, admin_user_id):
     """Reject Pending withdrawal."""
@@ -432,15 +432,15 @@ def reject_withdrawal(withdraw_id, admin_user_id):
     except Exception as e:
         if conn:
             try: conn.rollback()
-            except: pass
+            except Exception: pass
         return False, str(e)
     finally:
         if cur:
             try: cur.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 def update_withdrawal(withdraw_id, department, purpose, received_by, date_requested, items_list):
     """Edit a Pending withdrawal (v1: header fields + per-line quantities only).
@@ -481,7 +481,7 @@ def update_withdrawal(withdraw_id, department, purpose, received_by, date_reques
         for it, _line_purpose in resolved:
             try:
                 pid=int(it['product_id']); qty=int(it['quantity'])
-            except:
+            except Exception:
                 return False, "Invalid item data."
             if pid in seen:
                 return False, "Duplicate item in edit."
@@ -552,16 +552,16 @@ def update_withdrawal(withdraw_id, department, purpose, received_by, date_reques
     except Exception as e:
         if conn:
             try: conn.rollback()
-            except: pass
+            except Exception: pass
         print(f"[update_withdrawal] {e}")
         return False, str(e)
     finally:
         if cur:
             try: cur.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 
 def delete_withdrawal(withdraw_id):
@@ -603,7 +603,7 @@ def delete_withdrawal(withdraw_id):
         if conn:
             try:
                 conn.rollback()
-            except:
+            except Exception:
                 pass
         print(f"[delete_withdrawal] {e}")
         return False, "error", str(e)
@@ -611,10 +611,10 @@ def delete_withdrawal(withdraw_id):
         if cur:
             try:
                 cur.close()
-            except:
+            except Exception:
                 pass
         if conn:
             try:
                 conn.close()
-            except:
+            except Exception:
                 pass

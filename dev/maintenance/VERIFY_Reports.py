@@ -102,8 +102,16 @@ check("hub carries the record lookup form",
 check("hub marks Reports nav active", 'nav-sec-others active' in hub)
 
 # ------------------------------------------------- 3. registers + print sheets
+# The period wording lives in ONE place (report_specs._span), so derive the
+# expected label from the same resolver the app uses instead of hardcoding
+# it — the 2026-11-29 compact form ("JAN 1 - DEC 31 | 2026") once broke a
+# stale copy of the old long wording kept here.
+import os
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+from core import report_specs  # noqa: E402
+
 CURRENT_YEAR = __import__("datetime").date.today().year
-THIS_YEAR_LABEL = "1 January %d – 31 December %d" % (CURRENT_YEAR, CURRENT_YEAR)
+THIS_YEAR_LABEL = report_specs.resolve_range(report_specs.DEFAULT_RANGE)["label"]
 
 for kind in REGISTERS:
     status, page = get(op, "/reports/%s" % kind)

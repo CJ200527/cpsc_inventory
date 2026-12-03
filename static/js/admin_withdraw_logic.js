@@ -94,7 +94,10 @@
             addWithdrawRow();
             document.getElementById('withdraw-modal').classList.remove('hidden');
             const numEl=document.querySelector('#withdraw-modal input[name="ris_number"]'); if(numEl && !numEl.value) fetchWithdrawNumber(numEl);
-            const d=document.querySelector('#withdraw-modal input[name="date_requested"]'); if(d){ if(!d.value) d.valueAsDate=new Date(); d.max=todayLocal(); d.classList.toggle('has-content',!!d.value); }
+            /* Default to the LOCAL today, never valueAsDate (UTC) — before 08:00
+               PH time UTC is still yesterday, so the box would pre-fill the
+               wrong day. */
+            const d=document.querySelector('#withdraw-modal input[name="date_requested"]'); if(d){ if(!d.value) d.value=todayLocal(); d.max=todayLocal(); d.classList.toggle('has-content',!!d.value); }
         }
         function closeWithdrawModal(){ document.getElementById('withdraw-modal').classList.add('hidden'); }
 

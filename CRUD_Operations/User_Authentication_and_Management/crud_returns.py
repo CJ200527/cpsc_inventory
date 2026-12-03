@@ -93,10 +93,10 @@ def generate_return_number():
     finally:
         if cur:
             try: cur.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 def get_issued_withdrawals():
     """Approved RIS records that still have something returnable.
@@ -139,10 +139,10 @@ def get_issued_withdrawals():
     finally:
         if cur:
             try: cur.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 def get_return_products():
     """Every active product, for a DIRECT return (no RIS reference)."""
@@ -164,10 +164,10 @@ def get_return_products():
     finally:
         if cur:
             try: cur.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 def create_return(user_id, return_number, withdraw_id, department, reason, date_returned, items_list):
     """
@@ -195,7 +195,7 @@ def create_return(user_id, return_number, withdraw_id, department, reason, date_
                 cur.execute("SELECT withdraw_id FROM `withdraw` WHERE withdraw_id=%s AND status='Approved'", (wid,))
                 if not cur.fetchone():
                     return False, "Referenced RIS must be Approved."
-            except:
+            except Exception:
                 return False, "Invalid RIS reference."
         else:
             wid=None
@@ -204,7 +204,7 @@ def create_return(user_id, return_number, withdraw_id, department, reason, date_
         for it in items_list:
             try:
                 pid=int(it['product_id']); qty=int(it['returned_quantity']); cond=it.get('condition_status','Serviceable')
-            except:
+            except Exception:
                 return False, "Invalid item data."
             if qty<=0:
                 return False, "Returned quantity must be >0."
@@ -284,7 +284,7 @@ def create_return(user_id, return_number, withdraw_id, department, reason, date_
                 cur.execute(f"UPDATE products SET {STOCK_COL} = {STOCK_COL} + %s WHERE product_id=%s", (qty, pid))
                 try:
                     cur.execute("UPDATE products SET quantity = current_stock WHERE product_id=%s", (pid,))
-                except: pass
+                except Exception: pass
                 cur.execute(f"SELECT COALESCE({STOCK_COL},0) AS bal FROM products WHERE product_id=%s", (pid,))
                 bal=int(cur.fetchone()['bal'] or 0)
                 cur.execute("""
@@ -296,16 +296,16 @@ def create_return(user_id, return_number, withdraw_id, department, reason, date_
     except Exception as e:
         if conn:
             try: conn.rollback()
-            except: pass
+            except Exception: pass
         print(f"[create_return] {e}")
         return False, str(e)
     finally:
         if cur:
             try: cur.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 def get_all_returns(search_query="", status_filter="All", user_id=None,
                     date_from="", date_to=""):
@@ -359,10 +359,10 @@ def get_all_returns(search_query="", status_filter="All", user_id=None,
     finally:
         if cur:
             try: cur.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 def get_return_details(return_id):
     """One return slip for the view modal / print: (header, [lines]).
@@ -402,10 +402,10 @@ def get_return_details(return_id):
     finally:
         if cur:
             try: cur.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 def approve_return(return_id, admin_user_id):
     """Approve a Pending return: restock every line, log every line.
@@ -433,7 +433,7 @@ def approve_return(return_id, admin_user_id):
             cur.execute(f"UPDATE products SET {STOCK_COL} = {STOCK_COL} + %s WHERE product_id=%s", (qty, pid))
             try:
                 cur.execute("UPDATE products SET quantity = current_stock WHERE product_id=%s", (pid,))
-            except: pass
+            except Exception: pass
             cur.execute(f"SELECT COALESCE({STOCK_COL},0) AS bal FROM products WHERE product_id=%s", (pid,))
             bal=int(cur.fetchone()['bal'] or 0)
             ref_type = 'Return' if cond == 'Serviceable' else 'Return-Unserviceable'
@@ -447,16 +447,16 @@ def approve_return(return_id, admin_user_id):
     except Exception as e:
         if conn:
             try: conn.rollback()
-            except: pass
+            except Exception: pass
         print(f"[approve_return] {e}")
         return False, str(e)
     finally:
         if cur:
             try: cur.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 def reject_return(return_id, admin_user_id):
     """Reject a Pending return: status only, stock is never touched."""
@@ -477,15 +477,15 @@ def reject_return(return_id, admin_user_id):
     except Exception as e:
         if conn:
             try: conn.rollback()
-            except: pass
+            except Exception: pass
         return False, str(e)
     finally:
         if cur:
             try: cur.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 def update_return(return_id, department, reason, date_returned, items_list, user_id=None):
     """Edit a Pending return (v1: header fields + per-line qty/condition only).
@@ -523,7 +523,7 @@ def update_return(return_id, department, reason, date_returned, items_list, user
         for it in items_list:
             try:
                 pid=int(it['product_id']); qty=int(it['returned_quantity']); cond=it.get('condition_status','Serviceable')
-            except:
+            except Exception:
                 return False, "Invalid item data."
             if pid in seen:
                 return False, "Duplicate item in edit."
@@ -604,7 +604,7 @@ def update_return(return_id, department, reason, date_returned, items_list, user
                 cur.execute(f"UPDATE products SET {STOCK_COL} = {STOCK_COL} + %s WHERE product_id=%s", (qty, pid))
                 try:
                     cur.execute("UPDATE products SET quantity = current_stock WHERE product_id=%s", (pid,))
-                except: pass
+                except Exception: pass
                 cur.execute(f"SELECT COALESCE({STOCK_COL},0) AS bal FROM products WHERE product_id=%s", (pid,))
                 bal=int((cur.fetchone() or {}).get('bal') or 0)
                 cur.execute("""
@@ -616,16 +616,16 @@ def update_return(return_id, department, reason, date_returned, items_list, user
     except Exception as e:
         if conn:
             try: conn.rollback()
-            except: pass
+            except Exception: pass
         print(f"[update_return] {e}")
         return False, str(e)
     finally:
         if cur:
             try: cur.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 
 def delete_return(return_id):
@@ -663,7 +663,7 @@ def delete_return(return_id):
         if conn:
             try:
                 conn.rollback()
-            except:
+            except Exception:
                 pass
         print(f"[delete_return] {e}")
         return False, "error", str(e)
@@ -671,10 +671,10 @@ def delete_return(return_id):
         if cur:
             try:
                 cur.close()
-            except:
+            except Exception:
                 pass
         if conn:
             try:
                 conn.close()
-            except:
+            except Exception:
                 pass

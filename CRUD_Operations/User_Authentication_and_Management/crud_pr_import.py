@@ -28,8 +28,10 @@ CHANGE HERE
     * the product categories       -> `CATEGORIES`
 
 WATCH OUT
-    * One PR is created per fund Source, in first-seen order. Rows sharing a
-      fund are grouped together.
+    * The WHOLE FILE becomes ONE purchase request (same as the manual form);
+      every line keeps its own Source/Fund. The per-fund groups returned here
+      exist for the preview display only — the confirm route flattens them
+      into a single create_purchase_request() call.
     * The duplicate scan uses the same composite key as a typed PR: fund +
       item + category + unit + size + details. The same product on a different
       fund is NOT a duplicate.
@@ -46,6 +48,16 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 # match the categories your data layer and Settings page understand.
 CATEGORIES = ("Consumables", "Tools", "Equipment")
 _CATEGORY_MAP = {c.lower(): c for c in CATEGORIES}
+
+# Schema limits (see dev/maintenance/Database_Tables.py). Without these a
+# too-long cell passes the preview and only dies later inside the confirm
+# transaction as a raw database error the user cannot read.
+MAX_ROWS = 1000
+MAX_ITEM_NAME = 100
+MAX_UNIT = 20
+MAX_SIZE = 20
+MAX_FUND = 50
+MAX_PRICE = 99999999.99
 
 # CHANGE HERE: the alternative spreadsheet headings accepted for each column.
 # Matching ignores case and extra spaces. Add a spelling here if the office
@@ -105,7 +117,10 @@ def build_pr_template_bytes():
         for c, v in enumerate(row, start=1):
             cell = ws.cell(row=r, column=c, value=v)
             cell.border = border
-            if c in (3, 5):
+            if c == 3:
+                cell.number_format = "0"  # whole units only — never 19.00
+                cell.alignment = Alignment(horizontal="right")
+            elif c == 5:
                 cell.number_format = "#,##0.00"
                 cell.alignment = Alignment(horizontal="right")
     ws.freeze_panes = "A2"
@@ -136,7 +151,7 @@ def _clean_money(value):
 
 
 def _clean_qty(value):
-    """Whole units only (paper quirk: '19', '1,000'). Raises ValueError."""
+    """Whole units only, at least 1 (paper quirk: '19', '1,000'). Raises."""
     if value is None or (isinstance(value, str) and not value.strip()):
         raise ValueError("missing quantity")
     if isinstance(value, float):
@@ -150,8 +165,8 @@ def _clean_qty(value):
         num = int(float(txt)) if "." in txt else int(txt)
         if "." in txt and not float(txt).is_integer():
             raise ValueError("quantity must be whole units")
-    if num < 0:
-        raise ValueError("quantity must not be negative")
+    if num < 1:
+        raise ValueError("quantity must be at least 1")
     return num
 
 
@@ -168,6 +183,9 @@ def parse_pr_workbook(stream):
     rows = list(ws.iter_rows(values_only=True))
     if not rows:
         return [], [" the file is empty."]
+    if len(rows) - 1 > MAX_ROWS:
+        return [], [" the file has too many rows (%d). The maximum is %d."
+                    % (len(rows) - 1, MAX_ROWS)]
     col = {}
     for idx, cell in enumerate(rows[0]):
         key = _norm_header(cell)
@@ -194,29 +212,51 @@ def parse_pr_workbook(stream):
         if not name:
             errors.append("%s: missing Item name." % label)
             continue
+        if len(name) > MAX_ITEM_NAME:
+            errors.append("%s ('%s…'): Item name is too long (max %d characters)."
+                          % (label, name[:24], MAX_ITEM_NAME))
+            continue
         fund = _text("source")
         if not fund:
             errors.append("%s ('%s'): missing Source/Fund." % (label, name))
             continue
+        if len(fund) > MAX_FUND:
+            errors.append("%s ('%s'): Source/Fund is too long (max %d characters)."
+                          % (label, name, MAX_FUND))
+            continue
         try:
             qty = _clean_qty(_cell("quantity"))
         except (ValueError, TypeError, AttributeError):
-            errors.append("%s ('%s'): bad Quantity (whole units, 0 or more)." % (label, name))
+            errors.append("%s ('%s'): bad Quantity (whole units, 1 or more)." % (label, name))
             continue
         try:
             price = _clean_money(_cell("price"))
         except (ValueError, TypeError, AttributeError):
             errors.append("%s ('%s'): bad Price (number, 0 or more)." % (label, name))
             continue
+        if price > MAX_PRICE:
+            errors.append("%s ('%s'): Price is too large (max {:,.2f}).".format(MAX_PRICE)
+                          % (label, name))
+            continue
         cat = _CATEGORY_MAP.get(_text("category").lower())
         if not cat:
             errors.append("%s ('%s'): Category must be Consumables, Tools, or Equipment." % (label, name))
             continue
+        unit = _text("unit") or "pcs"
+        size = _text("size") or "N/A"
+        if len(unit) > MAX_UNIT:
+            errors.append("%s ('%s'): Unit is too long (max %d characters)."
+                          % (label, name, MAX_UNIT))
+            continue
+        if len(size) > MAX_SIZE:
+            errors.append("%s ('%s'): Size is too long (max %d characters)."
+                          % (label, name, MAX_SIZE))
+            continue
         items.append({
             "item_name": name,
             "category": cat,
-            "unit": _text("unit") or "pcs",
-            "size": _text("size") or "N/A",
+            "unit": unit,
+            "size": size,
             "details": _text("details"),
             "price": price,
             "quantity": qty,
@@ -259,8 +299,4 @@ def parse_pr_workbook(stream):
                 g_items.append(row)
         total = sum(r["price"] * r["quantity"] for r in g_items)
         groups.append({"fund": fund, "items": g_items, "total": round(total, 2)})
-    if not any(r["quantity"] > 0 for g in groups for r in g["items"]):
-        return [], ["Every row is 0 quantity — at least one row must be above 0."]
-    if errors:
-        return [], errors
     return groups, []

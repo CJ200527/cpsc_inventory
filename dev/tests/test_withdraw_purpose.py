@@ -179,7 +179,7 @@ class WithdrawSheetTests(unittest.TestCase):
     def test_the_sheets_are_cache_busted(self):
         for path in SHEETS:
             self.assertIn("_withdraw.css') }}?v=2", read(path), path.name)
-            self.assertIn("withdraw_logic.js') }}?v=2", read(path), path.name)
+            self.assertIn("withdraw_logic.js') }}?v=3", read(path), path.name)
 
     def test_the_sheets_stay_crlf(self):
         for path in SHEETS:

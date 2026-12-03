@@ -115,7 +115,6 @@ from crud_users import (
 )
 from crud_products import (
     get_all_products,
-    get_all_products_filtered,
     get_products_for_pr_picker,
     get_distinct_units,
     get_distinct_sizes,
@@ -140,7 +139,6 @@ from crud_pr import (
     get_pr_details,
     update_pr_status,
     set_po_status,
-    get_approved_prs_for_delivery,
     generate_pr_number,
     find_duplicate_pr_item,
     delete_purchase_request,
@@ -159,13 +157,8 @@ from crud_delivery import (
     get_delivery_details,
     approve_delivery,
     delete_delivery,
-    get_deliverable_prs,
     search_deliverable_prs,
     generate_iar_number,
-    create_iar,
-    get_all_iars,
-    get_iar_details,
-    approve_iar,
 )
 
 # --- IMPORTS FOR DELIVERY RECEIPT (DR) MODULE ---
@@ -3019,7 +3012,7 @@ def admin_add_product():
     try:
         price = float(price)
         if price < 0: raise ValueError
-    except:
+    except Exception:
         flash("Price must be a valid number (0 or more).", "error")
         return redirect(url_for(_redir, search=request.args.get("search","")))
     try:
@@ -3049,7 +3042,7 @@ def admin_update_product(target_id):
     try:
         price = float(price)
         if price < 0: raise ValueError
-    except:
+    except Exception:
         flash("Invalid price.", "error")
         return redirect(url_for(_redir, search=request.args.get("search","")))
     try:
@@ -4014,7 +4007,7 @@ def create_delivery_action():
 
     try:
         pr_id_int = int(pr_id)
-    except:
+    except Exception:
         flash("Invalid Purchase Request selected.", "error")
         return redirect(url_for("delivery_dashboard", tab="iar"))
 
@@ -4115,13 +4108,13 @@ def get_delivery_details_api(delivery_id):
 
     for it in items:
         try: it["price"] = float(it.get("price") or 0)
-        except: it["price"] = 0.0
+        except Exception: it["price"] = 0.0
         try: it["total_price"] = float(it.get("total_price") or 0)
-        except: it["total_price"] = 0.0
+        except Exception: it["total_price"] = 0.0
         try: it["ordered_quantity"] = int(it.get("ordered_quantity") or 0)
-        except: it["ordered_quantity"] = 0
+        except Exception: it["ordered_quantity"] = 0
         try: it["received_quantity"] = int(it.get("received_quantity") or 0)
-        except: it["received_quantity"] = 0
+        except Exception: it["received_quantity"] = 0
 
     return {"header": header, "items": items}
 
@@ -4904,17 +4897,17 @@ def get_withdrawal_details_api(withdraw_id):
         return {"error":"Withdrawal not found"}, 404
     try:
         header["date_requested"]=header["date_requested"].strftime("%Y-%m-%d %H:%M:%S") if hasattr(header["date_requested"],"strftime") else str(header["date_requested"] or "")
-    except: header["date_requested"]=str(header.get("date_requested",""))
+    except Exception: header["date_requested"]=str(header.get("date_requested",""))
     try:
         header["date_issued"]=header["date_issued"].strftime("%Y-%m-%d %H:%M:%S") if header.get("date_issued") and hasattr(header["date_issued"],"strftime") else str(header.get("date_issued") or "")
-    except: header["date_issued"]=str(header.get("date_issued",""))
+    except Exception: header["date_issued"]=str(header.get("date_issued",""))
     for it in items:
         try: it["unit_price"]=float(it.get("unit_price") or 0)
-        except: it["unit_price"]=0.0
+        except Exception: it["unit_price"]=0.0
         try: it["total_price"]=float(it.get("total_price") or 0)
-        except: it["total_price"]=0.0
+        except Exception: it["total_price"]=0.0
         try: it["quantity"]=int(it.get("quantity") or 0)
-        except: it["quantity"]=0
+        except Exception: it["quantity"]=0
     return {"header":header,"items":items}
 
 # --- PRINT ROUTE: Stock Issuance / Withdrawal Slip (any status, incl. Pending) ---
@@ -5308,10 +5301,10 @@ def get_returnable_items_api(withdraw_id):
     finally:
         if cur:
             try: cur.close()
-            except: pass
+            except Exception: pass
         if conn:
             try: conn.close()
-            except: pass
+            except Exception: pass
 
 @app.route("/returns/details/<int:return_id>")
 def get_return_details_api(return_id):
@@ -5323,14 +5316,14 @@ def get_return_details_api(return_id):
         return {"error":"Return not found"}, 404
     try:
         header["date_returned"]=header["date_returned"].strftime("%Y-%m-%d %H:%M:%S") if hasattr(header["date_returned"],"strftime") else str(header["date_returned"] or "")
-    except: header["date_returned"]=str(header.get("date_returned",""))
+    except Exception: header["date_returned"]=str(header.get("date_returned",""))
     for it in items:
         try: it["unit_price"]=float(it.get("unit_price") or 0)
-        except: it["unit_price"]=0.0
+        except Exception: it["unit_price"]=0.0
         try: it["total_price"]=float(it.get("total_price") or 0)
-        except: it["total_price"]=0.0
+        except Exception: it["total_price"]=0.0
         try: it["returned_quantity"]=int(it.get("returned_quantity") or it.get("quantity") or 0)
-        except: it["returned_quantity"]=0
+        except Exception: it["returned_quantity"]=0
     return {"header":header,"items":items}
 
 @app.route("/returns/approve/<int:return_id>", methods=["POST"])
@@ -5577,9 +5570,13 @@ def _too_large(err):
 @app.route("/admin/settings", methods=["GET", "POST"])
 def admin_settings():
     """Render Settings (Admin sees System Settings plus Profile)."""
+    # A Staff user must land on a page they can actually use: their own
+    # profile-only sheet. Sending them to admin_dashboard (an Admin-only
+    # page) bounced the chain to /login and read as an unintended logout.
+    # Anonymous visitors go straight to the login page.
     if session.get("role") != "Admin":
         flash("Admin required.", "error")
-        return redirect(url_for("admin_dashboard"))
+        return redirect(_settings_home() if "user_id" in session else url_for("login"))
     if request.method == "POST":
         data = {k: request.form[k] for k in _SETTINGS_WRITABLE_KEYS if k in request.form}
         # Unchecked checkboxes submit nothing — coerce the toggle explicitly
@@ -5757,9 +5754,21 @@ def pr_import():
     return redirect(url_for("pr_management"))
 
 
-# One-shot split-preview store: token -> {user_id, date_requested, groups}.
-# Confirm pops the token, so refresh/resubmit can never double-create.
+# One-shot split-preview store: token -> {user_id, date_requested, groups,
+# created_at}. Confirm pops the token, so refresh/resubmit can never
+# double-create; tokens older than the TTL are pruned so an abandoned preview
+# never sits in memory for the life of the process.
 _PR_IMPORT_PREVIEWS = {}
+_PR_IMPORT_PREVIEW_TTL = 15 * 60  # seconds a preview may wait before Confirm
+
+
+def _prune_import_previews(now=None):
+    """Drop stale preview tokens (memory only; a restart clears them anyway)."""
+    now = time.time() if now is None else now
+    stale = [t for t, v in _PR_IMPORT_PREVIEWS.items()
+             if now - float(v.get("created_at") or 0) > _PR_IMPORT_PREVIEW_TTL]
+    for token in stale:
+        _PR_IMPORT_PREVIEWS.pop(token, None)
 
 
 def _valid_import_date(raw):
@@ -5780,27 +5789,31 @@ def _valid_import_date(raw):
 def pr_import_upload():
     """Fetch-driven upload (no redirect, no flashes — JSON only).
     The dashboard stays put; pr_logic.js renders groups/errors into modals.
-    Native submit lives only on the confirm step (flash-safe)."""
+    Native submit lives only on the confirm step (flash-safe).
+    Client-input failures answer 4xx (401 session / 413 too large / 400 the
+    rest) so the audit trail reads Blocked instead of Done."""
     if "user_id" not in session:
         return jsonify({"ok": False, "errors": ["Session expired — log in again."]}), 401
+    _prune_import_previews()
     if (request.content_length or 0) > 5 * 1024 * 1024:
-        return jsonify({"ok": False, "errors": ["File too large (5 MB limit)."]})
+        return jsonify({"ok": False, "errors": ["File too large (5 MB limit)."]}), 413
     upload = request.files.get("import_file")
     if upload is None or not (upload.filename or "").strip():
-        return jsonify({"ok": False, "errors": ["Choose an .xlsx file first."]})
+        return jsonify({"ok": False, "errors": ["Choose an .xlsx file first."]}), 400
     if not upload.filename.lower().endswith((".xlsx", ".xlsm")):
-        return jsonify({"ok": False, "errors": ["Excel files only (.xlsx)."]})
+        return jsonify({"ok": False, "errors": ["Excel files only (.xlsx)."]}), 400
     date_requested, date_err = _valid_import_date(request.form.get("date_requested", ""))
     if date_err:
-        return jsonify({"ok": False, "errors": [date_err]})
+        return jsonify({"ok": False, "errors": [date_err]}), 400
     groups, errors = parse_pr_workbook(upload.stream)
     if errors:
-        return jsonify({"ok": False, "errors": errors[:12]})
+        return jsonify({"ok": False, "errors": errors[:12]}), 400
     token = secrets.token_hex(8)
     _PR_IMPORT_PREVIEWS[token] = {
         "user_id": session.get("user_id"),
         "date_requested": date_requested,
         "groups": groups,
+        "created_at": time.time(),
     }
     return jsonify({
         "ok": True,
@@ -5813,10 +5826,11 @@ def pr_import_upload():
 
 @app.route("/pr/import/confirm", methods=["POST"])
 def pr_import_confirm():
-    """Create the PRs from the validated import preview."""
+    """Create the ONE purchase request from the validated import preview."""
     if "user_id" not in session:
         flash("Please log in to access Purchase Requests.", "error")
         return redirect(url_for("login"))
+    _prune_import_previews()
     token = (request.form.get("preview_token") or "").strip()
     preview = _PR_IMPORT_PREVIEWS.pop(token, None)
     if not preview or preview.get("user_id") != session.get("user_id"):

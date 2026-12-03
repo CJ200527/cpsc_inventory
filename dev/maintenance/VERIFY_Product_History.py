@@ -184,9 +184,12 @@ for key in FLOW_LABELS:
     check("admin ?flow=%s renders" % key, status == 200, status)
     check("admin ?flow=%s keeps exactly the products with that history" % key,
           sorted(shown) == expected, "shown=%s expected=%s" % (shown, expected))
-    check("admin ?flow=%s narrows the list" % key,
-          len(shown) < len(full_ids) or not full_ids,
-          "%d of %d" % (len(shown), len(full_ids)))
+    # Narrowing is only observable when SOME listed product lacks that flow;
+    # on a dataset where every product was delivered the filter correctly
+    # keeps all rows, and the exact-set check above is the real assertion.
+    check("admin ?flow=%s narrows the list when history allows" % key,
+          len(shown) < len(full_ids) or not full_ids or len(expected) == len(full_ids),
+          "%d of %d (expected-set %d)" % (len(shown), len(full_ids), len(expected)))
     check("admin ?flow=%s names its scope in the chip" % key,
           FLOW_LABELS[key] in page)
     check("admin ?flow=%s carries the flow into its print link" % key,

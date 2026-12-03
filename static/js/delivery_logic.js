@@ -121,7 +121,10 @@
         }
         function openReceiveModal(){
             document.getElementById('receive-modal').classList.remove('hidden');
-            const d=iarDateInput('#receive-modal'); if(d && !d.value) d.valueAsDate=new Date(); if(d && !d.max) d.max=todayLocal();
+            /* Default to the LOCAL today, never valueAsDate (UTC) — before 08:00
+               PH time UTC is still yesterday, so the box would pre-fill the
+               wrong day. */
+            const d=iarDateInput('#receive-modal'); if(d && !d.value) d.value=todayLocal(); if(d && !d.max) d.max=todayLocal();
             const pd=document.querySelector('#receive-form input[name="po_date"]'); if(pd && !pd.max) pd.max=todayLocal();
             const tot=document.getElementById('delivery-total-price'); if(tot) tot.innerText='₱ 0.00';
             // Auto-generated IAR number (readonly, yearly IAR-YYYY-001).
