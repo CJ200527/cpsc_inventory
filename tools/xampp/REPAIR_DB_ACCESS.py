@@ -9,10 +9,10 @@ stop damages MariaDB's Aria grant tables (notably mysql.db, which holds the
 per-database grants), and a damaged grant row is what produces 1044.
 
 What --commit does:
-  1. backs up every mysql.* grant-table file to maintenance/backups/ first,
+  1. backs up every mysql.* grant-table file to tools/db/backups/ first,
   2. runs REPAIR TABLE on each damaged grant table and FLUSH PRIVILEGES,
   3. re-checks them,
-  4. re-provisions cpsc_app (maintenance\\SETUP_APP_DB_USER.py) when its grant
+  4. re-provisions cpsc_app (tools\\db\\SETUP_APP_DB_USER.py) when its grant
      is missing or the app login still fails,
   5. proves the app account can log in before it reports success.
 
@@ -87,7 +87,7 @@ def app_login_works():
 
 
 def backup_files(data_dir, stamp):
-    target = os.path.join(BASE_DIR, "dev", "maintenance", "backups", f"sys_repair_{stamp}")
+    target = os.path.join(BASE_DIR, "tools", "db", "backups", f"sys_repair_{stamp}")
     os.makedirs(target, exist_ok=True)
     copied = 0
     for table in GRANT_TABLES + UNTOUCHED_TABLES:
@@ -100,7 +100,7 @@ def backup_files(data_dir, stamp):
 
 
 def run_setup_script():
-    script = os.path.join(BASE_DIR, "dev", "maintenance", "SETUP_APP_DB_USER.py")
+    script = os.path.join(BASE_DIR, "tools", "db", "SETUP_APP_DB_USER.py")
     print("[repair] re-provisioning the app account ...")
     result = subprocess.run([sys.executable, script], cwd=BASE_DIR,
                             capture_output=True, text=True, timeout=180)

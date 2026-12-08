@@ -66,22 +66,6 @@ function switchIarTab(which){
     /* The sticky-table script measured both hosts while one was hidden, so a
        resize pass is what re-attaches the mirror to the panel just shown. */
     try{ window.dispatchEvent(new Event('resize')); }catch(e){}
-    placeIarAuditButton(showDR ? 'dr' : 'iar');
-}
-
-/* The module audit entry is ONE node for the whole page; it follows the
-   visible tab so it can sit immediately before the filter funnel, exactly
-   like every other module page's toolbar. */
-function placeIarAuditButton(which){
-    var btn = document.getElementById('iar-audit-btn');
-    var panel = document.getElementById(which === 'iar' ? 'iar-tab-iar' : 'iar-tab-dr');
-    if(!btn || !panel) return;
-    var host = panel.querySelector('.filter-controls');
-    if(!host) return;
-    var wrap = host.querySelector('.filter-wrap');
-    if(wrap){ host.insertBefore(btn, wrap); }
-    else if(host.firstChild){ host.insertBefore(btn, host.firstChild); }
-    else { host.appendChild(btn); }
 }
 
 /* ---- DR smart PR dropdown --------------------------------------------- */
@@ -591,15 +575,3 @@ function editDelivery(deliveryId){
     }
 })();
 
-/* Place the audit entry in the tab the server rendered as active. */
-(function(){
-    function place(){
-        var iar = document.getElementById('iar-tab-iar');
-        placeIarAuditButton(iar && !iar.classList.contains('hidden') ? 'iar' : 'dr');
-    }
-    if(document.readyState === 'loading'){
-        document.addEventListener('DOMContentLoaded', place);
-    } else {
-        place();
-    }
-})();

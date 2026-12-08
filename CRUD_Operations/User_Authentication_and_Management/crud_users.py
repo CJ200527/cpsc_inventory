@@ -543,9 +543,8 @@ def ensure_user_profile_columns():
 
     `profile_picture` holds the stored avatar FILE NAME (never a path, never a
     blob) relative to static/uploads/avatars/. Empty string means "no photo —
-    render the initials circle". Existing databases get the column via ALTER;
-    a fresh build already has it from maintenance/Database_Tables.py. Never
-    destructive, never re-runs the ALTER once the column exists.
+    render the initials circle". Existing databases get the column via ALTER
+    on startup. Never destructive, never re-runs the ALTER once it exists.
     """
     conn = None
     cursor = None

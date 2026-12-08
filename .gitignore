@@ -7,12 +7,9 @@ __pycache__/
 # Per-install runtime secrets (session signing key, local DB credentials).
 instance/
 
-# Database dumps produced by the demo-seed / wipe tooling - never commit data.
-dev/maintenance/backups/
+# Database dumps and grant-table backups - never commit data.
+tools/db/backups/
 *.sql
-
-# Runtime state of the demo-seed tooling (rollback watermarks). Never committed.
-dev/maintenance/demo_seed_manifest.json
 
 # Self-service profile photos: runtime user data, never committed.
 static/uploads/avatars/*

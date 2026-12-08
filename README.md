@@ -27,11 +27,9 @@ journey**.
    python -m pip install flask mysql-connector-python openpyxl Pillow waitress
    ```
 
-3. Create the database tables (safe to run again at any time):
-
-   ```bat
-   python dev\maintenance\Database_Tables.py
-   ```
+3. The database is already installed on this machine. A fresh machine
+   rebuilds it from a dump (see **§5 → Backups**); there is no table-creation
+   script in the clean project tree.
 
 ### Every time you want to use the system
 
@@ -48,7 +46,7 @@ Then open:
 
 | Username | Role |
 |---|---|
-| `admin` | Admin — approves accounts, PRs, withdrawals, returns; sees the audit log |
+| `admin` | Admin — approves accounts, PRs, withdrawals, returns; opens any user's profile + history |
 | `Staff` | Staff — raises records; shared workspace with other staff |
 | `Cj` | Admin account on this machine |
 
@@ -76,7 +74,6 @@ python scripts\stop_local.py
 | Stock Inventory | Full ledger, product history, stock movements | Same |
 | Products | Add / edit / delete the catalog | View and add |
 | Users | Approve, reject, deactivate accounts | — |
-| Audit Log | Full log of every action | — (only the per-module activity button) |
 | Settings | Profile + system thresholds | Profile only |
 
 ---
@@ -190,13 +187,15 @@ has stock; other Pending slips count against the same stock, so the same unit
 cannot be promised twice. Older slips that are linked to a Withdraw (RIS) stay
 in history unchanged and keep their original "back to stock" behaviour.
 
-### Throughout — Reports and Audit
+### Throughout — Reports and Account History
 
 - **Reports** (`/reports`) has six read-only registers (PR, IAR, Withdraw,
   Return, Inventory, Stock Movements) with period filters, print sheets, CSV
   export and a record lookup ("dossier") by number.
-- **Audit Log** (`/admin/audit`) is append-only: every save, approval, delete
-  and sign-in is written there with a plain-English label.
+- **Account history** lives inside the Users page: click a USR code and the
+  profile pop-up lists that account's activity. The old standalone Audit Log
+  page was removed; the recorder behind it still runs, so this history keeps
+  growing.
 - **Dashboard** answers "what do I need to buy, and what is moving?" — stock
   health, low-stock watchlist, stock in/out chart, top items used.
 
@@ -214,8 +213,7 @@ in history unchanged and keep their original "back to stock" behaviour.
 | Stock Inventory | `/inventory` · `/admin/inventory` | Live stock, delivered/withdrawn/returned counts, clickable PRD codes open a product-history window. **Only products that arrived on an accepted IAR are listed** — a catalog entry stays invisible here until its first delivery is approved |
 | Products | `/staff/products` · `/admin/products` | The master catalog (unit, size, price, reorder level) |
 | Reports | `/reports` | Six registers, print, CSV, record lookup, comparison |
-| Users | `/admin/users` | Five account states: Pending, Active, Rejected, Deactivated |
-| Audit Log | `/admin/audit` | The full, filterable, read-only log |
+| Users | `/admin/users` | Five account states: Pending, Active, Rejected, Deactivated; click a USR code for the profile + history pop-up |
 | Settings | `/staff/settings` · `/admin/settings` | Profile, avatar, password, dark mode (Admin also: stock thresholds) |
 
 Every list page shares the same habits: KPI cards that filter the table, a
@@ -237,7 +235,6 @@ Run all of these from the project folder.
 | Start (stops the old copy first) | `python scripts\start_local.py` |
 | Stop | `python scripts\stop_local.py` |
 | Production-style run | `python scripts\run_production.py` |
-| Run the test suite (offline) | `python -m unittest discover -s dev\tests` |
 
 ### The database (XAMPP / MySQL)
 
@@ -247,39 +244,25 @@ Run all of these from the project folder.
 | Stop MySQL cleanly | `python tools\xampp\stop_mysql.py` |
 | Health report (read-only) | `python tools\xampp\CHECK_SYSTEM.py` |
 | Repair a "1044 Access denied" | `python tools\xampp\REPAIR_DB_ACCESS.py` then add `--commit` |
-| Recreate the app's DB account | `python maintenance\SETUP_APP_DB_USER.py` |
-| Create/upgrade tables | `python maintenance\Database_Tables.py` |
+| Recreate the app's DB account | `python tools\db\SETUP_APP_DB_USER.py` |
 
-`tools\xampp\` is the folder for **XAMPP problems only**. See
-`tools\xampp\README.md` for when to use each one.
-
-### Data maintenance
-
-| What | Command |
-|---|---|
-| Plain-English data check | `python tools\xampp\CHECK_SYSTEM.py` |
-| Wipe records, keep users + products | `python maintenance\PR_Delivery_Inventory_Withdraw_Return_Record_Clean.py` |
-| Full reset (also clears products) | `python maintenance\Database_Cleanup.py` |
-| Plant demo history (Jan 2025 → today) | `python maintenance\SEED_Dashboard_Demo_Data.py` |
-| Remove that demo history | `python maintenance\UNSEED_Dashboard_Demo_Data.py` |
-| Remove demo accounts | `python maintenance\UNSEED_Demo_Users.py --commit` |
-
-> **Before a demo or defense:** run `UNSEED_Dashboard_Demo_Data.py` so the
-> audience sees your own records, not planted ones.
+`tools\xampp\` is the folder for **XAMPP problems only**; `tools\db\` holds the
+one database-provisioning script. See `tools\xampp\README.md` and
+`tools\db\README.md` for when to use each one.
 
 ### Backups
 
-Dumps live in `maintenance\backups\` and are **never committed** (they are
+Dumps live in `tools\db\backups\` and are **never committed** (they are
 gitignored). To take one:
 
 ```bat
-"C:\xampp\mysql\bin\mysqldump.exe" -u root --databases production_inventory_db --routines --single-transaction --default-character-set=utf8mb4 --result-file=maintenance\backups\cpsc_inventory_%DATE%.sql
+"C:\xampp\mysql\bin\mysqldump.exe" -u root --databases production_inventory_db --routines --single-transaction --default-character-set=utf8mb4 --result-file=tools\db\backups\cpsc_inventory_%DATE%.sql
 ```
 
 To restore a dump (this overwrites the live tables):
 
 ```bat
-"C:\xampp\mysql\bin\mysql.exe" -u root production_inventory_db < maintenance\backups\YOUR_FILE.sql
+"C:\xampp\mysql\bin\mysql.exe" -u root production_inventory_db < tools\db\backups\YOUR_FILE.sql
 ```
 
 ---
@@ -290,7 +273,7 @@ To restore a dump (this overwrites the live tables):
 |---|---|---|
 | Login page: *"Database connection failed"* | The app cannot reach MySQL, or the app account is missing | Start MySQL in XAMPP; if it is already running, run `python tools\xampp\CHECK_SYSTEM.py` |
 | Login page: *"1044 Access denied … lost its permission"* | MySQL is fine, but its grant table was damaged by an unclean shutdown | `python tools\xampp\REPAIR_DB_ACCESS.py --commit`, then restart the app |
-| …*"1045 Access denied"* | The app account's password no longer matches | `python maintenance\SETUP_APP_DB_USER.py`, then restart the app |
+| …*"1045 Access denied"* | The app account's password no longer matches | `python tools\db\SETUP_APP_DB_USER.py`, then restart the app |
 | …*"Cannot reach MySQL"* (2002/2003) | MySQL is not running | Start it (XAMPP panel or `tools\xampp\start_mysql.py`) |
 | MySQL will not start from the XAMPP panel | Leftover files from a failed start block it | `python tools\xampp\start_mysql.py` (it moves them aside) |
 | Port 5000 already in use | An old server is still running | `python scripts\stop_local.py`, then start again |
@@ -339,7 +322,7 @@ CPSC INVENTORY FRESH/
 │   ├── crud_settings.py         ← stock thresholds
 │   ├── crud_notifications.py    ← bell counts
 │   ├── crud_reports.py          ← registers, dossier, comparison
-│   ├── crud_audit.py            ← append-only audit log
+│   ├── crud_audit.py            ← hidden activity recorder (feeds the user profile history)
 │   └── crud_pr_import.py        ← Excel import (validates everything first)
 │
 ├── Templates/             ← every page (Jinja, CRLF line endings)
@@ -358,9 +341,9 @@ CPSC INVENTORY FRESH/
 │   ├── CHECK_SYSTEM.py
 │   └── REPAIR_DB_ACCESS.py
 │
-├── dev/                   ← development-side tooling (not needed to run the app)
-│   ├── maintenance/       ← table setup, seed/wipe, verifier scripts, backups/
-│   └── tests/             ← stdlib unittest suite (no internet needed)
+├── tools/db/              ← database provisioning (see its README)
+│   ├── SETUP_APP_DB_USER.py  ← create/rotate the cpsc_app MySQL account
+│   └── backups/           ← grant-table backups + dumps (gitignored)
 ├── instance/              ← secret key + DB config (gitignored — never commit)
 └── logs/                  ← rotating log (gitignored)
 ```
@@ -386,10 +369,11 @@ in `AGENTS.md`; `CODE_GUIDE.md` explains where to edit.
    `current_stock`.
 5. **Edit templates with an editor, not PowerShell.** PowerShell round-trips
    destroy the UTF-8 characters (`₱`, `—`) and the CRLF line endings.
-6. **Run the tests before you commit.** `python -m unittest discover -s dev\tests`
-   must end with `OK`.
+6. **Verify before you call it done.** Compile what you touched
+   (`python -m py_compile App.py core\db.py`), restart the app, and click
+   through the screen you changed.
 7. **Never commit secrets or data:** `instance/`, `logs/`,
-   `dev/maintenance/backups/`, `static/uploads/avatars/` and `*.sql` are
+   `tools/db/backups/`, `static/uploads/avatars/` and `*.sql` are
    gitignored on purpose.
 8. **Restart after Python or template edits.** Jinja caches templates when
    debug is off, so an edit can look like it "did nothing".
@@ -414,5 +398,4 @@ in `AGENTS.md`; `CODE_GUIDE.md` explains where to edit.
   accessed by a limited account `cpsc_app` (not root).
 - **Vanilla ES5 JavaScript** — small files, one per page, no build step.
 - **Chart.js 4.4.1** — vendored locally, so the app works with no internet.
-- **stdlib `unittest`** — the whole test suite runs offline.
 - **Waitress** — optional production server (`scripts\run_production.py`).

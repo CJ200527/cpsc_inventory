@@ -308,7 +308,7 @@ empty, so the Designer opens blank.
 **Does it keep the app working?** **Not without extra steps.** A factory
 `mysql` schema means: `root` password back to blank (fine), but both
 `cpsc_app` and `pma` accounts are gone → the app login fails until you run
-`python dev/maintenance/SETUP_APP_DB_USER.py` and re-grant `pma`.
+`python tools/db/SETUP_APP_DB_USER.py` and re-grant `pma`.
 
 **Is it mechanically clean?** Not as written: old `ibdata1` next to the
 factory's fresh `ib_logfile0/1` is a log-sequence mismatch — the same
@@ -319,7 +319,7 @@ factory's fresh `ib_logfile0/1` is a log-sequence mismatch — the same
 1. Copy `data\phpmyadmin` from `old_data` into the new `data` too (keeps ERD).
 2. Copy `ibdata1` **and** `ib_logfile0` **and** `ib_logfile1` together
    (keeps the log consistent with the data).
-3. Start MySQL, then re-run `python dev/maintenance/SETUP_APP_DB_USER.py`,
+3. Start MySQL, then re-run `python tools/db/SETUP_APP_DB_USER.py`,
    then the GRANT block from the companion guide (restores `cpsc_app` +
    `pma`).
 4. Verify with the same five SQL checks as §7.
@@ -357,5 +357,5 @@ Tools if you prefer scripts (VS Code terminal, from the project folder):
 - `python tools\xampp\start_mysql.py` — starts MySQL with XAMPP's config
 - `python tools\xampp\stop_mysql.py` — clean stop
 - `python tools\xampp\CHECK_SYSTEM.py` — health report
-- `python dev\maintenance\SETUP_APP_DB_USER.py` — recreates `cpsc_app`
+- `python tools\db\SETUP_APP_DB_USER.py` — recreates `cpsc_app`
   if the account itself is ever lost (rotates its password)

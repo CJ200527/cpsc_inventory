@@ -57,9 +57,8 @@
     <script src="{{ url_for('static', filename='js/action-icons.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
     <script src="{{ url_for('static', filename='js/kpi-icons.js') }}"></script>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/module_audit.css') }}?v=4">
     <!-- DARK MODE (Admin only; inert unless html[data-theme="dark"]) -->
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/dark-theme.css') }}?v=15">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dark-theme.css') }}?v=16">
 </head>
 <body>
     <div id="toast-container" class="toast-container">
@@ -100,7 +99,6 @@
                 <a href="{{ url_for('admin_products') }}" class="nav-btn nav-sec-stocks"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-product"/></svg></span><span>Product</span></a>
                 <a href="{{ url_for('reports_hub') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-reports"/></svg></span><span>Reports</span></a>
                 <a href="{{ url_for('admin_users') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-users"/></svg></span><span>Users</span></a>
-                <a href="{{ url_for('admin_audit_log') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#i-clock"/></svg></span><span>Audit Log</span></a>
                 <a href="{{ url_for('admin_settings') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-settings"/></svg></span><span>Settings</span></a>
             </div>
         </div>
@@ -147,9 +145,7 @@
             {# ---- VIEW TABS: Deliveries (DR) first, then Acceptance (IAR).
                  The DR records what the supply office handed over; the IAR
                  accepts it. Switching is JS-only and rewrites ?tab=. ---- #}
-            {# ---- Page toolbar: the two views. The module audit entry sits in the
-                   active tab's filter row (moved by delivery_receipt_logic.js),
-                   so it reads like every other module page. ---- #}
+            {# ---- Page toolbar: the two views. ---- #}
             <div class="iar-toolbar">
                 <div class="iar-tabs" role="tablist" aria-label="Receive module views">
                 <button type="button" class="iar-tab{% if active_tab == 'dr' %} btn-add-primary{% else %} icon-btn{% endif %}" id="iar-tab-btn-dr" role="tab" aria-selected="{{ 'true' if active_tab == 'dr' else 'false' }}" aria-controls="iar-tab-dr" onclick="switchIarTab('dr')">Deliveries</button>
@@ -218,7 +214,6 @@
                         <a href="{{ url_for('delivery_dashboard', tab='dr') }}" class="btn-action btn-view" title="Refresh"><svg class="act-icon" aria-hidden="true"><use href="#i-refresh"/></svg></a>
                     </form>
                     <div class="filter-controls">
-                        <button type="button" class="btn-action btn-audit" id="iar-audit-btn" data-audit-open="iar" title="Audit trail for this module" aria-label="Audit trail for this module"><svg class="act-icon" aria-hidden="true"><use href="#i-clock"/></svg></button>
                         <div class="filter-wrap">
                             <button type="button" class="btn-action btn-view filter-btn" title="Filters" aria-expanded="false" aria-label="Filters"><svg class="act-icon" aria-hidden="true"><use href="#i-filter"/></svg>{% if dr_filter_count %}{% if dr_pager and dr_pager.total %}<span class="filter-count">{{ dr_pager.total }}</span>{% else %}<span class="filter-dot"></span>{% endif %}{% endif %}</button>
                             <div class="filter-panel">
@@ -396,7 +391,7 @@
                     <button type="submit" class="icon-btn">Search</button>
                     <a href="{{ url_for('delivery_dashboard', tab='iar') }}" class="btn-action btn-view" title="Refresh"><svg class="act-icon" aria-hidden="true"><use href="#i-refresh"/></svg></a>
                 </form>
-                {# ---- TOOLBAR: search box, filter funnel, Audit log button, Print ---- #}
+                {# ---- TOOLBAR: search box, filter funnel, Print ---- #}
                 <div class="filter-controls">
                     <div class="filter-wrap">
                         <button type="button" class="btn-action btn-view filter-btn" title="Filters" aria-expanded="false" aria-label="Filters"><svg class="act-icon" aria-hidden="true"><use href="#i-filter"/></svg>{% if active_filter_count %}{% if pager and pager.total %}<span class="filter-count">{{ pager.total }}</span>{% else %}<span class="filter-dot"></span>{% endif %}{% endif %}</button>
@@ -913,10 +908,8 @@
     <script src="{{ url_for('static', filename='js/ui_helpers.js') }}?v=6"></script>
     <script src="{{ url_for('static', filename='js/filter-panel.js') }}?v=5"></script>
     <script src="{{ url_for('static', filename='js/delivery_logic.js') }}?v=12"></script>
-    <script src="{{ url_for('static', filename='js/delivery_receipt_logic.js') }}?v=5"></script>
+    <script src="{{ url_for('static', filename='js/delivery_receipt_logic.js') }}?v=6"></script>
 
-    {% include "_module_audit_modal.html" %}
-    <script src="{{ url_for('static', filename='js/module_audit.js') }}?v=1"></script>
     <script src="{{ url_for('static', filename='js/theme.js') }}?v=1"></script>
     <script src="{{ url_for('static', filename='js/table_sticky_scroll.js') }}?v=1"></script>
 </body>

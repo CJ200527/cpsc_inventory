@@ -1,10 +1,12 @@
 /* user_management.css — extracted from Templates/Admin Dashboards/user_management.html (verbatim, zero visual change). */
 
 /* ---------------------------------------------------------------------------
-   STUDY NOTES — the Users page and the Admin Audit Log page (they share the same chrome).
-   Linked by: user_management.html and admin_audit_log.html
+   STUDY NOTES — the Users page (and the profile pop-up it hosts).
+   Linked by: user_management.html
    CHANGE HERE: the users table column widths and the pending/rejected badge colours.
-   WATCH OUT:   The Users page has no audit modal on purpose; do not add trigger styling here.
+   WATCH OUT:   The profile pop-up's History column reuses the `.audit-plain` /
+                `.audit-mono` / `.audit-tech` classes defined at the bottom —
+                keep them even though the Audit Log pages were removed.
    --------------------------------------------------------------------------- */
 
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: sans-serif; }

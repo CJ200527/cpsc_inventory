@@ -18,8 +18,8 @@ It does NOT grant DROP, GRANT OPTION, FILE, SUPER or any global privilege, and
 does not modify users, products or transaction rows.
 
 Usage:
-    python maintenance\\SETUP_APP_DB_USER.py
-    python maintenance\\SETUP_APP_DB_USER.py --revert    # remove config, drop the user
+    python tools\\db\\SETUP_APP_DB_USER.py
+    python tools\\db\\SETUP_APP_DB_USER.py --revert    # remove config, drop the user
 
 Environment overrides:
     DB_ROOT_USER / DB_ROOT_PASSWORD   admin credentials used to provision

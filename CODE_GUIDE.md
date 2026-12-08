@@ -72,8 +72,8 @@ Three layers you will keep meeting:
 | **Presentation** | `Templates/`, `static/css/`, `static/js/` | HTML structure, styling and browser behaviour. |
 
 Support code: `core/` (connection pool, logging, pagination, report registry,
-CSV). App launchers: `scripts/`. MySQL rescue kit: `tools/xampp/`. One-off
-maintenance scripts: `dev/maintenance/`. Automated tests: `dev/tests/`.
+CSV). App launchers: `scripts/`. MySQL rescue kit: `tools/xampp/`. Database
+provisioning: `tools/db/`.
 
 ---
 
@@ -107,14 +107,14 @@ CPSC INVENTORY FRESH/
 │   ├── crud_settings.py       ← thresholds / system settings
 │   ├── crud_notifications.py  ← bell counts (TTL cache)
 │   ├── crud_reports.py        ← report queries, dossier, comparison
-│   ├── crud_audit.py          ← append-only audit_log reads/writes
+│   ├── crud_audit.py          ← HIDDEN recorder: audit_log writes + the Users profile History reads
 │   └── crud_pr_import.py      ← Excel import (validate-first)
 │
 ├── Templates/
 │   ├── LogIn and Registration/    ← Loginpage.html, forgot_password.html
-│   ├── Admin Dashboards/          ← the 14 Admin sheets
+│   ├── Admin Dashboards/          ← the 13 Admin sheets
 │   ├── Staff Dashboards/          ← the 12 Staff sheets
-│   ├── _*.html                    ← shared partials (pager, audit modal, …)
+│   ├── _*.html                    ← shared partials (pager, compare body, stock-movement body)
 │   ├── *_print.html               ← standalone paper sheets (no sprite JS)
 │   └── errors/error_page.html     ← 403 / 404 / 500
 │
@@ -133,9 +133,9 @@ CPSC INVENTORY FRESH/
 │   ├── stop_mysql.py          ← stop cleanly and PROVE it
 │   ├── CHECK_SYSTEM.py        ← read-only 6-section health report
 │   └── REPAIR_DB_ACCESS.py    ← repair the 1044 grant damage
-├── dev/                       ← development-side tooling
-│   ├── maintenance/           ← table setup / seed / cleanup / verifier scripts
-│   └── tests/                 ← stdlib unittest suite (offline, no pytest)
+├── tools/db/                  ← database provisioning (see its README)
+│   ├── SETUP_APP_DB_USER.py   ← create/rotate the cpsc_app account
+│   └── backups/               ← grant-table backups + dumps (gitignored)
 ├── instance/                  ← secret_key + db_config.json (gitignored)
 └── logs/                      ← rotating app.log (gitignored)
 ```
@@ -235,8 +235,11 @@ JSON block `#dash-chart-data`. Period maths lives in `_admin_scope_period`,
 | Users | `/admin/users` | `admin_users` | `user_management.html` | `user_logic.js` | `user_management.css` | `crud_users.py` |
 | Settings (Admin) | `/admin/settings` | `admin_settings` | `admin_settings.html` | `settings_logic.js` | `admin_settings.css` | `crud_settings.py` + `crud_users.py` |
 | Settings (Staff) | `/staff/settings` | `staff_settings` | `staff_settings.html` | `settings_logic.js` | `admin_settings.css` | (same write endpoints) |
-| Audit Log | `/admin/audit` | `admin_audit_log` | `admin_audit_log.html` | `audit_logic.js` | `table_sticky.css` | `crud_audit.py` |
-| Per-module audit modal | `GET /audit/events` | `audit_events_fragment` | `_module_audit_modal.html` + `_module_audit_rows.html` | `module_audit.js` | `module_audit.css` | `crud_audit.py` |
+| Account history (inside the Users page) | `GET /admin/users/profile/<id>` | `admin_user_profile_fragment` | (JSON → profile pop-up) | `user_logic.js` | `user_management.css` | `crud_audit.py` (`get_audit_rows`) |
+
+The Audit Log page and the per-module Activity modal were removed on
+2026-12-08. The `audit_log` table and `crud_audit.record_event()` stay: they
+are the hidden recorder that feeds the Users profile pop-up's History column.
 
 ### 4.5 Reports
 
@@ -312,7 +315,7 @@ Shared JS: `reports_filters.js`, `reports_compare.js`,
 | Chart colours | `dashboard_charts.js` → `themePalette()` | Rebuilt on `cpsc:themechange`. |
 | Chart shape (angular vs smooth) | `dashboard_charts.js` → `tension: 0` | Do not raise without asking; the owner chose straight segments. |
 | KPI card icons/tones | `core/report_specs.py` (`build_summary`) and the route's KPI builder | Icons come from `kpi-icons.js`. |
-| Nav labels/order | every app template's `.sidebar` block | All copies must stay in step; Audit Log is Admin-only. |
+| Nav labels/order | every app template's `.sidebar` block | All copies must stay in step — there is no Audit Log page (removed 2026-12-08). |
 | Table columns | `.py` spec/query + the template `<thead>` + `<tbody>` | Reports: edit `report_specs.py` only (screen + print + tests all read it). |
 | Toast wording | the route's `flash(...)` calls | Flash text is emoji-free by design. |
 | Print layout | `Templates/*_print.html` + `@media print` rules | Print sheets load no sprite JS. |
@@ -339,7 +342,7 @@ Shared JS: `reports_filters.js`, `reports_compare.js`,
 | `crud_settings.py` | Settings table + defaults + read-time threshold helpers. |
 | `crud_notifications.py` | Bell counts + TTL cache. |
 | `crud_reports.py` | Report rows, stock-movement ledger, dossier lookup, comparison, PR fulfilment. |
-| `crud_audit.py` | Append-only `audit_log`: write, area map, filtered reads. |
+| `crud_audit.py` | Append-only `audit_log`. The write side is live (it feeds the Users profile History); the old page/modal readers are gone. |
 | `crud_pr_import.py` | Excel parsing, validation, preview/confirm token. |
 | `dashboard_charts.js` | Every Chart.js instance + theme repaint + pinned y-axis rail. |
 | `pr_logic.js` / `delivery_logic.js` | PR and IAR modals, row validation, details fetch. |
@@ -412,7 +415,7 @@ Where to look for them:
 | **CRUD** | Create, Read, Update, Delete. |
 | **Data layer** | The `crud_*.py` modules; the only place SQL should live. |
 | **Migration** | A small script that adds a column/table/index to an existing database. |
-| **Verifier** | A script under `dev/maintenance/` that exercises the live app and prints pass/fail. |
+| **Verifier** | A read-only check script under `tools/xampp/` that exercises the live app and prints pass/fail (for example `CHECK_SYSTEM.py`). |
 | **Golden path** | The normal successful user journey (login → create → approve → receive). |
 | **RBAC** | Role-Based Access Control: Admin vs Staff permissions. |
 | **Dual approval** | PR needs director approval (`status`) AND procurement approval (`po_status`) before an IAR can be created. |
@@ -463,28 +466,23 @@ data-table-scroll              → sticky table wrapper
 ```bash
 python -m py_compile App.py
 node --check static/js/<changed>.js
-python -m unittest discover -s dev\tests
 ```
 
-Expected: the full suite ends in `OK` (634 tests as of 2026-11-29).
+Then restart the app and click through the screen you changed.
 
 ---
 
 ## 11. Verification Commands for the Check
 
 ```bash
-# Unit + contract tests (offline, stdlib only)
-python -m unittest discover -s dev\tests
+# Compile what you touched
+python -m py_compile App.py
 
 # Database health (read-only; run any time)
 python tools\xampp\CHECK_SYSTEM.py
 
-# Live checks (app must be running with MySQL up)
-python dev\maintenance\VERIFY_Reports.py
-python dev\maintenance\VERIFY_Inventory_Movements.py
-python dev\maintenance\VERIFY_Settings_Profile.py
-python dev\maintenance\VERIFY_Product_History.py
-python dev\maintenance\VERIFY_Delivery_Receipt.py
+# Start the app, log in, and click through every screen you changed
+python scripts\start_local.py
 ```
 
 When you present the system, a strong 5-minute route is:
@@ -493,5 +491,5 @@ When you present the system, a strong 5-minute route is:
 procurement → `/delivery` (Deliveries tab: record a DR → Accept → approve the
 IAR; stock rises) → `/inventory` (ledger, click a PRD code for its history) →
 `/withdraw` → `/returns` → `/reports` (register + print + CSV) →
-`/admin/audit` → `/admin/settings` (toggle dark mode and show that `/login`
-follows it).
+`/admin/users` (open a USR code: profile + history) → `/admin/settings`
+(toggle dark mode and show that `/login` follows it).

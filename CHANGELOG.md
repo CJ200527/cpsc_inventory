@@ -5,6 +5,41 @@ Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Ver
 
 ---
 
+## [Unreleased] — audit surface removed, clean project tree, final comment pass (2026-12-08)
+
+> Why: the owner is turning the project over for the final defence and asked for
+> the visible Audit Log to go (it is never deployed to the cloud), the `dev/`
+> folder and `logs/` to be removed for a clean tree, and every stale reference
+> cleaned up. The hidden activity recorder stays because the Users profile
+> pop-up's History column reads it.
+
+#### Removed
+- **The Audit Log surface is gone:** `/admin/audit`, `audit_logic.js`, the 13
+  Admin sidebar entries, the 14 per-module Activity buttons with their modal,
+  `/audit/events`, `module_audit.js` / `module_audit.css` and the audit fragment
+  templates. Both removed routes now answer 404. `crud_audit.py` and the
+  `audit_log` table stay — the Users profile pop-up
+  (`GET /admin/users/profile/<id>`) reads them for its History column.
+- **`dev/` (tests + maintenance), `logs/` and every `__pycache__` are deleted**
+  for the turnover tree; the app regenerates fresh caches on start. The seeded
+  demo tooling and the 800+ test suite remain recoverable from commit `f5f39f0`
+  (`git checkout f5f39f0 -- dev`).
+
+#### Changed
+- **Every surviving help string and doc points at the real tools:**
+  `core/db.py`'s error messages, the login flash in `App.py`, the README, this
+  guide and the MySQL rescue guides all name `tools/xampp/REPAIR_DB_ACCESS.py`,
+  `tools/db/SETUP_APP_DB_USER.py` and `tools/xampp/CHECK_SYSTEM.py`.
+  `SETUP_APP_DB_USER.py` was restored into `tools/db/` (three levels below the
+  root, so its `instance/db_config.json` path still resolves), and
+  `REPAIR_DB_ACCESS.py` now calls it there and stores grant-table backups in
+  `tools/db/backups/` (gitignored).
+- **README / CODE_GUIDE verification sections:** the deleted test-suite and
+  verifier commands are replaced by compile, `CHECK_SYSTEM.py` and
+  start-the-app-and-click checks.
+
+---
+
 ## [Unreleased] — one dev folder, both registers readable in dark mode, a Delivery register, and two misplaced icons fixed (2026-11-29)
 
 > Why: the owner asked for a simpler tree (one folder for the test suite and the

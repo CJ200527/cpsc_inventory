@@ -49,7 +49,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 CATEGORIES = ("Consumables", "Tools", "Equipment")
 _CATEGORY_MAP = {c.lower(): c for c in CATEGORIES}
 
-# Schema limits (see dev/maintenance/Database_Tables.py). Without these a
+# Schema limits (matching the live column widths). Without these a
 # too-long cell passes the preview and only dies later inside the confirm
 # transaction as a raw database error the user cannot read.
 MAX_ROWS = 1000

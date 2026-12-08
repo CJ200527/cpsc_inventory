@@ -224,8 +224,7 @@ html[data-theme="dark"] .table-card-header h3,
 html[data-theme="dark"] .settings-group-title,
 html[data-theme="dark"] .modal-header h3,
 html[data-theme="dark"] .compare-modal-head h3,
-html[data-theme="dark"] .sm-modal-head h3,
-html[data-theme="dark"] .audit-modal-head h3 {
+html[data-theme="dark"] .sm-modal-head h3 {
     color: var(--dk-strong);
 }
 
@@ -263,7 +262,6 @@ html[data-theme="dark"] .modal-sub,
 html[data-theme="dark"] .compare-modal-sub,
 html[data-theme="dark"] .compare-modal-note,
 html[data-theme="dark"] .sm-modal-sub,
-html[data-theme="dark"] .audit-modal-sub,
 html[data-theme="dark"] .tp-qty,
 html[data-theme="dark"] .snap-spec,
 html[data-theme="dark"] .act-time,
@@ -325,8 +323,7 @@ html[data-theme="dark"] .compare-modal-body tbody td {
 html[data-theme="dark"] .data-table tbody td,
 html[data-theme="dark"] .table-card td,
 html[data-theme="dark"] .dossier-table td,
-html[data-theme="dark"] .sm-table td,
-html[data-theme="dark"] .audit-table td {
+html[data-theme="dark"] .sm-table td {
     color: var(--dk-text);
     border-bottom-color: var(--dk-border-soft);
 }
@@ -335,7 +332,6 @@ html[data-theme="dark"] .data-table tbody tr:hover,
 html[data-theme="dark"] .table-card tbody tr:hover td,
 html[data-theme="dark"] .activity-row:hover,
 html[data-theme="dark"] .sm-table tbody tr:hover td,
-html[data-theme="dark"] .audit-table tbody tr:hover td,
 html[data-theme="dark"] .candidate-row:hover {
     background: var(--dk-hover);
 }
@@ -823,8 +819,7 @@ html[data-theme="dark"] .modal-overlay {
 
 html[data-theme="dark"] .modal-box,
 html[data-theme="dark"] .compare-modal-box,
-html[data-theme="dark"] .sm-modal-box,
-html[data-theme="dark"] .audit-modal-box {
+html[data-theme="dark"] .sm-modal-box {
     background: var(--dk-surface);
     border: 1px solid var(--dk-border);
     box-shadow: 0 18px 45px rgba(0, 0, 0, .55);
@@ -910,10 +905,7 @@ html[data-theme="dark"] .cd-stock {
     color: var(--dk-sky-text);
 }
 
-html[data-theme="dark"] .stock-info,
-html[data-theme="dark"] .audit-modal-tools,
-html[data-theme="dark"] .audit-empty,
-html[data-theme="dark"] .audit-note {
+html[data-theme="dark"] .stock-info {
     color: var(--dk-muted);
 }
 
@@ -926,18 +918,9 @@ html[data-theme="dark"] .stock-low {
 }
 
 html[data-theme="dark"] .stock-out,
-html[data-theme="dark"] .audit-note.is-error,
 html[data-theme="dark"] .sm-modal-note.is-error,
 html[data-theme="dark"] .compare-modal-note.is-error {
     color: var(--dk-red);
-}
-
-html[data-theme="dark"] .audit-full-link {
-    color: var(--dk-sky-text);
-}
-
-html[data-theme="dark"] .audit-table .audit-role {
-    color: var(--dk-faint);
 }
 
 /* --- filter + notification panels --------------------------------------- */
@@ -1171,31 +1154,23 @@ html[data-theme="dark"] .pager-size select {
     color: var(--dk-text);
 }
 
-/* --- audit / stock-movement / compare modals ---------------------------- */
-html[data-theme="dark"] .audit-modal {
-    background: rgba(3, 9, 16, .68);
-}
-
+/* --- stock-movement / compare modals ------------------------------------ */
 html[data-theme="dark"] .sm-modal {
     background: rgba(3, 9, 16, .68);
 }
 
-html[data-theme="dark"] .audit-modal-head,
 html[data-theme="dark"] .sm-modal-head,
-html[data-theme="dark"] .audit-modal-foot,
 html[data-theme="dark"] .sm-modal-foot {
     border-color: var(--dk-border-soft);
 }
 
-html[data-theme="dark"] .audit-modal-count,
 html[data-theme="dark"] .sm-modal-count {
     background: var(--dk-surface-2);
     border-color: var(--dk-border);
     color: var(--dk-muted);
 }
 
-html[data-theme="dark"] .sm-modal-note,
-html[data-theme="dark"] .audit-modal-note {
+html[data-theme="dark"] .sm-modal-note {
     color: var(--dk-muted);
 }
 
@@ -1242,11 +1217,6 @@ html[data-theme="dark"] .sm-source-return-unserviceable {
     background: #24313c;
     border-color: var(--dk-border);
     color: var(--dk-muted);
-}
-
-html[data-theme="dark"] .audit-table thead th {
-    background: var(--dk-sky);
-    color: #ffffff;
 }
 
 /* --- chart chrome -------------------------------------------------------

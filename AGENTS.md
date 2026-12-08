@@ -38,6 +38,76 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 
 ---
 
+> **START HERE (2026-12-08, TURNOVER — the dev tree, the logs and the test
+> suite are GONE; the visible Audit Log is GONE; the rescue tools live in
+> `tools/`).** The project is being handed over after the final defence, so
+> the tree was cleaned and every stale reference repointed. Nothing below this
+> block was rewritten — the 2026-12-08 blocks under it describe the last
+> shipped code state.
+> - **`dev/` (tests + maintenance) and `logs/` were DELETED**, along with every
+>   `__pycache__`; the app regenerates fresh caches on start. **There is NO
+>   test suite in the tree** — `python -m unittest discover -s dev\tests` fails
+>   because the folder is absent. Restore it from the last full commit with
+>   `git checkout f5f39f0 -- dev`. Do not re-create `dev/` ad hoc.
+> - **The visible Audit Log was removed** (`/admin/audit` and `/audit/events`
+>   answer 404) but the hidden recorder and the `audit_log` table STAY — the
+>   Users profile pop-up's History column reads them. See the block below.
+> - **Stale path references in §1/§5/§6 are historical.** Where they say
+>   `dev/maintenance/VERIFY_*.py`, `Database_Tables.py`, `SEED_/UNSEED_…` or
+>   `test_startup_scripts`, the file does NOT exist in this tree. The SEED/UNSEED
+>   scripts and five SQL dumps were salvaged to
+>   `C:\Users\user\OneDrive\Desktop\cpsc_dev_salvage_2026-12-08\`.
+> - **The database scripts that survive live in `tools/`:** `tools/xampp/`
+>   (`CHECK_SYSTEM.py`, start/stop MySQL, `REPAIR_DB_ACCESS.py`) and `tools/db/`
+>   (`SETUP_APP_DB_USER.py`, `backups/`). The app launchers stay in `scripts/`.
+>   `REPAIR_DB_ACCESS.py` was patched to call `tools/db/SETUP_APP_DB_USER.py` and
+>   to store grant-table backups under `tools/db/backups/`.
+> - **Verification without the suite:** `python -m py_compile App.py`,
+>   `node --check <changed .js>`, `python tools\xampp\CHECK_SYSTEM.py`, then
+>   `python scripts\start_local.py` and click through every screen you changed.
+> - **Status: NOT committed** (the clean-tree removal and this docs pass are
+>   working-tree changes on top of `f5f39f0`).
+
+---
+
+> **START HERE (2026-12-08, latest — THE AUDIT LOG IS GONE FROM THE SCREEN; the
+> hidden recorder STAYS so the Users profile History still works).** Owner:
+> "can i delete the Audit log because i think we dont need that in the
+> inventory we dont deploy this on cloud anyways". Chosen scope, on his answer:
+> **visible parts only.** Nothing committed or pushed.
+> - **Deleted:** the `/admin/audit` page (`admin_audit_log.html`,
+>   `audit_logic.js`), the 13 Admin sidebar entries, the 14 module clock/Activity
+>   buttons + their body-level modal, the `GET /audit/events` fragment,
+>   `module_audit.js` / `module_audit.css`, `_module_audit_modal.html`,
+>   `_module_audit_rows.html`, `_REPORT_AUDIT_AREA` and `_MODULE_AUDIT_LIMIT`.
+>   Both `/admin/audit` and `/audit/events` now answer **404**.
+> - **KEPT on purpose:** `crud_audit.py` (`ensure_audit_table`, `record_event`,
+>   `get_audit_rows`, `_audit_where`, `_AUDIT_ACTION_LABELS`), the generic
+>   `after_request` writer, the auth events and the `audit_log` table. The Users
+>   profile pop-up (`GET /admin/users/profile/<id>`) reads
+>   `get_audit_rows(actor_id=...)` for its **History** column — removing the
+>   recorder would empty it. **Do not delete the recorder.** The read-only
+>   helpers with no page left (`AUDIT_AREAS`, `get_area_label`,
+>   `get_audit_summary`, `EVENTS`) were deliberately NOT trimmed days before the
+>   defence; they are unreachable dead weight, listed as optional junk.
+> - **Chrome:** `dark-theme.css` lost every `.audit-*` selector and moved to
+>   **`?v=16`** on all 27 templates that load it; `delivery_receipt_logic.js`
+>   (`placeIarAuditButton` removed) is **`?v=6`** on both delivery sheets;
+>   `user_management.css` keeps `.audit-plain` / `.audit-mono` / `.audit-tech`
+>   because the profile pop-up uses them (header note says so).
+> - **Tests:** `test_audit_viewer.py` (26) and `test_module_audit.py` (28) and
+>   the audit assertions in `test_delivery_receipt` / `test_scroll_memory` were
+>   deleted or rewritten; `test_dark_mode` now expects **13** Admin sheets and
+>   version `{"16"}`; `test_reports` asserts `audit_area` is absent. **Suite is
+>   801 tests.**
+> - **Verified 2026-12-08:** suite **801 OK**; a signed-in 40-check HTTP probe —
+>   both removed routes 404, eleven Admin/Reports pages 200 with no
+>   `data-audit-open` / `btn-audit` / `href="/admin/audit"`, `dark-theme.css?v=16`
+>   served, and `/admin/users/profile/1016` still returning history rows.
+> - **Status: NOT committed or pushed.**
+
+---
+
 > **START HERE (2026-12-08, latest — RETURN NOW CONNECTS TO INVENTORY:
 > Equipment only, always Pending, and an approved BROKEN slip prepares the
 > write-off).** Instructor rule relayed by the owner: a delivered printer is
@@ -2922,12 +2992,12 @@ tutorial — for that, read `README.md` (how to run and use the system) and
     never re-picks the PR. Lines with `remaining <= 0` disable
     `product_id[]`, `quantity[]` **and** `unit_price[]` together; they must
     leave the POST as a set or the positional arrays mis-pair.
-  - **One module-audit trigger per page.** Both tabs are one document, so the
-    Audit button lives once in the page toolbar — never add a second inside a
-    tab. Two sticky mirrors exist (one per tab) and the hidden panel's mirror
+  - **No audit button any more (2026-12-08).** The per-module Activity button
+    and its modal were removed with the rest of the Audit Log surface. Two
+    sticky mirrors still exist (one per tab) and the hidden panel's mirror
     re-measures from `switchIarTab()`'s synthetic resize.
   - **`static/js/delivery_logic.js` (`?v=11`)** owns the IAR form;
-    **`static/js/delivery_receipt_logic.js` (`?v=4`)** owns the tabs, the DR
+    **`static/js/delivery_receipt_logic.js` (`?v=6`)** owns the tabs, the DR
     modal (create, edit and the row **`+`**), the remaining feed and the DR
     table helpers. `filter-panel.js` (`?v=5`) fits every legacy filter
     pop-out inside the viewport. Both sheets load them in that order. New
@@ -3257,10 +3327,10 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 - **Nav (2026-10-17 rework, all 16 sheets; IAR entry renamed 2026-11-14):**
   Dashboard (no label) /
   Operations: Submit PR · Delivery &amp; IAR · Withdraw · Return / Inventory:
-  Stock Inventory / Others: Product · Report · Users · **Audit Log** · Settings
-  (staff Others = Product · Report · **Settings** — no Users, no Audit Log;
-  Admin's Audit Log entry was added 2026-11-03 with `#i-clock` directly after
-  Users, and only `/admin/audit` marks it `active`); Log Out pinned bottom.
+  Stock Inventory / Others: Product · Report · Users · Settings
+  (staff Others = Product · Report · **Settings** — no Users). The Admin
+  **Audit Log** entry (added 2026-11-03) was REMOVED on 2026-12-08 with the
+  whole visible audit surface — do not re-add it; Log Out pinned bottom.
   Uniform black icons +
   labels (logout stays red); hover + active = table-header blue `#53c5f1`
   + white, instant snap (no color transition); sky active pill kept.
@@ -3273,13 +3343,12 @@ tutorial — for that, read `README.md` (how to run and use the system) and
   **Grouping is canonical (2026-10-17, owner call):** the `OTHERS` heading sits
   directly ABOVE Product — `Dashboard / OPERATIONS: Submit PR · Delivery &amp; IAR ·
   Withdraw · Return / INVENTORY: Stock Inventory / OTHERS: Product · Report ·
-  Users · Audit Log · Settings` (staff drops Users and Audit Log; since
-  2026-11-01 staff keeps Settings). 16 of 18 sheets had Product
+  Users · Settings` (staff drops Users; since 2026-11-01 staff keeps Settings).
+  16 of 18 sheets had Product
   stranded under the INVENTORY heading and only the two pilot pages were right,
   which is exactly what read as "the nav panel is different on some pages".
-  There are now **12 staff sheets / 14 admin sheets = 26 app sheets** (the
-  dedicated `/admin/audit` page is an Admin sheet, and Audit Log is
-  Admin-only — never add it to a staff sidebar). Add the Settings
+  There are now **12 staff sheets / 13 admin sheets = 25 app sheets** (the
+  detailed `/admin/audit` page was deleted 2026-12-08). Add the Settings
   anchor to any new staff sheet, or that page alone will lose the entry.
   Every sidebar is now byte-identical within its role once HTML comments, the
   moving `active` class, inter-tag whitespace and the per-role endpoint prefix
@@ -4162,8 +4231,10 @@ tutorial — for that, read `README.md` (how to run and use the system) and
   div open/close balance on every touched template · live render via
   `test_client` (login admin/123) for new routes · `Ctrl+Shift+R` after CSS.
 - **Run `python -m unittest discover -s dev\tests` after ANY change here**
-  (stdlib `unittest`, no pytest — the demo machine is offline). **858 tests**
-  (`dev/tests/test_inventory_analytics.py` was deleted when the three
+  (stdlib `unittest`, no pytest — the demo machine is offline). **801 tests**
+  (`dev/tests/test_audit_viewer.py` and `test_module_audit.py` were deleted
+  with the visible audit surface on 2026-12-08;
+  `dev/tests/test_inventory_analytics.py` was deleted when the three
   inventory analytics were reverted 2026-12-08; the `sf`/`act` filter tests in
   `dev/tests/test_analytics_filters.py` remain). The 2026-12-08 Return rework
   added `dev/tests/test_returns.py` (**44** — the Equipment-only picker SQL
@@ -4312,7 +4383,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
   no stock", the four routes (POST/GET) and their anonymous 401 JSON, the
   password-gated delete, `mark_delivery_receipt_received` on IAR create, the
   tab markup on both sheets, `data-did` on the picker options, both native
-  form posts, the `?v=11`/`?v=4` scripts, CRLF, the single audit trigger, the
+  form posts, the `?v=11`/`?v=6` scripts, CRLF, the
   shared DDL and the clean-script coverage, plus the row `+` and its prefill,
   the `Delivery:` label with no orphan button, the date-only unlock on a DR
   with no P.O. Date, the disabled triple on fully delivered rows, and the
@@ -4338,24 +4409,9 @@ tutorial — for that, read `README.md` (how to run and use the system) and
   sprites, the route map, `_safe_report_resume` accept/refuse cases, template
   CRLF hygiene, the KPI-first + back-button template order, the shared compare
   body, the sticky-header/clip-pan contract, the custom-range toggle clearing
-  `.filter-field.is-disabled`), 26 audit-viewer tests
-  (`dev/tests/test_audit_viewer.py`: route guard, read-only handler, filter
-  allowlist (period / category / `event`), the plain-language labels (every live
-  POST endpoint covered, no label that still looks like an endpoint), the
-  Done/Blocked/Failed words and tones, the action-aware entity label,
-  plain-label search, the five KPI filter links and the deliberate ABSENCE of
-  a selected-highlight class, the hidden `event` field, the `event="failed"`
-  clause and its unknown-word fallback, `changes` in the summary, and the
-  template
-  contract — plain headers, no IP column, colspan 8, the collapsed
-  `<details id="ad-tech">`, `data-result`, the CSS block, `?v=4`), 18 CSV tests
+  `.filter-field.is-disabled`), 18 CSV tests
   (`dev/tests/test_report_csv.py`: formatting, formula guard, all six specs, route
-  contract, export button), 28 module-audit tests
-  (`dev/tests/test_module_audit.py`: area allowlist and path isolation, the
-  retired `users` area answering 400, staff `hide_auth`, the 401/400 endpoint
-  guards, both roles' IP visibility, report kind → area mapping, the modal
-  wiring on 14 templates, the Admin-only sidebar entry on every Admin sheet,
-  and the fixed-layout `<colgroup>` contract), 9
+  contract, export button), 9
   inventory-movement tests
   (own endpoint, JSON 401, body-level modal wiring, pinned header CSS,
   separation from the Reports register), 25 system-table tests
@@ -4370,7 +4426,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
   sheets pointing at the role's Settings page, exactly one per sheet, CRLF,
   and that every template rendering `notif-bell` also loads
   `js/filter-panel.js`), 44 dark-mode tests (`dev/tests/test_dark_mode.py`: layer
-  wiring + version parity across all 26 app sheets and 2 auth pages, the
+  wiring + version parity across all 25 app sheets and 2 auth pages, the
   print/error exclusions, the toggle on both Settings sheets and its position
   outside every form, every selector scoped, freeze-safety, the auth surfaces,
   the skeleton variant, the creation-dialog hover rules, the Staff-only chips,
@@ -4523,12 +4579,11 @@ tutorial — for that, read `README.md` (how to run and use the system) and
   `/reports/record?q=…` (dossier lookup; `?kind=&id=` skips the lookup),
   `/reports/comparative/compare?ids=…` (JSON body for the Compare Selected
   modal; 401 JSON when the session expires, never an HTML redirect),
-  `/admin/audit` (read-only Admin audit viewer; the paged full log),
-  `/audit/events?area=&period=` (JSON modal body for every working module;
-  401 JSON when the session expires, 400 for an unknown area — including the
-  retired `users` area, so Staff cannot read admin user-management events;
-  Staff lose the IP column and the `auth.%` family),
+  `/admin/users/profile/<id>` (JSON for the profile pop-up: account facts plus
+  the History column, which reads the hidden audit recorder),
   `/admin/reports/comparative`, `/reports/comparative` (Admin + Staff).
+  **`/admin/audit` and `/audit/events` are DELETED (2026-12-08) — they answer
+  404. Do not rebuild them.**
   Static rules outrank the `<kind>` converter, so `comparative` and `record`
   still resolve — held by a route-map test in `dev/tests/test_reports.py`.
 - Import (live: PR only) — openpyxl `.xlsx` templates, validate-all-first zero-writes,
@@ -4563,9 +4618,7 @@ tutorial — for that, read `README.md` (how to run and use the system) and
   reports hub **DONE 2026-11-02** (six registers + hub + dossier + one shared
   print sheet; see §3) → report pagination DONE (H3, screen-only
   `core/pagination.py` + `_pager.html`) → **approved 2026-11-02:** always-on PR
-  fulfilment for fully approved PRs, the read-only Admin Audit Log
-  (`/admin/audit`; reached from the dedicated Admin sidebar entry, and from
-  the per-module modal footer's Admin-only "Open full audit log" link),
+  fulfilment for fully approved PRs,
   CSV export on the six
   registers, dashboard activity filters and product-save wording. **Per-module
   audit modal DONE 2026-11-03** (see the START HERE block). **Dark mode

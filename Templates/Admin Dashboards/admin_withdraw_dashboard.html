@@ -53,9 +53,8 @@
     <script src="{{ url_for('static', filename='js/action-icons.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/nav-icons.js') }}"></script>
     <script src="{{ url_for('static', filename='js/kpi-icons.js') }}"></script>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/module_audit.css') }}?v=4">
     <!-- DARK MODE (Admin only; inert unless html[data-theme="dark"]) -->
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/dark-theme.css') }}?v=15">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dark-theme.css') }}?v=16">
 </head>
 <body>
     <div id="toast-container" class="toast-container">
@@ -96,7 +95,6 @@
                 <a href="{{ url_for('admin_products') }}" class="nav-btn nav-sec-stocks"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-product"/></svg></span><span>Product</span></a>
                 <a href="{{ url_for('reports_hub') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-reports"/></svg></span><span>Reports</span></a>
                 <a href="{{ url_for('admin_users') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-users"/></svg></span><span>Users</span></a>
-                <a href="{{ url_for('admin_audit_log') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#i-clock"/></svg></span><span>Audit Log</span></a>
                 <a href="{{ url_for('admin_settings') }}" class="nav-btn nav-sec-others"><span class="icon"><svg class="nav-icon" aria-hidden="true"><use href="#n-settings"/></svg></span><span>Settings</span></a>
             </div>
         </div>
@@ -197,9 +195,8 @@
                     <button type="submit" class="icon-btn">Search</button>
                     <a href="{{ url_for('admin_withdraw_dashboard') }}" class="btn-action btn-view" title="Refresh"><svg class="act-icon" aria-hidden="true"><use href="#i-refresh"/></svg></a>
                 </form>
-                {# ---- TOOLBAR: search box, filter funnel, Audit log button, Print ---- #}
+                {# ---- TOOLBAR: search box, filter funnel, Print ---- #}
                 <div class="filter-controls">
-                    <button type="button" class="btn-action btn-audit" data-audit-open="withdraw" title="Audit trail for this module" aria-label="Audit trail for this module"><svg class="act-icon" aria-hidden="true"><use href="#i-clock"/></svg></button>
                     <div class="filter-wrap">
                         <button type="button" class="btn-action btn-view filter-btn" title="Filters" aria-expanded="false" aria-label="Filters"><svg class="act-icon" aria-hidden="true"><use href="#i-filter"/></svg>{% if active_filter_count %}{% if pager and pager.total %}<span class="filter-count">{{ pager.total }}</span>{% else %}<span class="filter-dot"></span>{% endif %}{% endif %}</button>
                         <div class="filter-panel">
@@ -547,8 +544,6 @@
     <script src="{{ url_for('static', filename='js/filter-panel.js') }}?v=5"></script>
     <script src="{{ url_for('static', filename='js/admin_withdraw_logic.js') }}?v=3"></script>
 
-    {% include "_module_audit_modal.html" %}
-    <script src="{{ url_for('static', filename='js/module_audit.js') }}?v=1"></script>
     <script src="{{ url_for('static', filename='js/theme.js') }}?v=1"></script>
     <script src="{{ url_for('static', filename='js/table_sticky_scroll.js') }}?v=1"></script>
 </body>

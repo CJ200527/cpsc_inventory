@@ -28,7 +28,6 @@ FIND A SECTION (Ctrl+F the banner text in quotes)
     "REPORTS MODULE"                  hub, six registers, dossier, export
     "Comparative Report"              PR-vs-IAR comparative + compare modal
     "Admin User Management"           users page and its actions
-    "Per-module audit modal"          /audit/events JSON for every module
     "PRODUCT MANAGEMENT"              product catalog
     "Purchase Request Management"     PR list/create/edit/view/print
     "DELIVERY & IAR MODULE"           IAR list/create/approve/print
@@ -52,8 +51,8 @@ WATCH OUT
       or the tests. Change the HTML around them, never the names.
     * PR approval has TWO stages: `status` (director) then `po_status`
       (procurement). Only both-approved PRs can be received as an IAR.
-    * `admin_audit_log` is read-only by contract. Its body must not log
-      anything itself and must not run an update or a delete — a test pins it.
+    * The audit recorder (`crud_audit.record_event`) is a hidden service: it
+      keeps the Users profile History column working. Do not remove it.
     * `inventory_stock_movements` is a small JSON endpoint for the ledger
       modal. Keep it separate from the Reports register (a test pins that).
     * Never leave the Werkzeug debugger on during a demo; it only turns on
@@ -90,8 +89,7 @@ configure_logging()
 from core.db import (get_db_connection, check_connection,  # Central MySQL connector
                      describe_connection_error)
 from crud_audit import (ensure_audit_table, record_event,
-                        get_audit_rows, get_audit_count, get_audit_summary,
-                        AUDIT_AREAS, get_area_label)  # M5: append-only audit trail
+                        get_audit_rows)  # M5: hidden recorder; feeds Users profile History
 from crud_notifications import clear_notification_cache  # M4: bell TTL cache invalidation
 
 from crud_users import (
@@ -645,7 +643,7 @@ def login():
                 flash("Database access was denied. The app database account "
                       "needs to be restored (run tools/xampp/REPAIR_DB_ACCESS.py; "
                       "if the database itself is fine, run "
-                      "dev/maintenance/SETUP_APP_DB_USER.py instead), then restart "
+                      "tools/db/SETUP_APP_DB_USER.py instead), then restart "
                       "the app.", "error")
             elif getattr(err, "errno", None):
                 flash(describe_connection_error(err), "error")
@@ -2298,9 +2296,6 @@ def _report_context(kind, paginate_rows=True):
     return {
         "user": session,
         "kind": kind,
-        # The register's own audit modal reads the same module trail as the
-        # working page it summarises (stock-movement belongs to Inventory).
-        "audit_area": _REPORT_AUDIT_AREA.get(kind, "pr"),
         "spec": spec,
         "rows": rows,
         "pager": pager,
@@ -2843,9 +2838,8 @@ def comparative_print_view():
 # USERS MODULE (Admin only) — list, approve, reject, edit, delete
 # ============================================================
 # Approval state is stored in users.Approved_By: 1 = active (can log in),
-# 0/NULL = waiting, 2 = rejected sign-up, 3 = deactivated account. The Users
-# page has no audit button on purpose, and the /audit/events endpoint answers
-# 400 for users.
+# 0/NULL = waiting, 2 = rejected sign-up, 3 = deactivated account. The audit
+# recorder keeps the profile pop-up's History column fed; it has no page.
 
 # --- ROUTE: Admin User Management View & Filters ---
 def _user_kpi():
@@ -2924,89 +2918,6 @@ def admin_users():
                                 pager=pager,
                                 active_filter_count=(2 if date_from and date_to else 0) + (1 if approval_filter != "All" else 0) + (1 if role_filter != "All" else 0),
                                 current_date=datetime.now().strftime("%Y-%m-%d"))
-
-
-@app.route("/admin/audit")
-def admin_audit_log():
-    """Read-only view of the append-only audit trail (Admin only).
-
-    No write path exists on this page: rows can only be filtered and paged.
-    Unknown filter values degrade to All instead of erroring.
-    """
-    if "user_id" not in session or session.get("role") != "Admin":
-        flash("Admin access required.", "error")
-        return redirect(url_for("login"))
-    search = request.args.get("search", "").strip()
-    period = request.args.get("period", "all")
-    if period not in ("all", "today", "7d", "30d"):
-        period = "all"
-    category = request.args.get("category", "all")
-    if category not in ("all", "auth", "data"):
-        category = "all"
-    # The fifth KPI card ("Failed Sign-ins") narrows to the one event family;
-    # the word never reaches SQL, `_audit_where` maps it to a fixed action.
-    event = request.args.get("event", "all")
-    if event not in ("all", "failed"):
-        event = "all"
-    try:
-        rows = get_audit_rows(search=search, period=period, category=category,
-                              event=event)
-    except Exception as err:  # the helper never raises; the route must not either
-        print(f"[admin_audit] DB error: {err}")
-        flash("Database error while loading the audit trail.", "error")
-        rows = []
-    rows, pager = paginate(rows)
-    return safe_render_template(
-        "Admin Dashboards/admin_audit_log.html",
-        user=session, rows=rows, search=search, period=period,
-        category=category, event=event, audit_kpi=get_audit_summary(), pager=pager,
-        active_filter_count=((1 if period != "all" else 0)
-                             + (1 if category != "all" else 0)
-                             + (1 if event != "all" else 0)),
-        current_date=datetime.now().strftime("%Y-%m-%d"))
-
-
-# --- Per-module audit modal (2026-11-03) ---
-# One engine for every working module. The area allowlist lives in
-# crud_audit.AUDIT_AREAS; the modal asks for the newest slice only, because it
-# is a pop-up glance, not the paged full log at /admin/audit.
-# CHANGE HERE: how many rows the per-module Activity modal shows. The modal
-# reports the true total separately, so 50 keeps the pop-up fast without
-# pretending the list is complete.
-_MODULE_AUDIT_LIMIT = 50
-_REPORT_AUDIT_AREA = {"pr": "pr", "delivery": "iar", "iar": "iar",
-                      "withdraw": "withdraw",
-                      "return": "return", "inventory": "inventory",
-                      "stock-movement": "inventory"}
-
-
-@app.route("/audit/events")
-def audit_events_fragment():
-    """Newest audit rows for one working module — the modal body.
-
-    Answers JSON for BOTH roles. An expired session gets 401 JSON (a fetch
-    cannot surface an HTML redirect) and an unknown area gets 400. Staff see
-    the same rows as an Admin minus the client address and minus the
-    sign-in/sign-out family, per the owner's rule.
-    """
-    if "user_id" not in session:
-        return jsonify({"ok": False,
-                        "error": "Your session has expired. Sign in again."}), 401
-    area = (request.args.get("area", "") or "").strip()
-    if area not in AUDIT_AREAS:
-        return jsonify({"ok": False, "error": "Unknown module."}), 400
-    period = (request.args.get("period", "all") or "all").strip()
-    if period not in ("all", "today", "7d", "30d"):
-        period = "all"
-    is_admin = session.get("role") == "Admin"
-    rows = get_audit_rows(period=period, area=area, hide_auth=not is_admin,
-                          limit=_MODULE_AUDIT_LIMIT)
-    total = get_audit_count(period=period, area=area, hide_auth=not is_admin)
-    html = render_template("_module_audit_rows.html", rows=rows,
-                           show_ip=is_admin)
-    return jsonify({"ok": True, "html": html, "count": total,
-                    "shown": len(rows), "label": get_area_label(area),
-                    "period": period, "limit": _MODULE_AUDIT_LIMIT})
 
 
 # --- ACTION ROUTES: Approve/Activate, Reject, Deactivate, Delete ---

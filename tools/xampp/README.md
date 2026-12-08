@@ -141,11 +141,11 @@ Run the dry run first. It prints three lines:
 With `--commit` it:
 
 1. backs up the `mysql.*` grant-table files to
-   `dev\maintenance\backups\sys_repair_<timestamp>\` **before** touching anything;
+   `tools\db\backups\sys_repair_<timestamp>\` **before** touching anything;
 2. runs `REPAIR TABLE` on each damaged table, then `FLUSH PRIVILEGES`;
 3. re-checks the tables;
 4. if the grant is still missing, re-provisions the app account with
-   `dev\maintenance\SETUP_APP_DB_USER.py`;
+   `tools\db\SETUP_APP_DB_USER.py`;
 5. confirms the app account can log in before printing PASS.
 
 **`mysql.proxies_priv` is never repaired.** On this MariaDB build, repairing it
@@ -171,7 +171,7 @@ Then prove login works in a browser — a restart alone is not proof.
 | MySQL runs, app says *Database connection failed* | `CHECK_SYSTEM.py` |
 | `CHECK_SYSTEM` reports 1044 or "no grant" | `REPAIR_DB_ACCESS.py` (dry run), then `--commit` |
 | `CHECK_SYSTEM` reports a damaged table | `REPAIR_DB_ACCESS.py --commit`; if it fails, read the escalation line it prints |
-| Login says 1045 (wrong password) | `python dev\maintenance\SETUP_APP_DB_USER.py` |
+| Login says 1045 (wrong password) | `python tools\db\SETUP_APP_DB_USER.py` |
 | Everything is fine but you are about to shut down | `stop_mysql.py` |
 
 ## Hard rules
