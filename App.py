@@ -107,11 +107,14 @@ from crud_users import (
     reset_password_verified,
     verify_user_password,
     ensure_user_profile_columns,
+    ensure_user_email_column,
+    ensure_user_reset_columns,
     ensure_password_column_capacity,
     migrate_plaintext_passwords,
     get_user_profile,
     update_own_profile,
     set_profile_picture,
+    get_admin_user_profile,
 )
 from crud_products import (
     get_all_products,
@@ -285,6 +288,8 @@ with app.app_context():
     ensure_settings_table()
     init_default_settings()
     ensure_user_profile_columns()
+    ensure_user_email_column()
+    ensure_user_reset_columns()
     ensure_audit_table()
     # Hash migration is gated on the column really being wide enough: writing a
     # 162-char hash into VARCHAR(50) would truncate it and lock everyone out.
@@ -686,22 +691,63 @@ def login():
 
     return safe_render_template("LogIn and Registration/Loginpage.html")
 
+def _password_problem(password):
+    """Return the list of unmet password rules (empty list = acceptable).
+
+    One policy for every place a password is SET (sign-up and reset); the
+    sign-up page mirrors it live with the checklist in static/js/auth.js.
+    """
+    problems = []
+    if len(password) < 12:
+        problems.append("at least 12 characters")
+    if not re.search(r"[A-Z]", password):
+        problems.append("an uppercase letter (A-Z)")
+    if not re.search(r"[a-z]", password):
+        problems.append("a lowercase letter (a-z)")
+    if not re.search(r"\d", password):
+        problems.append("a number (0-9)")
+    if not re.search(r"[^A-Za-z0-9]", password):
+        problems.append("a special character (e.g. ! @ # $)")
+    return problems
+
+
+def _valid_email(value):
+    """True when value looks like name@example.com (no spaces)."""
+    return bool(re.fullmatch(r"[^@\s]+@[^@\s]+\.[A-Za-z]{2,}", value or ""))
+
+
 # --- ROUTE: Forgot Password Reset ---
 @app.route("/forgot_password", methods=["GET", "POST"])
 def forgot_password():
-    """Show the reset form (GET) and set a new password (POST)."""
+    """Show the reset form (GET) and set a new password (POST).
+
+    The person proves they own the account with THREE facts (username,
+    registered contact number, registered email). A successful reset also
+    DEACTIVATES the account (Approved_By = 3) and stores the reason they
+    typed, so an Admin reviews and re-activates it.
+    """
     if request.method == "POST":
         username = request.form.get("username", "").strip()
         contact_number = request.form.get("contact_number", "").strip()
-        new_password = request.form.get("new_password", "").strip()
-        if not all([username, contact_number, new_password]):
+        email = request.form.get("email", "").strip()
+        new_password = request.form.get("new_password") or ""
+        reason = request.form.get("reason", "").strip()
+        if not all([username, contact_number, email, new_password, reason]):
             flash("All fields are required to reset password.", "error")
             return safe_render_template("LogIn and Registration/forgot_password.html")
-        if len(new_password) < 6:
-            flash("New password must be at least 6 characters.", "error")
+        missing = _password_problem(new_password)
+        if missing:
+            flash("New password needs " + ", ".join(missing) + ".", "error")
             return safe_render_template("LogIn and Registration/forgot_password.html")
         if not re.fullmatch(r"09\d{9}", contact_number):
             flash("Contact number must be 11 digits starting with 09.", "error")
+            return safe_render_template("LogIn and Registration/forgot_password.html")
+        if not _valid_email(email):
+            flash("Invalid email address! Use a valid format like "
+                  "name@example.com (no spaces).", "error")
+            return safe_render_template("LogIn and Registration/forgot_password.html")
+        if len(reason) > 255:
+            flash("Reason must be 255 characters or fewer.", "error")
             return safe_render_template("LogIn and Registration/forgot_password.html")
         throttle_keys = _throttle_keys("reset", username)
         wait = _throttle_wait(throttle_keys)
@@ -709,18 +755,19 @@ def forgot_password():
             flash(_throttle_message(wait), "error")
             return safe_render_template("LogIn and Registration/forgot_password.html")
         try:
-            success = reset_password_verified(username, contact_number, new_password)
+            success, message = reset_password_verified(
+                username, contact_number, email, new_password, reason)
         except Exception as err:
             print(f"[forgot_password] DB error: {err}")
             flash("Database error. Is MySQL running?", "error")
             return safe_render_template("LogIn and Registration/forgot_password.html")
         if success:
             _throttle_clear(throttle_keys)
-            flash("Password updated successfully! Please log in with your new password", "success")
+            flash("Password updated. Please wait for admin approval before "
+                  "logging in.", "success")
             return redirect(url_for("login"))
-        else:
-            _throttle_note_failure(throttle_keys)
-            flash("Verification failed! Username and Contact Number do not match our records", "error")
+        _throttle_note_failure(throttle_keys)
+        flash(message, "error")
     return safe_render_template("LogIn and Registration/forgot_password.html")
 
 
@@ -734,18 +781,24 @@ def register():
     middle_initial = request.form.get("middle_initial", "").strip()
     last_name = request.form.get("last_name", "").strip()
     contact_number = request.form.get("contact_number", "").strip()
+    email = request.form.get("email", "").strip()
     role = request.form.get("role", "Staff").strip()
 
-    if not all([username, password, first_name, middle_initial, last_name, contact_number]):
+    if not all([username, password, first_name, middle_initial, last_name, contact_number, email]):
         flash("All fields are required. Please fill in all textboxes before signing up.", "error")
         return redirect(url_for("login"))
 
-    if len(password) < 6:
-        flash("Password must be at least 6 characters.", "error")
+    missing = _password_problem(password)
+    if missing:
+        flash("Password needs " + ", ".join(missing) + ".", "error")
         return redirect(url_for("login"))
 
     if not re.fullmatch(r"09\d{9}", contact_number):
         flash("Invalid contact number! Must be 11 digits starting with '09' (e.g., 09123456789).", "error")
+        return redirect(url_for("login"))
+
+    if not _valid_email(email):
+        flash("Invalid email address! Use a valid format like name@example.com (no spaces).", "error")
         return redirect(url_for("login"))
 
     # Case-Sensitive Username & Unique Contact Number Validation (Database Guard)
@@ -773,7 +826,8 @@ def register():
     try:
         success = register_user(
             first_name=first_name, middle_initial=middle_initial, last_name=last_name,
-            username=username, password=password, role=role, contact_number=contact_number
+            username=username, password=password, role=role, contact_number=contact_number,
+            email=email
         )
     except Exception as err:
         print(f"[register] DB error: {err}")
@@ -2832,6 +2886,113 @@ def admin_update_user_action(target_id):
         except Exception as err:
             flash(f"Update failed: {err}", "error")
     return _users_redirect()
+
+
+# --- USER PROFILE POP-UP (the clickable USR-### cell) ---
+# What the Admin reads in one place: who the account is, what it did (the
+# audit trail narrowed to this actor), and the reset reason the account
+# stored. Passwords are one-way hashes and are never shown or replaced here.
+_USER_STATUS_WORDS = {0: ("Pending", "pending"), 1: ("Active", "approved"),
+                      2: ("Rejected", "rejected"),
+                      3: ("Deactivated", "deactivated")}
+_USER_HISTORY_LIMIT = 60
+
+
+def _fmt_when(value):
+    """'Dec 08, 2026 03:41 PM' for a datetime; an em dash otherwise."""
+    try:
+        return value.strftime("%b %d, %Y %I:%M %p")
+    except Exception:
+        return "—"
+
+
+@app.route("/admin/users/profile/<int:target_id>")
+def admin_user_profile_fragment(target_id):
+    """Profile + activity history for the Users page pop-up (JSON).
+
+    Answers JSON for a fetch: 401 when the session expired, 403 for a
+    non-Admin, 404 for an unknown account.
+    """
+    if "user_id" not in session:
+        return jsonify({"ok": False,
+                        "error": "Your session has expired. Sign in again."}), 401
+    if session.get("role") != "Admin":
+        return jsonify({"ok": False, "error": "Admin access required."}), 403
+    profile = get_admin_user_profile(target_id)
+    if not profile:
+        return jsonify({"ok": False,
+                        "error": "That account no longer exists."}), 404
+    st = int(profile.get("is_approved") or 0)
+    status_word, status_tone = _USER_STATUS_WORDS.get(st, ("Pending", "pending"))
+    first = (profile.get("first_name") or "").strip()
+    last = (profile.get("last_name") or "").strip()
+    full_name = " ".join(p for p in (first, last) if p) or profile.get("username") or "—"
+    initials = ((first[:1] or (profile.get("username") or "?")[:1]) + (last[:1] or "")).upper()
+    avatar = ""
+    pic = (profile.get("profile_picture") or "").strip()
+    if pic:
+        avatar = url_for("static", filename="uploads/avatars/" + pic)
+    history = []
+    if profile.get("reset_at"):
+        history.append({
+            "_ts": profile.get("reset_at"),
+            "when": _fmt_when(profile.get("reset_at")),
+            "what": "Requested a password reset",
+            "record": "Account security",
+            "result": "Done", "tone": "approved",
+            "detail": profile.get("reset_reason") or "(no reason typed)",
+            "is_reset": True,
+            "raw_action": "forgot_password",
+            "method": "POST", "path": "/forgot_password",
+            "ip": "", "status": 200, "entity_id": "",
+        })
+    for r in get_audit_rows(actor_id=target_id, limit=_USER_HISTORY_LIMIT):
+        history.append({
+            "_ts": r.get("created_at"),
+            "when": _fmt_when(r.get("created_at")),
+            "what": r.get("action_label") or "",
+            "record": r.get("entity_label") or "",
+            "result": r.get("status_label") or "—",
+            "tone": r.get("status_tone") or "",
+            "detail": r.get("detail") or "",
+            "is_reset": r.get("action") == "forgot_password",
+            "raw_action": r.get("action") or "",
+            "method": r.get("method") or "",
+            "path": r.get("path") or "",
+            "ip": r.get("ip") or "",
+            "status": r.get("status") or 0,
+            "entity_id": r.get("entity_id") or "",
+        })
+    # Newest first across BOTH sources (the reset row is synthesised, not an
+    # audit row, so it cannot rely on the query's ORDER BY).
+    history.sort(key=lambda h: h.get("_ts") or datetime.min, reverse=True)
+    for h in history:
+        h.pop("_ts", None)
+    return jsonify({
+        "ok": True,
+        "profile": {
+            "code": "USR-%03d" % target_id,
+            "full_name": full_name,
+            "first_name": first,
+            "middle_initial": (profile.get("middle_initial") or "").strip(),
+            "last_name": last,
+            "username": profile.get("username") or "",
+            "role": profile.get("role") or "",
+            "contact": profile.get("contact_number") or "",
+            "email": profile.get("email") or "",
+            "status": status_word,
+            "status_tone": status_tone,
+            "avatar_url": avatar,
+            "initials": initials,
+            "created": _fmt_when(profile.get("created_at")),
+            "reset_reason": profile.get("reset_reason") or "",
+            "reset_at": _fmt_when(profile.get("reset_at")) if profile.get("reset_at") else "",
+        },
+        "history": history,
+        "history_total": len(history),
+        "history_limit": _USER_HISTORY_LIMIT,
+    })
+
 
 # ============================================================
 # PRODUCT MODULE — catalog for both roles

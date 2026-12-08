@@ -184,4 +184,195 @@
                 }
             }
         });
+
+        /* ---------------------------------------------------------------
+           USER PROFILE POP-UP (the clickable USR-### cell).
+           Server text is written with textContent only — nothing returned by
+           the route is ever parsed as markup. ES5 only.
+           --------------------------------------------------------------- */
+        var upState = { profileUrl: '', history: [], profile: null, loaded: false };
+
+        function openUserProfile(btn) {
+            var modal = document.getElementById('user-profile-modal');
+            if (!modal) { return; }
+            upState.profileUrl = btn.getAttribute('data-profile-url') || '';
+            upState.history = [];
+            upState.profile = null;
+            upState.loaded = false;
+
+            document.getElementById('up-history').textContent = '';
+
+            document.getElementById('up-loading').textContent = 'Loading the account…';
+            document.getElementById('up-loading').classList.remove('hidden');
+            document.getElementById('up-body').classList.add('hidden');
+            modal.classList.remove('hidden');
+
+            fetch(upState.profileUrl, { headers: { 'Accept': 'application/json' } })
+                .then(function (r) { return r.json(); })
+                .then(function (data) {
+                    if (!data || !data.ok) {
+                        throw new Error((data && data.error) || 'The profile could not be loaded.');
+                    }
+                    renderUserProfile(data);
+                })
+                .catch(function (err) {
+                    document.getElementById('up-loading').textContent =
+                        err && err.message ? err.message : 'The profile could not be loaded.';
+                });
+        }
+
+        function renderUserProfile(data) {
+            var p = data.profile || {};
+            upState.profile = p;
+            upState.history = data.history || [];
+            upState.loaded = true;
+
+            /* Avatar: an uploaded photo fills the circle, else the initials. */
+            var img = document.getElementById('up-avatar-img');
+            var initials = document.getElementById('up-avatar-initials');
+            if (p.avatar_url) {
+                img.src = p.avatar_url;
+                img.classList.remove('hidden');
+                initials.classList.add('hidden');
+            } else {
+                img.removeAttribute('src');
+                img.classList.add('hidden');
+                initials.classList.remove('hidden');
+                initials.textContent = p.initials || '—';
+            }
+
+            document.getElementById('up-name').textContent = p.full_name || '—';
+            document.getElementById('up-code').textContent = p.code || '';
+            document.getElementById('up-role').textContent = p.role || '—';
+
+            var st = document.getElementById('up-status');
+            st.textContent = p.status || 'Pending';
+            var toneMap = { approved: 'badge-approved', pending: 'badge-pending',
+                            rejected: 'badge-rejected', deactivated: 'badge-deactivated' };
+            st.className = 'badge ' + (toneMap[p.status_tone] || 'badge-pending');
+
+            document.getElementById('up-username').textContent = p.username || '—';
+            document.getElementById('up-contact').textContent = p.contact || '—';
+            document.getElementById('up-email').textContent = p.email || '—';
+            document.getElementById('up-created').textContent = p.created || '—';
+
+            var resetBox = document.getElementById('up-reset-box');
+            if (p.reset_at) {
+                document.getElementById('up-reset-reason').textContent = p.reset_reason || '(no reason typed)';
+                document.getElementById('up-reset-when').textContent = 'Requested ' + p.reset_at;
+                resetBox.classList.remove('hidden');
+            } else {
+                resetBox.classList.add('hidden');
+            }
+
+            var list = document.getElementById('up-history');
+            list.textContent = '';
+            if (!upState.history.length) {
+                var empty = document.createElement('div');
+                empty.className = 'up-history-empty';
+                empty.textContent = 'No recorded activity for this account yet.';
+                list.appendChild(empty);
+            } else {
+                for (var i = 0; i < upState.history.length; i++) {
+                    list.appendChild(buildHistoryRow(upState.history[i], i));
+                }
+            }
+            var total = data.history_total || upState.history.length;
+            document.getElementById('up-history-count').textContent =
+                total + (total === 1 ? ' record' : ' records');
+
+            document.getElementById('up-loading').classList.add('hidden');
+            document.getElementById('up-body').classList.remove('hidden');
+        }
+
+        function buildHistoryRow(item, index) {
+            var row = document.createElement('button');
+            row.type = 'button';
+            row.className = 'history-row';
+            row.setAttribute('data-index', String(index));
+            row.onclick = function () { openHistoryDetail(index); };
+
+            var what = document.createElement('span');
+            what.className = 'history-what';
+            what.textContent = item.what || 'Activity';
+            row.appendChild(what);
+
+            var when = document.createElement('span');
+            when.className = 'history-when';
+            when.textContent = item.when || '';
+            row.appendChild(when);
+
+            var sub = document.createElement('span');
+            sub.className = 'history-sub';
+            var chip = document.createElement('span');
+            chip.className = 'badge ' + (item.tone === 'approved' ? 'badge-approved'
+                : item.tone === 'rejected' ? 'badge-rejected'
+                : item.tone === 'deactivated' ? 'badge-deactivated'
+                : 'badge-pending');
+            chip.textContent = item.result || '—';
+            sub.appendChild(chip);
+            if (item.record) {
+                var rec = document.createElement('span');
+                rec.textContent = item.record;
+                sub.appendChild(rec);
+            }
+            row.appendChild(sub);
+            return row;
+        }
+
+        function openHistoryDetail(index) {
+            var item = upState.history[index];
+            if (!item) { return; }
+            document.getElementById('hd-what').textContent = item.what || 'Activity';
+            document.getElementById('hd-when').textContent = item.when || '—';
+            document.getElementById('hd-record').textContent = item.record || '—';
+            document.getElementById('hd-result').textContent = item.result || '—';
+            document.getElementById('hd-detail').textContent = item.detail || '—';
+
+            var resetBox = document.getElementById('hd-reset-box');
+            if (item.is_reset) {
+                document.getElementById('hd-reset-reason').textContent =
+                    item.detail || '(no reason typed)';
+                resetBox.classList.remove('hidden');
+            } else {
+                resetBox.classList.add('hidden');
+            }
+
+            document.getElementById('hd-tech').open = false;
+            document.getElementById('hd-tech-action').textContent = item.raw_action || '—';
+            document.getElementById('hd-tech-method').textContent = item.method || '—';
+            document.getElementById('hd-tech-path').textContent = item.path || '—';
+            document.getElementById('hd-tech-ip').textContent = item.ip || '—';
+            document.getElementById('hd-tech-status').textContent = item.status ? String(item.status) : '—';
+
+            document.getElementById('history-detail-modal').classList.remove('hidden');
+        }
+
+        function closeHistoryDetail() {
+            document.getElementById('history-detail-modal').classList.add('hidden');
+        }
+
+        function closeUserProfile() {
+            document.getElementById('user-profile-modal').classList.add('hidden');
+            document.getElementById('history-detail-modal').classList.add('hidden');
+        }
+
+        /* Escape closes the top-most profile layer; a backdrop click closes it too. */
+        document.addEventListener('keydown', function (e) {
+            if (e.key !== 'Escape') { return; }
+            var detail = document.getElementById('history-detail-modal');
+            if (detail && !detail.classList.contains('hidden')) {
+                closeHistoryDetail();
+                return;
+            }
+            var modal = document.getElementById('user-profile-modal');
+            if (modal && !modal.classList.contains('hidden')) { closeUserProfile(); }
+        });
+
+        document.addEventListener('click', function (e) {
+            var detail = document.getElementById('history-detail-modal');
+            if (detail && e.target === detail) { closeHistoryDetail(); return; }
+            var modal = document.getElementById('user-profile-modal');
+            if (modal && e.target === modal) { closeUserProfile(); }
+        });
     

@@ -44,7 +44,7 @@
     <title>CPSC Inventory - Access Portal</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/action-icons.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/modals.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/login.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/login.css') }}?v=3">
     <script src="{{ url_for('static', filename='js/action-icons.js') }}?v=4"></script>
     <!-- DARK MODE (inert unless html[data-theme="dark"]) -->
     <link rel="stylesheet" href="{{ url_for('static', filename='css/dark-theme.css') }}?v=15">
@@ -117,6 +117,8 @@
                 <p class="subtitle">Enter your details below</p>
 
                 <form method="POST" action="/register" autocomplete="off">
+                    <div class="signup-grid">
+                    <div class="signup-col">
                     <div class="input-group">
                         <label>User Name:</label>
                         <div class="fx21-field">
@@ -128,16 +130,25 @@
                     <div class="input-group">
                         <label>Password:</label>
                         <div class="fx21-field">
-                            <input type="password" name="password" class="input-box effect-21" required autocomplete="new-password" placeholder="Min. 6 characters" title="At least 6 characters — longer with mixed cases, digits, or symbols is stronger.">
+                            <input type="password" name="password" class="input-box effect-21" required autocomplete="new-password" placeholder="Enter a password">
                             <span class="focus-border"><i></i></span>
                             <button type="button" class="pw-toggle" title="Show password" aria-label="Show password" onmousedown="event.preventDefault()" onclick="togglePwVisibility(this)"><svg class="act-icon" aria-hidden="true"><use href="#i-eye"/></svg></button>
                         </div>
-                        <div id="pw-strength" class="hidden" style="margin-top:6px;">
-                            <div class="pw-meter"><div class="pw-meter-fill" id="pw-meter-fill"></div></div>
-                            <div class="pw-strength-label" id="pw-strength-label"></div>
+                        <ul class="pw-rules" data-pw-rules aria-label="Password requirements">
+                            <li class="pw-rule" data-rule="len">At least 12 characters</li>
+                            <li class="pw-rule" data-rule="upper">Uppercase letter (A-Z)</li>
+                            <li class="pw-rule" data-rule="lower">Lowercase letter (a-z)</li>
+                            <li class="pw-rule" data-rule="number">Number (0-9)</li>
+                            <li class="pw-rule" data-rule="special">Special character (e.g. ! @ # $)</li>
+                        </ul>
+                        <div class="pw-meter" data-pw-meter data-level="0">
+                            <div class="pw-meter-track" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+                            <div class="pw-meter-label">Password strength: <strong data-pw-strength>—</strong></div>
                         </div>
+                        <div class="field-hint">A strong password (all five rules met) is required to save.</div>
                     </div>
-
+                    </div><!-- /signup-col 1 -->
+                    <div class="signup-col">
                     <div class="input-group">
                         <label>First Name:</label>
                         <div class="fx21-field">
@@ -179,6 +190,23 @@
                     </div>
 
                     <div class="input-group">
+                        <label>Email:</label>
+                        <div class="fx21-field">
+                            <input type="email"
+                               name="email"
+                               class="input-box effect-21"
+                               pattern="[^@\s]+@[^@\s]+\.[A-Za-z]{2,}"
+                               maxlength="120"
+                               placeholder="e.g. juandelacruz@gmail.com"
+                               title="Valid email format, e.g. name@example.com — no spaces."
+                               required
+                               autocomplete="off">
+                            <span class="focus-border"><i></i></span>
+                        </div>
+                        <div class="field-hint">Required. Use a valid format like name@example.com — sign-up cannot be saved otherwise.</div>
+                    </div>
+
+                    <div class="input-group">
                         <label>User Role:</label>
                         <div class="fx21-field">
                             <select name="role" class="input-box effect-21" title="Staff: requests and receiving. Admin: full access including approvals.">
@@ -189,6 +217,8 @@
                         </div>
                         <div class="field-hint">New accounts need admin approval before login.</div>
                     </div>
+                    </div><!-- /signup-col 2 -->
+                    </div><!-- /signup-grid -->
 
                     <button type="submit" class="btn-primary">Sign Up</button>
                 </form>
@@ -214,7 +244,7 @@
     <!-- SMOOTH TAB SWITCHING SCRIPT -->
     
     <script src="{{ url_for('static', filename='js/ui_helpers.js') }}?v=4"></script>
-    <script src="{{ url_for('static', filename='js/auth.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/auth.js') }}?v=3"></script>
     <script src="{{ url_for('static', filename='js/theme.js') }}?v=1"></script>
 
 

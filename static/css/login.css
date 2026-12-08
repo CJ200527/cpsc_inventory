@@ -62,6 +62,57 @@
 
         .container.signup-mode {
             flex-direction: row-reverse;
+            width: 1080px;
+        }
+
+        /* SIGN-UP TWO-COLUMN LAYOUT (2026-12-08): the sign-up form holds eight
+           fields, so a single 320px column overflowed the card. In sign-up mode
+           the card widens and the fields split — column 1: username + password
+           (with its live checklist); column 2: name, contact, email, role. */
+        .container.signup-mode .form-section {
+            flex: 0 0 auto;
+            width: 720px;
+            padding: 30px 40px;
+        }
+
+        /* The banner absorbs ALL remaining width. A fractional grow (0.9)
+           only distributes 90% of the free space, so in row-reverse the
+           leftover packed against the card's left edge as a white strip. */
+        .container.signup-mode .info-section {
+            flex: 1 1 0%;
+            min-width: 0;
+        }
+
+        #signup-form {
+            max-width: 640px;
+        }
+
+        .signup-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 0 30px;
+            align-items: start;
+        }
+
+        .signup-grid .input-group {
+            margin-bottom: 14px;
+        }
+
+        /* Below desktop width the card returns to the single-column shell and
+           the fields stack (normal, expected scrolling on a phone). */
+        @media (max-width: 1120px) {
+            .container.signup-mode {
+                width: 780px;
+            }
+            .container.signup-mode .form-section {
+                flex: 1.1;
+                width: auto;
+                padding: 35px 45px;
+            }
+            .signup-grid {
+                grid-template-columns: 1fr;
+                gap: 0;
+            }
         }
 
         /* FORM AREA & ANIMATIONS */
@@ -126,23 +177,81 @@
             line-height: 1.4;
         }
 
-        /* Signup password strength meter (auth.js paints level + color). */
-        .pw-meter {
-            height: 6px;
-            border-radius: 3px;
-            background: #e0e0e0;
-            overflow: hidden;
+        /* Live password checklist — auth.js flips .is-met per criterion. */
+        .pw-rules {
+            list-style: none;
+            margin: 8px 0 0;
+            padding: 0;
+            display: grid;
+            gap: 4px;
         }
-        .pw-meter-fill {
-            height: 100%;
-            width: 0;
-            border-radius: 3px;
-            transition: width 0.2s ease, background 0.2s ease;
+        .pw-rule {
+            position: relative;
+            padding-left: 18px;
+            font-size: 11.5px;
+            line-height: 1.4;
+            color: var(--dk-muted, #777777);
+            transition: color 0.15s ease;
         }
-        .pw-strength-label {
-            font-size: 11px;
+        .pw-rule::before {
+            content: '';
+            position: absolute;
+            left: 2px;
+            top: 4px;
+            width: 9px;
+            height: 9px;
+            border-radius: 50%;
+            background: #d5dbe1;
+            transition: background 0.15s ease, box-shadow 0.15s ease;
+        }
+        .pw-rule.is-met {
+            color: var(--dk-green, #2e7d32);
             font-weight: 600;
-            margin-top: 4px;
+        }
+        .pw-rule.is-met::before {
+            background: var(--dk-green, #4caf50);
+            box-shadow: 0 0 6px 1px rgba(76, 175, 80, 0.55);
+        }
+
+        /* Five-level strength meter — auth.js writes data-level (0–5) from the
+           count of met criteria: 1 Poor · 2 Not good enough · 3 Fair ·
+           4 Good · 5 Strong. Colour flows through --pw-color. */
+        .pw-meter {
+            --pw-color: #9aa7b0;
+            margin: 10px 0 0;
+        }
+        .pw-meter[data-level="1"] { --pw-color: var(--dk-red, #d32f2f); }
+        .pw-meter[data-level="2"] { --pw-color: #ef6c00; }
+        .pw-meter[data-level="3"] { --pw-color: #f9a825; }
+        .pw-meter[data-level="4"] { --pw-color: #7cb342; }
+        .pw-meter[data-level="5"] { --pw-color: var(--dk-green, #2e7d32); }
+        .pw-meter-track {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 4px;
+        }
+        .pw-meter-track span {
+            height: 5px;
+            border-radius: 3px;
+            background: var(--dk-border, #d5dbe1);
+            transition: background 0.2s ease;
+        }
+        .pw-meter[data-level="1"] .pw-meter-track span:nth-child(-n+1),
+        .pw-meter[data-level="2"] .pw-meter-track span:nth-child(-n+2),
+        .pw-meter[data-level="3"] .pw-meter-track span:nth-child(-n+3),
+        .pw-meter[data-level="4"] .pw-meter-track span:nth-child(-n+4),
+        .pw-meter[data-level="5"] .pw-meter-track span:nth-child(-n+5) {
+            background: var(--pw-color);
+        }
+        .pw-meter-label {
+            margin-top: 5px;
+            font-size: 11.5px;
+            line-height: 1.4;
+            color: var(--dk-muted, #666666);
+        }
+        .pw-meter-label strong {
+            color: var(--pw-color);
+            font-weight: 700;
         }
 
         .input-group label {

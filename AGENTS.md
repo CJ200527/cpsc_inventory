@@ -38,6 +38,172 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 
 ---
 
+> **START HERE (2026-12-08, latest — the STRENGTH METER IS BACK, the RESET
+> redemands EMAIL + REASON and deactivates by design, and a USR code opens a
+> PROFILE + HISTORY pop-up with a one-time TEMP PASSWORD).** Owner review of
+> the sign-up round: the checklist alone is not enough — he wants the old
+> colour strength bar restored under the password box (1 hint red → 5 hints
+> green) with a helper saying a strong password is required to save; the
+> forgot-password sheet must also ask Registered Email and Reason; and an
+> Admin must be able to open a user's profile from the Users page. ⚠ This
+> SUPERSEDES the "old `.pw-meter` bar is GONE" line in the block below — the
+> bar is a REQUIREMENT again.
+> - **Strength meter: five named levels, red → green.** `auth.js` (**`?v=3`**
+>   on BOTH auth pages) owns `PW_LEVELS = ['—','Poor','Not good enough',
+>   'Fair','Good','Strong']` and `paintPwMeter(form, metCount)` writing
+>   `data-level` on `[data-pw-meter]` + the word into `[data-pw-strength]`.
+>   `login.css` / `forgot_password.css` colour by level —
+>   1 `var(--dk-red, #d32f2f)`, 2 `#ef6c00`, 3 `#f9a825`, 4 `#7cb342`,
+>   5 `var(--dk-green, #2e7d32)` — so dark mode needs no dark-theme edit.
+>   The checklist rows stay (they show WHICH rule is met); the meter shows
+>   HOW strong. Submit is still refused until all five rules pass, and the
+>   helper under the meter reads "A strong password (all five rules met) is
+>   required to save." Both sheets carry the same block.
+> - **Forgot password now verifies FIVE facts: Username · Registered Contact
+>   Number · Registered Email · New Password · Reason.** The route requires
+>   all five, validates `09\d{9}` and `_valid_email`, caps the reason at 255,
+>   keeps the throttle, then calls `reset_password_verified()` which matches
+>   `BINARY username` + `Contact_Number` and compares the stored `Email`
+>   case-insensitively (an account with no email on file is told to ask an
+>   Admin). **A successful reset is an intentional deactivation:**
+>   `UPDATE users SET password = %s, Approved_By = 3, Reset_Reason = %s,
+>   Reset_At = NOW()`. The success flash is "Password updated. Please wait
+>   for admin approval before logging in."
+> - **The warning is a dialog, not a dead end.** `#reset-warning-modal`
+>   ("Remember your password next time") is shown by `auth.js` on submit; Okay
+>   sets a `confirmed` flag and calls `form.requestSubmit()` so the POST is
+>   still native (never `fetch`-POST a flash form). Cancel/Escape just close.
+> - **Columns are installed idempotently.** `users.Reset_Reason VARCHAR(255)
+>   NOT NULL DEFAULT ''` + `users.Reset_At DATETIME NULL` are added by
+>   `crud_users.ensure_user_reset_columns()` at startup and by
+>   `dev/maintenance/ADD_USER_RESET.py` for manual installs.
+> - **The Users page USR code is a button** (`class="user-id-link"`,
+>   `openUserProfile(this)`, `data-profile-url`). The
+>   body-level `#user-profile-modal` is a two-column box — **LEFT = avatar,
+>   name, role, status badge, username/contact/email/created, and the reset
+>   reason card when one exists; RIGHT = the account's activity history** —
+>   each row a `<button class="history-row">` opening `#history-detail-modal`
+>   (plain fields first, raw action/method/path/IP/status inside the
+>   collapsed "Technical details" `<details>`). All server text is written
+>   with `textContent`; ES5 only.
+> - **The history feed is the audit log filtered to that ACTOR.**
+>   `crud_audit.get_audit_rows(..., actor_id=…)` adds a bound
+>   `user_id = %s` clause in `_audit_where()` (and the count twin). The route
+>   (`GET /admin/users/profile/<id>`, `admin_user_profile_fragment`) answers
+>   **401 JSON** anonymous, **403** non-Admin, **404** unknown, and merges a
+>   synthesised `reset_at` entry (what: "Requested a password reset",
+>   `is_reset: True`, detail = the typed reason) into the newest 60 events.
+> - **"Show the password" is IMPOSSIBLE and nothing is faked instead
+>   (owner call, same day).** Scrypt hashes are one-way, so the pop-up does
+>   NOT print, guess or replace a password. A one-time temp-password card
+>   (admin-password-gated route that generated a policy password and showed
+>   it once) was built with this round and **REMOVED on 2026-12-08** when the
+>   owner confirmed the hash can never be shown: no
+>   `POST /admin/users/temp-password/<id>`, no `_generate_temp_password`,
+>   no `crud_users.set_user_password`, no `#up-temp-*` markup/CSS/JS and no
+>   `admin_users_temp_password_action` audit label. Recovery is the documented
+>   path: Forgot Password (3-fact verification, auto-deactivate) → Admin
+>   approves. `dev/tests/test_user_profile_modal.TempPasswordRemovalTests`
+>   fails if any hook returns.
+> - **`_USER_STATUS_WORDS` covers all four codes now** (0 Pending, 1 Active,
+>   2 Rejected, 3 Deactivated) — the profile pop-up prints the word + tone.
+> - **Chrome:** `user_management.css` **`?v=6`**, `user_logic.js` **`?v=4`**
+>   (page sheets only; the audit sheet keeps its own `?v=4` for the CSS).
+>   Modal follows the house pattern: body-level overlay,
+>   fixed, z-index 9999, `.hidden` to show/hide, Escape + backdrop close,
+>   `.btn-modal-cancel` + `.btn-modal-save.btn-confirm-go`, token-first
+>   colours (`var(--dk-…, <light>)`).
+> - **Guards:** `dev/tests/test_password_policy.py` is **32** (the meter
+>   levels, the red→green CSS pair, the helper sentence on both sheets, plus
+>   `ForgotRedesignTests` — the five required fields, email validation, the
+>   deactivating UPDATE, the installer, the labels/limits and the
+>   confirm-then-post modal); `dev/tests/test_user_profile_modal.py` is
+>   **21** (the profile route guards, the `actor_id` filter, template hooks,
+>   the temp-password removal pins, textContent-only rendering, styles).
+>   Suite is **737 tests**.
+> - **Verified 2026-12-08:** suite **737 OK**; a live 28-check HTTP+DB probe
+>   (throwaway ZZPROBE account, deleted afterwards) proved the USR hook
+>   markup, the profile JSON (status/email/history), 401/403/404 guards,
+>   forgot wrong email → no write, valid reset → `Approved_By = 3` + reason
+>   stored + new hash works, and the profile then shows the Deactivated
+>   state, the reason card and the `is_reset` history row; users count and
+>   audit watermark restored. Headless Edge at 1440×900 with the real page +
+>   a stubbed fetch: modal `fixed|9999`, two columns side by side
+>   (304px / 414px, 14px gap), 58 history rows, history detail opened, and
+>   in dark mode **0 light surfaces** inside the modal. After the
+>   temp-password removal a signed-in HTTP pass confirmed `/admin/users`
+>   serves `?v=6`/`?v=4`, the `openUserProfile` hooks and zero `up-temp` /
+>   `data-temp-url` / `requestTempPassword`; `/admin/users/profile/1016`
+>   returns Jenelyn with 58 history rows and the removed route answers 404.
+>   ⚠ Probe lesson: `/forgot_password` requires an EXACTLY 11-digit contact
+>   (`09\d{9}`) — a 12-digit probe value is refused before verification.
+
+> **START HERE (2026-12-08, last — SIGN-UP TEACHES ITS PASSWORD RULES LIVE and
+> collects a required EMAIL).** Instructor comment relayed by the owner: the
+> password helper was a hover-only `title` tooltip; it must sit BELOW the
+> password box as a live checklist — each of the five criteria glows green as
+> it is met, and the form only saves when ALL five are met. Plus a new
+> required Email below Contact Number with a visible format helper ("not
+> valid email no save"). All shipped in one round.
+> - **One policy, one function: `App._password_problem(password)`** returns a
+>   list of what is missing (12+ chars, `[A-Z]`, `[a-z]`, `\d`,
+>   `[^A-Za-z0-9]`) and is used by BOTH `/register` and `/forgot_password`.
+>   The reset route still said "at least 6 characters" until this round — a
+>   real bypass of the 12-char policy the owner hand-applied; it now shares
+>   the same function, so sign-up and reset can never disagree again.
+>   `App._valid_email(value)` is `re.fullmatch(r"[^@\s]+@[^@\s]+\.[A-Za-z]{2,}", ...)`.
+> - **The checklist is ONE reusable component.** Both auth templates render
+>   `<ul class="pw-rules" data-pw-rules>` with five
+>   `<li class="pw-rule" data-rule="len|upper|lower|number|special">`. The
+>   tooltip (`title`) and the old `.pw-meter` bar are GONE from both sheets.
+>   `auth.js` (**`?v=2`**) owns a `PW_RULES` array, `paintPwRules(form)`
+>   toggling `.is-met`, and a submit listener that calls `preventDefault()` +
+>   focuses the password box while any rule is unmet. One binder scans
+>   `form [data-pw-rules]`, so sign-up and forgot-password use the same code.
+> - **Green is token-first** (`--dk-green` fallback `#2e7d32`) with a
+>   `0 0 6px 1px rgba(76,175,80,.55)` glow on the dot, so dark mode needed no
+>   `dark-theme.css` edit. Blocks live in `login.css` AND
+>   `forgot_password.css` (the auth pages do not share a sheet).
+> - **Email is a real column with an idempotent installer.**
+>   `users.Email VARCHAR(120) NOT NULL DEFAULT ''` is added by
+>   `crud_users.ensure_user_email_column()` (called in the same startup block
+>   as `ensure_user_profile_columns()`), and by
+>   `dev/maintenance/ADD_USER_EMAIL.py` for manual installs. `register_user()`
+>   gained a trailing `email=""` kwarg and writes it in the INSERT.
+> - **The Email box sits BETWEEN Contact Number and User Role** on the sign-up
+>   sheet: `type="email"`, `required`, `pattern` mirroring the server regex,
+>   `maxlength="120"`, placeholder `e.g. juandelacruz@gmail.com`, and a hint
+>   naming the required format. The server refuses a bad one with
+>   "Invalid email address! Use a valid format like name@example.com (no
+>   spaces)." — wording kept identical between the hint and the flash.
+> - **The sign-up sheet is TWO COLUMNS (same day, owner screenshot: the single
+>   320px column overflowed into a page scrollbar).** In sign-up mode the card
+>   widens to 1080px and `#signup-form` to 640px; the form carries one
+>   `.signup-grid` with two `.signup-col`s — column 1 = User Name + Password
+>   (with the live checklist), column 2 = First/MI/Last, Contact, Email, Role —
+>   and the submit button stays OUTSIDE the grid. `login.css` (**`?v=2`**, the
+>   first cache-bust this sheet has carried) drops back to a single column
+>   under 1120px. The sign-in card is untouched (780×520). Measured headless
+>   Edge: 1080×641 with 2×305px columns and NO page scrollbar at 1366×768,
+>   1600×900 and 1920×1080; 1000px stacks with no horizontal overflow.
+> - **Guard:** `dev/tests/test_password_policy.py` (**23** — 4 layout pins
+>   added: the two-column split with username+password in col 1, the untouched
+>   sign-in form, the widening/stacking CSS, and the `login.css?v=2` bust)
+>   pins the problem matrix on `_password_problem`, the email accept/reject
+>   lists, both routes, the data layer, the five `data-rule` rows on BOTH
+>   sheets, the email placement/attributes/hint, `auth.js?v=2`, CRLF, and the
+>   green tokens in both stylesheets. Suite is **707 tests**.
+> - **Verified 2026-12-08:** suite **707 OK**; HTTP POSTs over the live server
+>   refused a weak password and a bad email with the exact flashes and wrote
+>   zero rows, then accepted a valid sign-up (Email stored, scrypt hash,
+>   Pending) which was deleted afterwards together with its three `register`
+>   audit rows — `users` ZZ-count 0, today's `/register` audit rows 0, owner
+>   data untouched. Headless Edge on the live page: empty → all five false;
+>   `abcdefghijkl` → len+lower; `Abcdefghij1` → all but special; all-met →
+>   true with colour `rgb(46,125,50)` and the glow shadow; submit with 11
+>   chars was `defaultPrevented` and an all-green submit was allowed; email
+>   validity false for `not-an-email`, true for `a@b.co`.
+
 > **START HERE (2026-11-29, last — THE TREE HAS ONE DEV FOLDER, the Reports
 > period pill lost its clock, and the Delivery audit button sits with the
 > filter funnel).** Owner instruction: fold `tests/` + `maintenance/` into ONE
@@ -1589,8 +1755,10 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 >   both 40×40 with `cursor:pointer`).
 
 > **START HERE (2026-11-02 medium hardening pass).** **M1–M8 + M10 shipped;
-> M9 is deliberately NOT implemented** (owner decision: the 6-character minimum
-> and reset-without-OTP stay as they are). H1 is still deliberately untouched.
+> M9 is deliberately NOT implemented** (owner decision: reset-without-OTP stays
+> as it is; the 6-character minimum was SUPERSEDED 2026-12-08 by the shared
+> 12-character + 5-class policy — see the top block). H1 is still deliberately
+> untouched.
 > - **M1 — status transitions are guarded in the data layer, not the view.**
 >   `set_pr_status()` only accepts `Approved`/`Rejected` and its UPDATE carries
 >   `AND status = 'Pending'`, so a replayed `POST /admin/pr/reject/<id>` on an

@@ -48,7 +48,7 @@
     <title>CPSC Inventory - User Management</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/action-icons.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/modals.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/user_management.css') }}?v=4">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/user_management.css') }}?v=6">
     <!-- GLASS THEME (remove this line to revert to the flat theme) -->
     <link rel="preload" as="image" href="{{ url_for('static', filename='cpsc_bg.jpg') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/table_sticky.css') }}?v=2">
@@ -290,7 +290,11 @@
                             {% for u in users %}
                             {% set st = u.is_approved or 0 %}
                             <tr>
-                                <td><strong>USR-{{ "%03d"|format(u.user_id) }}</strong></td>
+                                <td><button type="button" class="user-id-link"
+                                            data-user-id="{{ u.user_id }}"
+                                            data-profile-url="{{ url_for('admin_user_profile_fragment', target_id=u.user_id) }}"
+                                            title="Open this account's profile and history"
+                                            onclick="openUserProfile(this)">USR-{{ "%03d"|format(u.user_id) }}</button></td>
                                 <td>{{ u.first_name }}</td>
                                 <td>{{ u.middle_initial or '-' }}</td>
                                 <td>{{ u.last_name }}</td>
@@ -532,9 +536,94 @@
         </div>
     </div>
 
+    <!-- USER PROFILE POP-UP (opened by the USR-### cell)
+         Left: profile picture + information (+ the temporary-password tool).
+         Right: what this account actually did, newest first. A reset entry
+         opens the reason in #history-detail-modal. -->
+    <div id="user-profile-modal" class="modal-overlay hidden" data-bs-backdrop="static" data-bs-keyboard="false">
+        <div class="modal-box up-box">
+            <div class="modal-header">
+                <h3>User Profile &amp; History</h3>
+            </div>
+            <div id="up-loading" class="up-loading">Loading the account…</div>
+            <div id="up-body" class="up-grid hidden">
+                <div class="up-left">
+                    <div class="up-person">
+                        <div class="up-avatar" id="up-avatar">
+                            <img id="up-avatar-img" class="hidden" alt="">
+                            <span id="up-avatar-initials">—</span>
+                        </div>
+                        <div class="up-person-text">
+                            <div class="up-name" id="up-name">—</div>
+                            <div class="up-code" id="up-code">USR-000</div>
+                            <div class="up-pills">
+                                <span class="badge badge-deactivated" id="up-role">—</span>
+                                <span class="badge" id="up-status">—</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="up-info">
+                        <div class="up-info-row"><span class="up-info-label">User Name</span><span class="up-info-value" id="up-username">—</span></div>
+                        <div class="up-info-row"><span class="up-info-label">Contact #</span><span class="up-info-value" id="up-contact">—</span></div>
+                        <div class="up-info-row"><span class="up-info-label">Email</span><span class="up-info-value" id="up-email">—</span></div>
+                        <div class="up-info-row"><span class="up-info-label">Registered</span><span class="up-info-value" id="up-created">—</span></div>
+                    </div>
+
+                    <div class="up-reset-box hidden" id="up-reset-box">
+                        <div class="up-reset-title">Password reset request</div>
+                        <p class="up-reset-reason" id="up-reset-reason">—</p>
+                        <div class="up-reset-when" id="up-reset-when">—</div>
+                    </div>
+                </div>
+
+                <div class="up-right">
+                    <div class="up-history-head">
+                        <span>History</span>
+                        <span class="up-history-count" id="up-history-count">0 records</span>
+                    </div>
+                    <div class="up-history" id="up-history"></div>
+                </div>
+            </div>
+            <div class="modal-buttons" style="justify-content:flex-end;">
+                <button type="button" class="btn-modal-cancel" onclick="closeUserProfile()">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- HISTORY ENTRY DETAIL (opened from a row in the profile pop-up) -->
+    <div id="history-detail-modal" class="modal-overlay hidden" data-bs-backdrop="static" data-bs-keyboard="false">
+        <div class="modal-box" style="width:520px; max-width:95%;">
+            <div class="modal-header">
+                <h3 id="hd-what">What happened</h3>
+            </div>
+            <div class="hd-body">
+                <div class="up-info-row"><span class="up-info-label">When</span><span class="up-info-value" id="hd-when">—</span></div>
+                <div class="up-info-row"><span class="up-info-label">Record affected</span><span class="up-info-value" id="hd-record">—</span></div>
+                <div class="up-info-row"><span class="up-info-label">Result</span><span class="up-info-value" id="hd-result">—</span></div>
+                <div class="up-info-row"><span class="up-info-label">Detail</span><span class="up-info-value" id="hd-detail">—</span></div>
+                <div class="hd-reset-box hidden" id="hd-reset-box">
+                    <div class="up-reset-title">Reason for the reset</div>
+                    <p class="up-reset-reason" id="hd-reset-reason">—</p>
+                </div>
+                <details class="audit-tech" id="hd-tech">
+                    <summary>Technical details (for IT support)</summary>
+                    <div class="up-info-row"><span class="up-info-label">System action</span><span class="up-info-value audit-mono" id="hd-tech-action">—</span></div>
+                    <div class="up-info-row"><span class="up-info-label">Request type</span><span class="up-info-value audit-mono" id="hd-tech-method">—</span></div>
+                    <div class="up-info-row"><span class="up-info-label">Page address</span><span class="up-info-value audit-mono" id="hd-tech-path">—</span></div>
+                    <div class="up-info-row"><span class="up-info-label">IP address</span><span class="up-info-value audit-mono" id="hd-tech-ip">—</span></div>
+                    <div class="up-info-row"><span class="up-info-label">Response code</span><span class="up-info-value audit-mono" id="hd-tech-status">—</span></div>
+                </details>
+            </div>
+            <div class="modal-buttons" style="justify-content:flex-end;">
+                <button type="button" class="btn-modal-cancel" onclick="closeHistoryDetail()">Close</button>
+            </div>
+        </div>
+    </div>
+
     <script src="{{ url_for('static', filename='js/ui_helpers.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/filter-panel.js') }}?v=5"></script>
-    <script src="{{ url_for('static', filename='js/user_logic.js') }}?v=2"></script>
+    <script src="{{ url_for('static', filename='js/user_logic.js') }}?v=4"></script>
     <script src="{{ url_for('static', filename='js/theme.js') }}?v=1"></script>
     <script src="{{ url_for('static', filename='js/table_sticky_scroll.js') }}?v=1"></script>
 </body>

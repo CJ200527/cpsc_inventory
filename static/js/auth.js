@@ -63,49 +63,86 @@
             setTimeout(syncAuthFx21, 1200);
         });
 
-        /* Signup password strength meter + 6-char floor guard.
-           Levels: <6 Too short (red, blocks submit) · 6-7 letters-only Fair
-           (amber) · 8+ or mixed classes Good (sky) · 10+ with 3+ classes
-           Strong (green). Server re-checks length regardless. */
-        var PW_LEVELS = [
-            { label: 'Too short (min 6)', color: '#ef5350', width: '25%' },
-            { label: 'Fair', color: '#ff9800', width: '50%' },
-            { label: 'Good', color: '#53c5f1', width: '75%' },
-            { label: 'Strong', color: '#4caf50', width: '100%' }
+        /* Live password checklist (sign-up and password reset).
+           Each rule inside the form's [data-pw-rules] list gains .is-met the
+           moment its criterion passes; submit is refused until ALL five are
+           met. The server enforces the same policy (_password_problem). */
+        var PW_RULES = [
+            { key: 'len', test: function (pw) { return pw.length >= 12; } },
+            { key: 'upper', test: function (pw) { return /[A-Z]/.test(pw); } },
+            { key: 'lower', test: function (pw) { return /[a-z]/.test(pw); } },
+            { key: 'number', test: function (pw) { return /\d/.test(pw); } },
+            { key: 'special', test: function (pw) { return /[^A-Za-z0-9]/.test(pw); } }
         ];
-        function pwScore(pw) {
-            if (!pw) return -1;
-            var classes = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/]
-                .filter(function (rx) { return rx.test(pw); }).length;
-            if (pw.length < 6) return 0;
-            if (pw.length >= 10 && classes >= 3) return 3;
-            if (pw.length >= 8 || classes >= 2) return 2;
-            return 1;
+        /* The five-level strength scale: how many criteria are met.
+           0 paints nothing (label "—"), 5 is the only level that saves. */
+        var PW_LEVELS = ['—', 'Poor', 'Not good enough', 'Fair', 'Good', 'Strong'];
+        function paintPwMeter(form, metCount) {
+            var box = form.querySelector('[data-pw-meter]');
+            if (!box) return;
+            box.setAttribute('data-level', String(metCount));
+            var label = box.querySelector('[data-pw-strength]');
+            if (label) label.textContent = PW_LEVELS[metCount] || PW_LEVELS[0];
         }
-        function paintPwMeter(level) {
-            var wrap = document.getElementById('pw-strength');
-            var fill = document.getElementById('pw-meter-fill');
-            var text = document.getElementById('pw-strength-label');
-            if (!wrap || !fill || !text) return;
-            if (level < 0) { wrap.classList.add('hidden'); return; }
-            wrap.classList.remove('hidden');
-            fill.style.width = PW_LEVELS[level].width;
-            fill.style.background = PW_LEVELS[level].color;
-            text.textContent = PW_LEVELS[level].label;
-            text.style.color = PW_LEVELS[level].color;
+        function paintPwRules(form) {
+            var pw = form.querySelector('input[name="password"], input[name="new_password"]');
+            if (!pw) return true;
+            var metCount = 0;
+            PW_RULES.forEach(function (rule) {
+                var met = rule.test(pw.value);
+                if (met) metCount++;
+                var row = form.querySelector('.pw-rule[data-rule="' + rule.key + '"]');
+                if (row) row.classList.toggle('is-met', met);
+            });
+            paintPwMeter(form, pw.value ? metCount : 0);
+            return metCount === PW_RULES.length;
         }
-        document.addEventListener('DOMContentLoaded', function(){
-            var form = document.querySelector('form[action="/register"]');
-            if (!form) return;
-            var pw = form.querySelector('input[name="password"]');
-            if (!pw) return;
-            pw.addEventListener('input', function(){ paintPwMeter(pwScore(pw.value)); });
-            form.addEventListener('submit', function(ev){
-                if (pw.value.length < 6) {
-                    ev.preventDefault();
-                    paintPwMeter(0);
-                    pw.focus();
-                    return false;
+        document.addEventListener('DOMContentLoaded', function () {
+            var lists = document.querySelectorAll('form [data-pw-rules]');
+            Array.prototype.forEach.call(lists, function (list) {
+                var form = list.closest('form');
+                if (!form || form.getAttribute('data-pw-bound') === '1') return;
+                form.setAttribute('data-pw-bound', '1');
+                var pw = form.querySelector('input[name="password"], input[name="new_password"]');
+                if (!pw) return;
+                pw.addEventListener('input', function () { paintPwRules(form); });
+                paintPwRules(form);
+                form.addEventListener('submit', function (ev) {
+                    if (!paintPwRules(form)) {
+                        ev.preventDefault();
+                        pw.focus();
+                        return false;
+                    }
+                });
+            });
+        });
+
+        /* Password-reset warning: the form still posts natively, but only
+           after the person confirms they understand the account will be
+           deactivated for Admin review. */
+        document.addEventListener('DOMContentLoaded', function () {
+            var modal = document.getElementById('reset-warning-modal');
+            var form = document.getElementById('reset-form');
+            if (!modal || !form) return;
+            var okBtn = document.getElementById('reset-warning-ok');
+            var cancelBtn = document.getElementById('reset-warning-cancel');
+            var confirmed = false;
+            function closeModal() { modal.classList.add('hidden'); }
+            form.addEventListener('submit', function (ev) {
+                if (confirmed) return;
+                if (!paintPwRules(form)) return;
+                ev.preventDefault();
+                modal.classList.remove('hidden');
+            });
+            okBtn.addEventListener('click', function () {
+                confirmed = true;
+                closeModal();
+                if (form.requestSubmit) { form.requestSubmit(); } else { form.submit(); }
+            });
+            cancelBtn.addEventListener('click', closeModal);
+            document.addEventListener('keydown', function (ev) {
+                if (ev.key === 'Escape' && !modal.classList.contains('hidden')) {
+                    closeModal();
                 }
             });
         });

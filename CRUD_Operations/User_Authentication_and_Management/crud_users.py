@@ -17,7 +17,8 @@ FUNCTION MAP (read in this order)
     Decisions:  approve_user, reject_user, deactivate_user, get_user_status,
                 delete_user
     Editing:    update_user_info, verify_user_password
-    Startup:    ensure_user_profile_columns, ensure_password_column_capacity,
+    Startup:    ensure_user_profile_columns, ensure_user_email_column,
+                ensure_password_column_capacity,
                 migrate_plaintext_passwords
     Profile:    get_user_profile, update_own_profile, set_profile_picture
 
@@ -97,7 +98,7 @@ def _password_matches(stored, password):
 # CHANGE HERE: role="Staff" is what a self-registered account gets. Change it
 # only if a new sign-up should default to something else; an Admin still has
 # to approve the account before it can log in.
-def register_user(first_name, middle_initial, last_name, username, password, role="Staff", contact_number=""):
+def register_user(first_name, middle_initial, last_name, username, password, role="Staff", contact_number="", email=""):
     """Inserts a new user record (Approved_By = 0 by default). Case-sensitive username & unique contact check."""
     conn = get_db_connection()
     cursor = conn.cursor()
@@ -114,11 +115,11 @@ def register_user(first_name, middle_initial, last_name, username, password, rol
             return False
 
         query = """
-        INSERT INTO users (Firstname, MI, Lastname, fullname, username, password, Role, Contact_Number, Approved_By)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 0);
+        INSERT INTO users (Firstname, MI, Lastname, fullname, username, password, Role, Contact_Number, Email, Approved_By)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 0);
         """
         fullname = f"{first_name} {last_name}"
-        cursor.execute(query, (first_name, middle_initial, last_name, fullname, username, _hash_password(password), role, contact_number))
+        cursor.execute(query, (first_name, middle_initial, last_name, fullname, username, _hash_password(password), role, contact_number, email))
         conn.commit()
         return True
     except Exception as err:
@@ -174,32 +175,52 @@ def login_user(username, password):
 
     return user
 
-# --- UPDATE: Reset Password using Username + Contact Verification ---
-def reset_password_verified(username, contact_number, new_password):
+# --- UPDATE: Reset Password using Username + Contact + Email Verification ---
+def reset_password_verified(username, contact_number, email, new_password, reason=""):
     """
-    Verifies that username and contact number match, then updates password.
+    Verifies username + contact number + registered email, then sets the new
+    password AND deactivates the account (Approved_By = 3) so an Admin must
+    review it. The reason the user typed is stored for that review.
+
+    Returns (ok, message). ok=False carries a plain sentence for the person
+    resetting; a missing registered email is reported separately so they know
+    an Admin has to do it instead of guessing at their details.
     """
     conn = get_db_connection()
     cursor = conn.cursor(dictionary=True)
 
-    # 1. Check if username and contact number exist together (case-sensitive username)
-    query_check = "SELECT id FROM users WHERE BINARY username = %s AND Contact_Number = %s;"
+    query_check = ("SELECT id, Email FROM users "
+                   "WHERE BINARY username = %s AND Contact_Number = %s;")
     cursor.execute(query_check, (username, contact_number))
     user = cursor.fetchone()
 
     if not user:
         cursor.close()
         conn.close()
-        return False  # Verification failed
+        return False, ("Verification failed! Username, Contact Number and "
+                       "Email do not match our records.")
 
-    # 2. Update password (stored as a hash)
-    query_update = "UPDATE users SET password = %s WHERE id = %s;"
-    cursor.execute(query_update, (_hash_password(new_password), user["id"]))
+    stored_email = (user.get("Email") or "").strip()
+    if not stored_email:
+        cursor.close()
+        conn.close()
+        return False, ("This account has no registered email on file. "
+                       "Ask an Admin to reset the password instead.")
+    if stored_email.lower() != (email or "").strip().lower():
+        cursor.close()
+        conn.close()
+        return False, ("Verification failed! Username, Contact Number and "
+                       "Email do not match our records.")
+
+    query_update = ("UPDATE users SET password = %s, Approved_By = 3, "
+                    "Reset_Reason = %s, Reset_At = NOW() WHERE id = %s;")
+    cursor.execute(query_update, (_hash_password(new_password),
+                                  (reason or "").strip()[:255], user["id"]))
     conn.commit()
 
     cursor.close()
     conn.close()
-    return True
+    return True, ""
 
 # --- 3. READ: Advanced Search & Date Filter for User Management ---
 def get_all_users_filtered(search_query="", date_filter="All", custom_date="", date_from="", date_to="",
@@ -564,6 +585,107 @@ def ensure_user_profile_columns():
                 pass
 
 
+def ensure_user_email_column():
+    """Additive, idempotent schema guard for the sign-up Email field.
+
+    Existing rows keep an empty string; the sign-up form now requires a valid
+    email before an account can be created. Never destructive, never re-runs
+    the ALTER once the column exists.
+    """
+    conn = None
+    cursor = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS "
+            "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='users' "
+            "AND COLUMN_NAME='Email'"
+        )
+        if cursor.fetchone()[0]:
+            return True
+        cursor.execute(
+            "ALTER TABLE users ADD COLUMN Email VARCHAR(120) NOT NULL DEFAULT ''"
+        )
+        conn.commit()
+        print("[ensure_user_email_column] added users.Email")
+        return True
+    except Exception as err:
+        print(f"[ensure_user_email_column] {err}")
+        try:
+            if conn:
+                conn.rollback()
+        except Exception:
+            pass
+        return False
+    finally:
+        if cursor is not None:
+            try:
+                cursor.close()
+            except Exception:
+                pass
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+def ensure_user_reset_columns():
+    """Additive, idempotent guard for the self-service reset trail.
+
+    Reset_Reason / Reset_At record WHY an account was reset and WHEN, so the
+    Admin who re-approves it can see the reason in the user's profile pop-up.
+    Existing rows stay blank/NULL; nothing is backfilled (never invent data).
+    """
+    conn = None
+    cursor = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS "
+            "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='users' "
+            "AND COLUMN_NAME IN ('Reset_Reason', 'Reset_At')"
+        )
+        existing = {row[0].lower() for row in (cursor.fetchall() or [])}
+        added = []
+        if "reset_reason" not in existing:
+            cursor.execute(
+                "ALTER TABLE users ADD COLUMN Reset_Reason "
+                "VARCHAR(255) NOT NULL DEFAULT ''"
+            )
+            added.append("Reset_Reason")
+        if "reset_at" not in existing:
+            cursor.execute(
+                "ALTER TABLE users ADD COLUMN Reset_At DATETIME NULL"
+            )
+            added.append("Reset_At")
+        if added:
+            conn.commit()
+            print(f"[ensure_user_reset_columns] added users.{', users.'.join(added)}")
+        return True
+    except Exception as err:
+        print(f"[ensure_user_reset_columns] {err}")
+        try:
+            if conn:
+                conn.rollback()
+        except Exception:
+            pass
+        return False
+    finally:
+        if cursor is not None:
+            try:
+                cursor.close()
+            except Exception:
+                pass
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
 # ---------------------------------------------------------------------------
 # PASSWORD HASH MIGRATION (runs once at startup, idempotent)
 # ---------------------------------------------------------------------------
@@ -689,6 +811,50 @@ def get_user_profile(user_id):
         return cursor.fetchone()
     except Exception as err:
         print(f"[get_user_profile] DB error: {err}")
+        return None
+    finally:
+        if cursor is not None:
+            try:
+                cursor.close()
+            except Exception:
+                pass
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+def get_admin_user_profile(user_id):
+    """Admin-side profile read for the Users page pop-up (never the password).
+
+    Carries the email and the stored reset trail (reason + time), which the
+    self-service reader deliberately does not expose.
+    """
+    conn = None
+    cursor = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT id AS user_id, username, Firstname AS first_name,
+                   MI AS middle_initial, Lastname AS last_name,
+                   COALESCE(fullname, '') AS fullname, Role AS role,
+                   Contact_Number AS contact_number,
+                   COALESCE(Email, '') AS email,
+                   COALESCE(profile_picture, '') AS profile_picture,
+                   Approved_By AS is_approved, created_at,
+                   COALESCE(Reset_Reason, '') AS reset_reason,
+                   Reset_At AS reset_at
+            FROM users
+            WHERE id = %s
+            """,
+            (user_id,),
+        )
+        return cursor.fetchone()
+    except Exception as err:
+        print(f"[get_admin_user_profile] DB error: {err}")
         return None
     finally:
         if cursor is not None:

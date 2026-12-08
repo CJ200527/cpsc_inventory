@@ -350,7 +350,7 @@ def get_area_label(area):
 
 
 def _audit_where(search="", period="all", category="all", area="",
-                 hide_auth=False, event="all"):
+                 hide_auth=False, event="all", actor_id=None):
     """Build the shared WHERE clause; unknown values degrade to All.
 
     Filter validation lives here so every reader — the admin page, the module
@@ -392,6 +392,10 @@ def _audit_where(search="", period="all", category="all", area="",
     if hide_auth:
         where.append("action NOT LIKE %s")
         params.append("auth.%")
+    # Per-account history (the Users page profile pop-up): one actor only.
+    if actor_id is not None:
+        where.append("user_id = %s")
+        params.append(int(actor_id))
     term = (search or "").strip()
     if term:
         like = f"%{term}%"
@@ -416,7 +420,7 @@ def _audit_where(search="", period="all", category="all", area="",
 
 
 def get_audit_rows(search="", period="all", category="all", area="",
-                   hide_auth=False, limit=None, event="all"):
+                   hide_auth=False, limit=None, event="all", actor_id=None):
     """Read the audit trail, newest first. Never raises; returns [] on failure.
 
     Filters are validated in `_audit_where` (unknown values fall back to
@@ -426,7 +430,8 @@ def get_audit_rows(search="", period="all", category="all", area="",
     other list pages. The module modal passes a limit because it shows the
     newest slice only.
     """
-    clause, params = _audit_where(search, period, category, area, hide_auth, event)
+    clause, params = _audit_where(search, period, category, area, hide_auth,
+                                  event, actor_id)
     sql = ("SELECT log_id, created_at, user_id, username, role, action, "
            "entity, entity_id, detail, ip, method, path, status "
            "FROM audit_log" + clause +
@@ -465,12 +470,13 @@ def get_audit_rows(search="", period="all", category="all", area="",
 
 
 def get_audit_count(search="", period="all", category="all", area="",
-                    hide_auth=False, event="all"):
+                    hide_auth=False, event="all", actor_id=None):
     """Total rows matching one filter, so a capped modal can say N of M.
 
     Uses the same `_audit_where` as `get_audit_rows`; safe zero on failure.
     """
-    clause, params = _audit_where(search, period, category, area, hide_auth, event)
+    clause, params = _audit_where(search, period, category, area, hide_auth,
+                                  event, actor_id)
     conn = None
     cursor = None
     try:
