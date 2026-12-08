@@ -137,7 +137,12 @@ def generate_withdraw_number():
             except Exception: pass
 
 def get_available_products():
-    """Products with stock > 0 for the withdraw modal."""
+    """Products with stock > 0 for the withdraw modal.
+
+    Equipment is excluded (owner rule 2026-12-08): an accepted printer is USED
+    directly and only goes back to the supply office as a broken-item Return,
+    so Equipment can never be withdrawn.
+    """
     conn=None; cur=None
     try:
         conn=get_db_connection()
@@ -148,6 +153,7 @@ def get_available_products():
                    COALESCE(p.reorder_level, 10) AS reorder_level
             FROM products p
             WHERE p.is_active = 1
+              AND p.category <> 'Equipment'
               AND COALESCE(p.current_stock, p.quantity, 0) > 0
             ORDER BY p.product_name ASC
         """)
@@ -196,10 +202,12 @@ def create_withdrawal(user_id, ris_number, department, purpose, received_by, dat
                 return False, "Invalid item data."
             if qty <=0:
                 return False, "Quantity must be >0."
-            cur.execute(f"SELECT product_name, {STOCK_COL} AS cur_stock, price, unit FROM products WHERE product_id=%s", (pid,))
+            cur.execute(f"SELECT product_name, category, {STOCK_COL} AS cur_stock, price, unit FROM products WHERE product_id=%s", (pid,))
             prod=cur.fetchone()
             if not prod:
                 return False, f"Product ID {pid} not found."
+            if (prod.get('category') or '') == 'Equipment':
+                return False, f"Equipment cannot be withdrawn ('{prod['product_name']}'). Equipment is used directly from the inventory; if it breaks, file a Return instead."
             cur_stock=int(prod['cur_stock'] or 0)
             if qty > cur_stock:
                 return False, f"Insufficient stock for '{prod['product_name']}': requested {qty} > available {cur_stock}."
@@ -490,10 +498,12 @@ def update_withdrawal(withdraw_id, department, purpose, received_by, date_reques
                 return False, "Adding or removing items is not supported in edit."
             if qty <= 0:
                 return False, "Quantity must be >0."
-            cur.execute(f"SELECT product_name, {STOCK_COL} AS cur_stock, price, unit, details FROM products WHERE product_id=%s", (pid,))
+            cur.execute(f"SELECT product_name, category, {STOCK_COL} AS cur_stock, price, unit, details FROM products WHERE product_id=%s", (pid,))
             prod=cur.fetchone()
             if not prod:
                 return False, f"Product ID {pid} not found."
+            if (prod.get('category') or '') == 'Equipment':
+                return False, f"Equipment cannot be withdrawn ('{prod['product_name']}'). Equipment is used directly from the inventory; if it breaks, file a Return instead."
             if qty > int(prod['cur_stock'] or 0):
                 return False, f"Insufficient stock for '{prod['product_name']}': requested {qty} > available {int(prod['cur_stock'] or 0)}."
             cur.execute("""

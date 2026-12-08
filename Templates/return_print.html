@@ -22,7 +22,7 @@
     <style>
         /* Return slip print sheet — IAR-sheet skeleton with our own Return
            identity (no office form exists): college header, Return No./Date/
-           Department/Ref Withdrawal meta + full-width Reason row,
+           Department/Ref RIS (legacy) meta + full-width Reason row,
            Item #/Qty/Unit/Description/Condition/Unit Cost/Total Amount grid
            (20 ruled rows), TOTAL RETURNED row, Returned By + officer blocks.
            Costs print the stored snapshots, so outflow always reconciles.
@@ -95,7 +95,7 @@
             </div>
             <div class="col">
                 <div><span class="lbl">Date:</span> {{ header.date_str or '' }}</div>
-                <div><span class="lbl">Ref Withdrawal:</span> {{ header.ris_number or '—' }}</div>
+                <div><span class="lbl">Ref RIS (legacy):</span> {{ header.ris_number or '— Direct' }}</div>
             </div>
         </div>
         <div class="dept-row">
@@ -147,8 +147,8 @@
                 </tr>
             </tfoot>
         </table>
-        {% if restock_note %}
-        <div class="cond-note">Note: every line on this slip is restocked to inventory — Serviceable on approval, Unserviceable on save.</div>
+        {% if slip_note %}
+        <div class="cond-note">{{ slip_note }}</div>
         {% endif %}
         <div class="foot-grid">
             <div class="col">

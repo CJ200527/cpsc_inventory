@@ -2,14 +2,16 @@
 
     python -m unittest discover -s tests -v
 
-Pins the instructor requirements landed 2026-11-14:
+Pins the instructor requirements landed 2026-11-14 (Return rules reworked
+2026-12-08):
   * the Inventory Ledger shows Delivered / Withdrawn / Returned per product,
     read from the SIGNED stock_movements ledger (never a stored column), in
     ONE grouped query that stays opt-in so the dashboard snapshots are
     unchanged;
   * all three numbers filter the product list on both roles (`flow=`), with
     the legacy `returned=1` spelling still honoured;
-  * an Unserviceable return restocks exactly like a Serviceable one.
+  * Returned counts APPROVED return DOCUMENTS, and an Unserviceable
+    (broken) equipment return WRITES OFF stock when the Admin approves.
 
 The live chain is proved by maintenance/VERIFY_Inventory_Movements.py and the
 browser walk; these tests pin the contract in source.
@@ -60,9 +62,13 @@ class InventoryFlowQueryTests(unittest.TestCase):
         self.assertIn("sm.reference_type = 'Withdrawal' AND sm.quantity_change < 0", self.text)
         self.assertIn("-sm.quantity_change ELSE 0 END) AS withdrawn", self.text)
 
-    def test_returned_sums_both_conditions_and_exposes_the_broken_slice(self):
-        self.assertIn("IN ('Return','Return-Unserviceable')", self.text)
-        self.assertIn("sm.reference_type = 'Return-Unserviceable'", self.text)
+    def test_returned_counts_approved_documents_and_exposes_the_broken_slice(self):
+        # Document-based since 2026-12-08: a broken-equipment return writes
+        # stock off with a negative movement, so a ledger sum would net the
+        # column toward zero.
+        self.assertIn("SUM(ri.returned_quantity) AS returned", self.text)
+        self.assertIn("ri.condition_status = 'Unserviceable'", self.text)
+        self.assertIn("WHERE r.status = 'Approved'", self.text)
         self.assertIn("AS returned_unserv", self.text)
 
     def test_one_grouped_read_not_one_query_per_product(self):
@@ -266,27 +272,47 @@ class InventoryStylesheetTests(unittest.TestCase):
         self.assertIn("var(--dk-sky, #53c5f1)", text)
 
 
-class UnserviceableRestockTests(unittest.TestCase):
-    """Broken goods go back on the shelf, exactly like serviceable ones."""
+class BrokenEquipmentWriteOffTests(unittest.TestCase):
+    """A direct broken-equipment return leaves the inventory on approval.
+
+    Return rules reworked 2026-12-08 at the instructor's direction: Equipment
+    comes straight back to the supply office, every slip starts Pending, and
+    an Unserviceable (broken) line deducts stock when the Admin approves.
+    """
 
     def setUp(self):
         self.text = read(CRUD_RETURNS)
 
-    def test_approve_return_restocks_before_it_chooses_the_reference_type(self):
+    def test_approval_deducts_broken_lines_with_a_negative_movement(self):
         body = section(self.text, "def approve_return(", "def ")
-        restock = body.index("UPDATE products SET {STOCK_COL} = {STOCK_COL} + %s")
-        label = body.index("ref_type = 'Return' if cond == 'Serviceable' else 'Return-Unserviceable'")
-        self.assertLess(restock, label)
-        self.assertNotIn("continue", body)
+        deduct = body.index("UPDATE products SET {STOCK_COL} = {STOCK_COL} - %s")
+        insert = body.index("VALUES (%s,'Return-WriteOff',%s,%s,%s,%s)")
+        self.assertLess(deduct, insert)
+        self.assertIn("(pid, return_id, -qty, bal, admin_user_id)", body)
 
-    def test_approve_return_keeps_the_split_visible_in_the_ledger(self):
-        self.assertIn("ref_type = 'Return' if cond == 'Serviceable' else 'Return-Unserviceable'", self.text)
+    def test_approval_checks_stock_under_a_lock_before_it_deducts(self):
+        body = section(self.text, "def approve_return(", "def ")
+        check = body.index("if qty > on_hand:")
+        deduct = body.index("UPDATE products SET {STOCK_COL} = {STOCK_COL} - %s")
+        self.assertLess(body.index("FOR UPDATE"), check)
+        self.assertLess(check, deduct)
+        self.assertIn("Reject or edit the slip first.", body)
 
-    def test_an_all_unserviceable_slip_auto_approves_and_restocks(self):
-        body = section(self.text, "all_unserv = all(", "return True, rid, all_unserv")
-        self.assertIn("UPDATE `return` SET status='Approved'", body)
+    def test_a_serviceable_only_slip_changes_no_stock(self):
+        body = section(self.text, "def approve_return(", "def ")
+        self.assertIn("if broken:", body)
+        self.assertIn("Serviceable items recorded; inventory unchanged.", body)
+
+    def test_the_legacy_ris_path_keeps_the_old_restock_rule(self):
+        body = section(self.text, "if header.get('withdraw_id'):", "# DIRECT slip")
         self.assertIn("UPDATE products SET {STOCK_COL} = {STOCK_COL} + %s", body)
-        self.assertIn("VALUES (%s,'Return-Unserviceable',%s,%s,%s,%s)", body)
+        self.assertIn("ref_type = 'Return' if cond == 'Serviceable' else 'Return-Unserviceable'", body)
+
+    def test_every_new_slip_is_saved_pending(self):
+        body = section(self.text, "def create_return(user_id", "def get_all_returns(")
+        self.assertIn("VALUES (%s,%s,%s,%s,%s,'Pending',%s)", body)
+        self.assertNotIn("UPDATE `return` SET status='Approved'", body)
+        self.assertNotIn("all_unserv", self.text)
 
 
 if __name__ == "__main__":

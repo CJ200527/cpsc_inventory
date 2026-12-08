@@ -3,7 +3,7 @@
 A web system for the CPSC supply office. It follows one item from **"we need
 this"** to **"it is in the stockroom"** and then **"someone took it out"**:
 
-> Purchase Request → Delivery Receipt → IAR (acceptance) → Stock → Withdraw → Return
+> Purchase Request → Delivery Receipt → IAR (acceptance) → Stock → Withdraw (issue) · Return (equipment)
 
 Everything is recorded in a MySQL database, and every page is generated on the
 server by Flask and rendered as plain HTML. There is no separate front-end
@@ -174,15 +174,21 @@ item line carries its own **purpose**. An Admin approves it, and stock goes
 **down**. The price at the moment of issue is snapshotted, so later price
 changes never rewrite history.
 
-### Step 5 — Return
+### Step 5 — Return (equipment back to the supply office)
 
-Only **Tools** and **Equipment** can come back. Both conditions return the item
-to stock:
+Only **Equipment** can come back, and it connects straight to the **Inventory
+ledger** — the item was used directly after acceptance, not withdrawn. Every
+slip is filed as Pending and waits for Admin approval; nothing auto-approves.
 
-| Condition | What happens |
+| Condition | What happens on approval |
 |---|---|
-| Serviceable | Needs Admin approval, then stock goes back up |
-| Unserviceable | Auto-approved on save, stock still goes back up (marked separately in the ledger) |
+| Serviceable / Unused | Stock does **not** change — the unit was never taken out |
+| Unserviceable / Broken | The returned quantity is **deducted** from inventory (written off in the ledger) |
+
+The Return picker offers only Equipment that arrived through an IAR and still
+has stock; other Pending slips count against the same stock, so the same unit
+cannot be promised twice. Older slips that are linked to a Withdraw (RIS) stay
+in history unchanged and keep their original "back to stock" behaviour.
 
 ### Throughout — Reports and Audit
 
@@ -374,8 +380,9 @@ in `AGENTS.md`; `CODE_GUIDE.md` explains where to edit.
    Pending-only and ask for the Admin password.
 3. **One shared workspace.** All staff see the same records. There is no
    per-user filtering of lists.
-4. **Stock changes in exactly two places:** IAR approval (in) and withdrawal
-   approval (out), plus returns (back in). Nothing else may touch
+4. **Stock changes in exactly three places:** IAR approval (in), withdrawal
+   approval (out) and return approval (a broken-equipment slip writes off,
+   a serviceable slip leaves stock alone). Nothing else may touch
    `current_stock`.
 5. **Edit templates with an editor, not PowerShell.** PowerShell round-trips
    destroy the UTF-8 characters (`₱`, `—`) and the CRLF line endings.

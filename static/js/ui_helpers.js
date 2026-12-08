@@ -143,25 +143,44 @@ document.addEventListener('submit', function (e) {
         copy = 'Filters applied. Refreshing results.';
     }
     showToast(copy, 'info');
-    try {
-        sessionStorage.setItem('cpscRowsAnim', '1');
-        sessionStorage.setItem('cpscScrollY', String(window.scrollY || 0));
-    } catch (err) {}
+    try { sessionStorage.setItem('cpscRowsAnim', '1'); } catch (err) {}
+    cpscMarkScrollRestore();
     setTimeout(function () { form.submit(); }, INTERACTIVE_TOAST_DELAY);
 }, true);
 document.addEventListener('click', function (e) {
+    /* Prefix match: the module pages say title="Refresh" but the Audit Log
+       says title="Refresh List" - every refresh link must plant the scroll
+       flag, so match the family, not one spelling. */
     var ref = e.target && e.target.closest
-        ? e.target.closest('a[title="Refresh"]') : null;
+        ? e.target.closest('a[title^="Refresh"]') : null;
     if (!ref || ref.tagName !== 'A') return;
     e.preventDefault();
     showToast('Refreshing data.', 'info');
     var href = ref.getAttribute('href');
-    try {
-        sessionStorage.setItem('cpscRowsAnim', '1');
-        sessionStorage.setItem('cpscScrollY', String(window.scrollY || 0));
-    } catch (err) {}
+    try { sessionStorage.setItem('cpscRowsAnim', '1'); } catch (err) {}
+    cpscMarkScrollRestore();
     setTimeout(function () { window.location.href = href; }, INTERACTIVE_TOAST_DELAY);
 }, true);
+/* ---- scroll memory (owner request 2026-12-08) ----
+   The app scrolls .main-wrapper (overflow-y:auto), never window - that is
+   why the old cpscScrollY + window.scrollTo pair restored nothing (scrollY
+   is always 0 here). The position is remembered per path in sessionStorage
+   and restored after a reload, a filter/search submit or the Refresh button. */
+function cpscScrollHost() {
+    var host = document.querySelector('.main-wrapper');
+    return host || document.scrollingElement || document.documentElement;
+}
+function cpscScrollKey() {
+    return 'cpsc.pageScroll:' + location.pathname;
+}
+function cpscSaveScroll() {
+    try { sessionStorage.setItem(cpscScrollKey(), String(cpscScrollHost().scrollTop || 0)); } catch (e) {}
+}
+function cpscMarkScrollRestore() {
+    try { sessionStorage.setItem('cpscScrollRestore', '1'); } catch (e) {}
+}
+window.addEventListener('pagehide', cpscSaveScroll);
+window.addEventListener('beforeunload', cpscSaveScroll);
 /* ---- header suggestion memory (datalist dataset) ----
    Any input with data-remember="<datalist-id>" saves its typed value into
    that datalist on change, so the next form offers it as a suggestion.
@@ -277,14 +296,48 @@ try {
     if (rowsArrival) {
         try { sessionStorage.removeItem('cpscRowsAnim'); } catch (e) {}
     }
+    /* Scroll restore: the flag is planted by a filter submit / Refresh click,
+       or inferred from a browser reload (F5). A plain navigation never
+       restores, so every sidebar arrival still opens at the top. */
+    var wantY = 0;
+    try { wantY = parseInt(sessionStorage.getItem(cpscScrollKey()) || '0', 10) || 0; } catch (e) {}
+    var restoreScroll = false;
+    try { restoreScroll = sessionStorage.getItem('cpscScrollRestore') === '1'; } catch (e) {}
+    if (!restoreScroll) {
+        try {
+            var navEntries = performance.getEntriesByType ? performance.getEntriesByType('navigation') : [];
+            if (navEntries && navEntries[0] && navEntries[0].type === 'reload') restoreScroll = true;
+        } catch (e) {}
+    }
+    try { sessionStorage.removeItem('cpscScrollRestore'); } catch (e) {}
+    if (restoreScroll && wantY > 0) {
+        var touched = false;
+        function userTookOver() { touched = true; }
+        window.addEventListener('wheel', userTookOver);
+        window.addEventListener('touchmove', userTookOver);
+        window.addEventListener('keydown', userTookOver);
+        var applyScroll = function () {
+            if (touched) return;
+            try { cpscScrollHost().scrollTop = wantY; } catch (e) {}
+        };
+        /* Instant, never smooth - the reader lands where they left, and a
+           scroll animation here would fight the cascade unveil. */
+        applyScroll();
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', applyScroll);
+        }
+        window.addEventListener('load', function () {
+            /* Late layout (fonts, sticky mirrors) can clamp an early restore;
+               re-apply only if the reader has not scrolled themselves. */
+            if (touched) return;
+            var host = cpscScrollHost();
+            if ((host.scrollTop || 0) < wantY) { try { host.scrollTop = wantY; } catch (e) {} }
+        });
+    }
     staggerUnveil();
     if (rowsArrival) {
         (function () {
-            var y = 0;
-            try { y = parseInt(sessionStorage.getItem('cpscScrollY') || '0', 10) || 0; } catch (e) {}
-            try { sessionStorage.removeItem('cpscScrollY'); } catch (e) {}
             function settle() {
-                if (y > 0) { try { window.scrollTo({ top: y, behavior: 'smooth' }); } catch (e) { try { window.scrollTo(0, y); } catch (e2) {} } }
                 var box = document.querySelector('.search-input-box input[type="text"]');
                 if (box && box.focus) { try { box.focus({ preventScroll: true }); } catch (e) { try { box.focus(); } catch (e2) {} } }
             }

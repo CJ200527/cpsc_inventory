@@ -215,7 +215,6 @@ from crud_withdrawal import (
 
 # --- IMPORTS FOR RETURN MODULE (Return Slip) ---
 from crud_returns import (
-    get_issued_withdrawals,
     get_return_products,
     create_return,
     update_return,
@@ -865,46 +864,10 @@ def logout():
 _ADMIN_MONTHS = ("January", "February", "March", "April", "May", "June",
                  "July", "August", "September", "October", "November", "December")
 
-# The analytics scopes of the admin dashboard (owner call 2026-10-18). EACH
-# CARD CARRIES ITS OWN FILTER: the PR card reads the "pr" scope, the Withdrawn
-# card reads the "wd" scope, and Top 10 Withdrawn Products RIDES ON THE
-# WITHDRAWN filter (it has no funnel of its own). Filtering one card must
-# never move the others - that coupling is exactly what the owner asked to
-# break.
-_ADMIN_SCOPES = ("pr", "wd")
-
-# Weeks of a month. "0" means the whole month; 1..3 are seven days each
-# (1-7, 8-14, 15-21) and week 4 runs from the 22nd to the end of the month,
-# so no day is ever orphaned.
-_ADMIN_WEEK_LABELS = {0: "Whole month", 1: "1st Week", 2: "2nd Week",
-                      3: "3rd Week", 4: "4th Week"}
-
-# The year a MONTH view may be shown for. A month view needs a year, and the
-# filter is now a single number rather than a start/end pair - so there is no
-# "end before start" mistake left to make.
-# CHANGE HERE: the earliest year the dashboard dropdown offers. The latest is
-# always the current year, so a future year can never be picked by mistake.
-_ADMIN_YEAR_MIN = 2000
-_ADMIN_YEAR_MAX = datetime.now().year
-
-_ADMIN_FILTERS = (("All Time", "This Month", "This Year", "Last Year",
-                   "Q1", "Q2", "Q3", "Q4") + _ADMIN_MONTHS)
-# The three filter families on the panel (owner call 2026-10-17). Exactly one
-# is ever in charge: picking a custom filter clears the Defaults period, and
-# picking a Defaults period clears the custom inputs. The UI sends this name so
-# the server never has to guess which pair of inputs was meant.
-#
-# NOTE: the admin dashboard no longer uses this - its panel was cut down to the
-# Defaults family alone (owner call 2026-10-18), so it always sends
-# "default". The Staff dashboard still has the three-family panel and still
-# uses this, and it ports later.
-_FILTER_MODES = ("default", "date", "year")
-
 # The dashboard opens on the current year, not "All Time" (owner call
-# 2026-10-17). Named here so the route default, the funnel's active-filter
-# count and the dropdown can never disagree about what "no filter chosen" means.
-# CHANGE HERE: the period the Admin dashboard shows when no filter is chosen.
-# Must be one of the labels in `_ADMIN_FILTERS` above.
+# 2026-10-17). Named here so the route default and the card's pill can never
+# disagree about what "no dates chosen" means.
+# CHANGE HERE: the window the Stock Flow card shows when no dates are chosen.
 DEFAULT_ADMIN_PERIOD = "This Year"
 
 
@@ -1004,109 +967,66 @@ def _admin_scope_period(chart_filter, filter_year, filter_week, today):
             last_of(today.year, today.month), "month")
 
 
-def _admin_scope_filter(args, scope, today, default_period=DEFAULT_ADMIN_PERIOD):
-    """Parse ONE analytics scope's filter out of the request.
+def _sf_date_range(args, scope, today, default_period=DEFAULT_ADMIN_PERIOD):
+    """Resolve the Stock Flow card's window from its Start / End date boxes.
 
-    Each card carries its own filter (owner call 2026-10-18): since the
-    2026-11-14 stock-first redesign the Stock Flow card reads the "sf" scope,
-    and Top 10 Items Used rides on it. Admin also has an independent "act"
-    activity scope (see `_admin_activity_filter`). The URL parameters are
-    prefixed with the scope name - `sf_chart_filter`, `sf_filter_year` and so
-    on - so applying one card's filter never disturbs the other.
+    Owner call 2026-12-08: the funnel pop-out is gone; the reader types a
+    start and an end date directly under the card header. The two boxes belong
+    together - one alone is refused - and the window may not reach into the
+    future or run backwards. An invalid pair falls back to `default_period`
+    (Admin: This Year, Staff: All Time) and carries an `error` the route
+    flashes, so a hand-typed URL can never render a window it refused.
 
-    `default_period` is what counts as "no filter chosen" - Admin passes
-    DEFAULT_ADMIN_PERIOD ("This Year"), Staff passes "All Time". The same
-    helper, different default.
-
-    Returns a dict with the resolved period, the label for the card's pill,
-    the number of active settings (the funnel's count badge) and the raw
-    values, so the panel can be re-rendered with the current state and the
-    other scope's values can be carried through a submit.
+    The bucket grain follows the span (day up to a month, month up to two
+    years, year beyond) so the chart stays readable whatever window is picked.
     """
     def raw(name):
         return (args.get(scope + "_" + name, "") or "").strip()
 
-    chart_filter = raw("chart_filter") or default_period
-    if chart_filter not in _ADMIN_FILTERS:
-        chart_filter = default_period
+    start_raw, end_raw = raw("start"), raw("end")
+    start = report_specs._parse(start_raw)
+    end = report_specs._parse(end_raw)
 
-    # An EMPTY year means "no year chosen", and that must stay empty all the
-    # way down. Defaulting it to `today.year` here made every period resolve to
-    # the current year: "Last Year" fell through to 2026 instead of 2025,
-    # "All Time" was silently narrowed to one calendar year, the pills read
-    # "2026" instead of the period's own name, and the funnel counted a filter
-    # nobody had applied. `_admin_scope_period` already knows what year each
-    # period means - it can only do that if this stays None.
-    year_raw = raw("filter_year")
-    try:
-        filter_year = int(year_raw) if year_raw else None
-    except (TypeError, ValueError):
-        filter_year = None
-    if filter_year is not None and not (_ADMIN_YEAR_MIN <= filter_year <= _ADMIN_YEAR_MAX):
-        filter_year = None
+    error = None
+    if start_raw or end_raw:
+        if start is None or end is None:
+            error = ("Choose both a start and an end date. "
+                     "Showing the default range instead.")
+        elif start > today or end > today:
+            error = ("A stock flow range cannot include future dates. "
+                     "Showing the default range instead.")
+        elif start > end:
+            error = ("The start date must be on or before the end date. "
+                     "Showing the default range instead.")
 
-    try:
-        filter_week = int(raw("filter_week"))
-        filter_week = filter_week if 1 <= filter_week <= 4 else 0
-    except (TypeError, ValueError):
-        filter_week = 0
+    if error or start is None or end is None:
+        start, end, granularity = _admin_scope_period(
+            default_period, None, 0, today)
+        return {
+            "scope": scope,
+            "start": start, "end": end, "granularity": granularity,
+            "label": default_period, "count": 0,
+            "params": {}, "start_raw": "", "end_raw": "",
+            "max_date": today.isoformat(), "is_custom": False,
+            "error": error,
+        }
 
-    # A week only means something for a month, so it is ignored elsewhere.
-    if chart_filter not in _ADMIN_MONTHS and chart_filter != "This Month":
-        filter_week = 0
-
-    start, end, granularity = _admin_scope_period(
-        chart_filter, filter_year, filter_week, today)
-
-    # The label for the card's pill. It must name the year whenever a year is
-    # in force, or the card would claim one window and draw another.
-    if chart_filter in _ADMIN_MONTHS:
-        y = filter_year or today.year
-        if filter_week:
-            label = f"{_ADMIN_WEEK_LABELS[filter_week]} of {chart_filter} {y}"
-        else:
-            label = f"{chart_filter} {y}"
-    elif chart_filter == "This Month":
-        mname = _ADMIN_MONTHS[today.month - 1]
-        y = filter_year or today.year
-        if filter_week:
-            label = f"{_ADMIN_WEEK_LABELS[filter_week]} of {mname} {y}"
-        else:
-            label = f"{mname} {y}" if filter_year else chart_filter
-    elif filter_year:
-        # A year is in force: name it, with the quarter when the period is one.
-        if chart_filter in ("Q1", "Q2", "Q3", "Q4"):
-            label = f"{chart_filter} {filter_year}"
-        else:
-            label = str(filter_year)
+    days = (end - start).days + 1
+    if days <= 31:
+        granularity = "day"
+    elif days <= 731:
+        granularity = "month"
     else:
-        label = chart_filter
-
-    # How many settings differ from the untouched default. The funnel's badge
-    # shows this, so a card that was never touched carries no badge.
-    count = 0
-    if chart_filter != default_period:
-        count += 1
-    if filter_year:
-        count += 1
-    if filter_week:
-        count += 1
-
+        granularity = "year"
     return {
         "scope": scope,
-        "chart_filter": chart_filter,
-        "filter_year": filter_year or "",
-        "filter_week": filter_week,
-        "start": start,
-        "end": end,
-        "granularity": granularity,
-        "label": label,
-        "count": count,
-        "params": {
-            scope + "_chart_filter": chart_filter,
-            scope + "_filter_year": str(filter_year or ""),
-            scope + "_filter_week": str(filter_week),
-        },
+        "start": start, "end": end, "granularity": granularity,
+        "label": report_specs._span(start, end), "count": 1,
+        "params": {scope + "_start": start.isoformat(),
+                   scope + "_end": end.isoformat()},
+        "start_raw": start.isoformat(), "end_raw": end.isoformat(),
+        "max_date": today.isoformat(), "is_custom": True,
+        "error": None,
     }
 
 
@@ -1215,9 +1135,10 @@ def _admin_bucket_keys(start, end, granularity):
 def _stock_flow_series(cur, start, end, granularity):
     """Units in vs out per bucket, read from the SIGNED stock_movements ledger.
 
-    quantity_change is positive when stock arrives (IAR approval), negative
-    when it leaves (withdrawal approval) and exactly 0 for a record-only
-    unserviceable return. One grouped query therefore supplies both directions.
+    quantity_change is positive when stock arrives (IAR approval, legacy
+    RIS-linked returns) and negative when it leaves (withdrawal approval, and
+    the broken-Equipment write-off a direct return produces at approval). One
+    grouped query therefore supplies both directions.
     Buckets reuse _admin_bucket_keys, so the series lands on exactly the axis
     its labels describe.
     """
@@ -1291,78 +1212,254 @@ def _stock_watchlist(items, limit=8):
     return rows[:limit], len(rows)
 
 
-def _product_category_breakdown(items, limit=8):
-    """(rows, total) units on hand and value per category, largest value first."""
-    buckets = {}
-    for item in items:
-        name = (item.get("category") or "General").strip() or "General"
-        bucket = buckets.setdefault(
-            name, {"category": name, "items": 0, "units": 0, "value": 0.0})
-        bucket["items"] += 1
-        try:
-            bucket["units"] += int(item.get("current_stock", 0) or 0)
-        except (TypeError, ValueError):
-            pass
-        try:
-            bucket["value"] += float(item.get("total_value", 0) or 0)
-        except (TypeError, ValueError):
-            pass
-    rows = sorted(buckets.values(),
-                  key=lambda b: (-b["value"], -b["units"], b["category"].lower()))
-    return rows[:limit], len(rows)
-
-
 def _stock_kpi_cards(summary):
-    """The five Stock Health KPI cards, in display order.
+    """The three Stock KPI cards, in display order.
 
     Presentation (label, value, icon, tone, caption) lives here so the Admin
     and Staff sheets render the SAME strip from one definition; only each
     card's link differs per role. `stock_status` is the Inventory filter
-    bucket the card drills into ("" = no meaningful filter).
+    bucket the card drills into.
+
+    The Asset Value card was REMOVED on 2026-12-08 at the owner's request, and
+    the Tracked Items card left on the same day's layout pass: In + Low + Out
+    already partition the tracked set (see get_inventory_summary), so the trio
+    is the whole stock picture without repeating its own total.
+
+    `bucket` names the pop-up slice (GET /dashboard/kpi-peek); it is the card
+    `key`, because the Inventory buckets are the inventory card keys.
     """
     def count(key):
         try:
             return int(summary.get(key, 0) or 0)
         except (TypeError, ValueError):
             return 0
-    try:
-        value = float(summary.get("total_asset_value", 0) or 0)
-    except (TypeError, ValueError):
-        value = 0.0
     return [
-        {"key": "tracked", "label": "Tracked Items",
-         "value": f"{count('total_unique'):,}",
-         "icon": "k-products", "tone": "purple",
-         "sub": "Received through an IAR", "stock_status": ""},
-        {"key": "in_stock", "label": "In Stock",
+        {"key": "in_stock", "bucket": "in_stock", "label": "In Stock",
          "value": f"{count('in_stock_count'):,}",
          "icon": "k-check", "tone": "green",
          "sub": "Above the reorder level", "stock_status": "In Stock"},
-        {"key": "low", "label": "Low Stock",
+        {"key": "low", "bucket": "low", "label": "Low Stock",
          "value": f"{count('low_stock_count'):,}",
          "icon": "k-alert", "tone": "amber",
          "sub": "At or below reorder level", "stock_status": "Low Stock"},
-        {"key": "out", "label": "Out of Stock",
+        {"key": "out", "bucket": "out", "label": "Out of Stock",
          "value": f"{count('out_of_stock_count'):,}",
          "icon": "k-reject", "tone": "red",
          "sub": "Nothing on hand", "stock_status": "Out of Stock"},
-        {"key": "asset", "label": "Asset Value",
-         "value": f"\u20b1{value:,.2f}",
-         "icon": "k-asset", "tone": "blue",
-         "sub": "Units on hand \u00d7 unit price", "stock_status": ""},
     ]
 
 
+# --- Dashboard KPI sections (2026-12-08) -----------------------------------
+# Every module's KPI row now also lives on BOTH dashboards, sectioned in
+# workflow order (Inventory first, then PR -> DR -> IAR -> Withdraw -> Return)
+# with the analytics cards below. Each card is a BUTTON: it opens a pop-up of
+# that bucket's records (`GET /dashboard/kpi-peek`) with a footer link into
+# the module already filtered the same way. Counts come from the SAME read
+# each module page uses, so a dashboard card can never disagree with the page
+# it opens. CHANGE HERE: a card's label/icon/tone/caption. Its `bucket` must
+# stay inside `_KPI_PEEK_KINDS[kind]` or the pop-up answers 400.
+
+def _fmt_count(value):
+    """Comma-formatted whole number; a bad value reads 0, never crashes."""
+    try:
+        return f"{int(value or 0):,}"
+    except (TypeError, ValueError):
+        return "0"
+
+
+def _pr_dashboard_kpis():
+    """The three PR cards (same SQL the PR page's KPI row runs).
+
+    "Awaiting Procurement" (added 2026-12-08) counts director-approved PRs
+    whose po_status is still Pending — the queue procurement actually has to
+    work. The retired "Director Approved" card wore that caption while
+    counting EVERY director approval, including the ones procurement had
+    already cleared, so its number never matched the work it described.
+    """
+    kpi = {"total": 0, "pending": 0, "awaiting": 0, "dual": 0, "rejected": 0}
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor(dictionary=True)
+        cur.execute("""
+            SELECT COUNT(*) AS total,
+                   SUM(status = 'Pending') AS pending,
+                   SUM(status = 'Approved' AND COALESCE(po_status, 'Pending') = 'Pending') AS awaiting_procurement,
+                   SUM(status = 'Approved' AND COALESCE(po_status, 'Pending') = 'Approved') AS dual_approved,
+                   SUM(status = 'Rejected' OR COALESCE(po_status, 'Pending') = 'Rejected') AS rejected
+            FROM purchase_requests
+        """)
+        row = cur.fetchone() or {}
+        kpi["total"] = int(row.get("total") or 0)
+        kpi["pending"] = int(row.get("pending") or 0)
+        kpi["awaiting"] = int(row.get("awaiting_procurement") or 0)
+        kpi["dual"] = int(row.get("dual_approved") or 0)
+        kpi["rejected"] = int(row.get("rejected") or 0)
+        cur.close()
+        conn.close()
+    except Exception as err:
+        print(f"[dashboard_kpis] PR error: {err}")
+    return [
+        # Pending leads the row (owner call 2026-12-08): the queue that needs
+        # a decision is the first card a reader should meet.
+        {"bucket": "pending", "label": "Pending PR", "value": _fmt_count(kpi["pending"]),
+         "icon": "k-alert", "tone": "amber", "sub": "Awaiting director decision"},
+        {"bucket": "awaiting", "label": "Awaiting Procurement", "value": _fmt_count(kpi["awaiting"]),
+         "icon": "k-check", "tone": "blue", "sub": "Director approved — procurement has not cleared it"},
+        {"bucket": "dual", "label": "Fully Approved", "value": _fmt_count(kpi["dual"]),
+         "icon": "k-checks", "tone": "green", "sub": "Director + procurement cleared — ready for IAR"},
+    ]
+
+
+def _dr_dashboard_kpis():
+    """The three Delivery Receipt cards (get_dr_status_counts)."""
+    try:
+        dr_kpi = get_dr_status_counts()
+    except Exception as err:
+        print(f"[dashboard_kpis] DR error: {err}")
+        dr_kpi = {"Total": 0, "Pending": 0, "Received": 0, "Cancelled": 0}
+    return [
+        {"bucket": "pending", "label": "Pending Delivery", "value": _fmt_count(dr_kpi.get("Pending")),
+         "icon": "k-pending", "tone": "amber", "sub": "Handed over — awaiting an IAR"},
+        {"bucket": "received", "label": "Received Delivery", "value": _fmt_count(dr_kpi.get("Received")),
+         "icon": "k-checks", "tone": "green", "sub": "Accepted by an IAR — immutable"},
+        {"bucket": "cancelled", "label": "Cancelled Delivery", "value": _fmt_count(dr_kpi.get("Cancelled")),
+         "icon": "i-x", "tone": "red", "sub": "Voided before acceptance"},
+    ]
+
+
+def _iar_dashboard_kpis():
+    """The three IAR cards (inline status counts + get_iar_status_counts)."""
+    kpi = {"total": 0, "complete": 0, "partial": 0, "pending": 0, "injected": 0}
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor(dictionary=True)
+        cur.execute("""
+            SELECT COUNT(*) AS total,
+                   SUM(status = 'Pending') AS pending,
+                   SUM(status = 'Received') AS injected
+            FROM iar
+        """)
+        row = cur.fetchone() or {}
+        kpi["total"] = int(row.get("total") or 0)
+        kpi["pending"] = int(row.get("pending") or 0)
+        kpi["injected"] = int(row.get("injected") or 0)
+        cur.close()
+        conn.close()
+    except Exception as err:
+        print(f"[dashboard_kpis] IAR error: {err}")
+    try:
+        status_counts = get_iar_status_counts()
+        kpi["complete"] = int(status_counts.get("complete") or 0)
+        kpi["partial"] = int(status_counts.get("partial") or 0)
+    except Exception as err:
+        print(f"[dashboard_kpis] IAR status error: {err}")
+    return [
+        {"bucket": "pending", "label": "Pending IAR", "value": _fmt_count(kpi["pending"]),
+         "icon": "k-pending", "tone": "amber", "sub": "Not injected yet — awaiting approval"},
+        {"bucket": "complete", "label": "Complete IAR", "value": _fmt_count(kpi["complete"]),
+         "icon": "k-checks", "tone": "green", "sub": "Fully received lines"},
+        {"bucket": "partial", "label": "Partial IAR", "value": _fmt_count(kpi["partial"]),
+         "icon": "k-alert", "tone": "orange", "sub": "Not complete — remainder outstanding"},
+    ]
+
+
+def _withdraw_dashboard_kpis():
+    """The three Withdrawal (RIS) cards (same _withdraw_kpi the page reads)."""
+    try:
+        kpi = _withdraw_kpi()
+    except Exception as err:
+        print(f"[dashboard_kpis] Withdraw error: {err}")
+        kpi = {"total": 0, "pending": 0, "approved": 0, "rejected": 0}
+    return [
+        {"bucket": "pending", "label": "Pending Withdrawal", "value": _fmt_count(kpi.get("pending")),
+         "icon": "k-pending", "tone": "amber", "sub": "Awaiting issuance decision"},
+        {"bucket": "approved", "label": "Approved Withdrawal", "value": _fmt_count(kpi.get("approved")),
+         "icon": "k-checks", "tone": "green", "sub": "Issued — stock deducted"},
+        {"bucket": "rejected", "label": "Rejected Withdrawal", "value": _fmt_count(kpi.get("rejected")),
+         "icon": "k-reject", "tone": "red", "sub": "Disapproved requests"},
+    ]
+
+
+def _return_dashboard_kpis():
+    """The three Return cards (same _return_kpi the page reads)."""
+    try:
+        kpi = _return_kpi()
+    except Exception as err:
+        print(f"[dashboard_kpis] Return error: {err}")
+        kpi = {"total": 0, "pending": 0, "approved": 0, "rejected": 0}
+    return [
+        {"bucket": "pending", "label": "Pending Return", "value": _fmt_count(kpi.get("pending")),
+         "icon": "k-pending", "tone": "amber", "sub": "Awaiting processing decision"},
+        {"bucket": "approved", "label": "Approved Return", "value": _fmt_count(kpi.get("approved")),
+         "icon": "k-checks", "tone": "green", "sub": "Processed & actioned"},
+        {"bucket": "rejected", "label": "Rejected Return", "value": _fmt_count(kpi.get("rejected")),
+         "icon": "k-reject", "tone": "red", "sub": "Rejected slips"},
+    ]
+
+
+# The three rows both dashboards render, each pairing two labelled trios:
+#   Row 1   Inventory            | Purchase Requests
+#   Row 2   Deliveries (DR)      | Acceptance (IAR)
+#   Row 3   Withdrawals (RIS)    | Returns
+# Owner layout call 2026-12-08: six cards per line, a SMALL label spanning
+# each trio, no large section headings. Three cards per group keeps a group
+# exactly half a row.
+_DASH_KPI_ROWS = (
+    (("inventory", "Inventory"), ("pr", "Purchase Requests")),
+    (("dr", "Deliveries (DR)"), ("iar", "Acceptance (IAR)")),
+    (("withdraw", "Withdrawals (RIS)"), ("return", "Returns")),
+)
+
+
+def _dashboard_kpi_sections(stock_kpis):
+    """Three rows of two labelled KPI trios, in display order.
+
+    Returns [[{key,title,cards}, {key,title,cards}], ...] — one inner list
+    per dashboard line. Both templates render a `.kpi-row` per inner list
+    and a `.kpi-group` per trio, so the two roles cannot drift.
+    """
+    cards_by_kind = {
+        "inventory": stock_kpis,
+        "pr": _pr_dashboard_kpis(),
+        "dr": _dr_dashboard_kpis(),
+        "iar": _iar_dashboard_kpis(),
+        "withdraw": _withdraw_dashboard_kpis(),
+        "return": _return_dashboard_kpis(),
+    }
+    return [[{"key": key, "title": title, "cards": cards_by_kind[key]}
+             for key, title in row] for row in _DASH_KPI_ROWS]
+
+
 def _admin_top_items(cur, items_table, parent_table, parent_pk, fk_col, qty_col,
-                     parent_date_col, start, end, bounded, limit=5):
-    """Top items by quantity, optionally restricted to a period."""
+                     parent_date_col, start, end, bounded, limit=5,
+                     parent_status_col=None, parent_status_value=None):
+    """Top items by quantity, optionally restricted to a period.
+
+    A parent record that is still Pending has moved no stock, so it must not
+    be ranked (a Pending withdrawal once put "Ballpen" on the Top 10 while
+    its slip was unapproved). The status column and value are constants the
+    caller passes; only the VALUE is bound, never interpolated.
+    """
+    status_sql = ""
+    status_args = ()
+    if parent_status_col and parent_status_value is not None:
+        status_sql = f" AND p.{parent_status_col} = %s"
+        status_args = (parent_status_value,)
     if bounded:
         cur.execute(
             f"SELECT i.item_name AS name, SUM(i.{qty_col}) AS qty "
             f"FROM {items_table} i JOIN {parent_table} p ON p.{parent_pk} = i.{fk_col} "
-            f"WHERE p.{parent_date_col} BETWEEN %s AND %s "
+            f"WHERE p.{parent_date_col} BETWEEN %s AND %s{status_sql} "
             f"GROUP BY i.item_name ORDER BY qty DESC LIMIT {int(limit)}",
-            (start.strftime("%Y-%m-%d 00:00:00"), end.strftime("%Y-%m-%d 23:59:59")),
+            (start.strftime("%Y-%m-%d 00:00:00"), end.strftime("%Y-%m-%d 23:59:59")) + status_args,
+        )
+    elif status_sql:
+        cur.execute(
+            f"SELECT i.item_name AS name, SUM(i.{qty_col}) AS qty "
+            f"FROM {items_table} i JOIN {parent_table} p ON p.{parent_pk} = i.{fk_col} "
+            f"WHERE 1=1{status_sql} "
+            f"GROUP BY i.item_name ORDER BY qty DESC LIMIT {int(limit)}",
+            status_args,
         )
     else:
         cur.execute(
@@ -1484,8 +1581,10 @@ def admin_dashboard():
     # period-bound card, and it reads the "sf" scope. Recent Activity keeps its
     # own filter, and the two never disturb each other.
     today = datetime.now().date()
-    sf_scope = _admin_scope_filter(request.args, "sf", today,
-                                   default_period=DEFAULT_ADMIN_PERIOD)
+    sf_scope = _sf_date_range(request.args, "sf", today,
+                              default_period=DEFAULT_ADMIN_PERIOD)
+    if sf_scope["error"]:
+        flash(sf_scope["error"], "error")
     act_scope = _admin_activity_filter(request.args)
 
     # --- Safe defaults: a DB hiccup must never blank the page ---------------
@@ -1493,7 +1592,6 @@ def admin_dashboard():
                "out_of_stock_count": 0, "in_stock_count": 0}
     stock_kpis = _stock_kpi_cards(summary)
     watchlist, watchlist_total = [], 0
-    category_rows, category_total = [], 0
     flow_labels, flow_in, flow_out = [], [], []
     top_items = []
     system_activity = []
@@ -1527,12 +1625,13 @@ def admin_dashboard():
             top_items = _admin_top_items(
                 cur, "withdraw_items", "`withdraw`", "withdraw_id", "withdraw_id",
                 "quantity", "date_requested",
-                sf_scope["start"], sf_scope["end"], True, limit=10)
+                sf_scope["start"], sf_scope["end"], True, limit=10,
+                parent_status_col="status", parent_status_value="Approved")
         except Exception as err:
             print(f"[admin_dashboard] top items error: {err}")
             top_items = []
 
-        # --- Watchlist and category split ------------------------------------
+        # --- Watchlist -------------------------------------------------------
         # get_inventory_items already applies effective_reorder_for(), so these
         # statuses agree with the Inventory page and the bell by construction.
         try:
@@ -1541,7 +1640,6 @@ def admin_dashboard():
             print(f"[admin_dashboard] inventory items error: {err}")
             items = []
         watchlist, watchlist_total = _stock_watchlist(items)
-        category_rows, category_total = _product_category_breakdown(items)
 
         # --- Recent activity ledger (Admin + Staff), newest 25, each row links
         #     straight to its record's View modal via ?open=<id>.
@@ -1585,10 +1683,16 @@ def admin_dashboard():
         # Never crash the dashboard — cleared defaults above still render.
         print(f"[admin_dashboard] backend error: {err}")
 
-    # --- The years a month view may be shown for ---
-    # Newest first. A month view needs a single year, so this is a plain
-    # number field now - there is no start/end pair left to get wrong.
-    year_options = list(range(_ADMIN_YEAR_MAX, _ADMIN_YEAR_MIN - 1, -1))
+    # The three dashboard KPI rows (two labelled trios each). Builders swallow
+    # their own DB errors and return zero cards, so this never crashes.
+    kpi_rows = _dashboard_kpi_sections(stock_kpis)
+
+    # Each GET form keeps the OTHER scopes' custom params as hidden fields, and
+    # every Clear link keeps them too. Jinja allows only ONE ** expansion per
+    # url_for call, so the merges happen here (keys are scope-prefixed, so they
+    # can never collide).
+    sf_keep_params = dict(act_scope["params"])
+    panel_extra_params = dict(sf_scope["params"])
 
     return safe_render_template(
         "Admin Dashboards/admin_dashboard.html",
@@ -1598,17 +1702,17 @@ def admin_dashboard():
         show_skeleton=(request.args.get("welcome", "") == "1"),
         summary=summary,
         stock_kpis=stock_kpis,
+        kpi_rows=kpi_rows,
         watchlist=watchlist, watchlist_total=watchlist_total,
-        category_rows=category_rows, category_total=category_total,
         flow_labels=flow_labels, flow_in=flow_in, flow_out=flow_out,
         top_items=top_items,
         system_activity=system_activity,
         act_scope=act_scope,
-        # The Stock Flow card's own filter: label, count badge and the values
-        # the panel is rendered with. Each panel also carries the OTHER card's
-        # values as hidden fields, so a submit never disturbs the other card.
+        # The Stock Flow card's own window: the two date boxes, the pill's
+        # label and the resolved start/end the chart reads.
         sf_scope=sf_scope,
-        year_options=year_options,
+        sf_keep_params=sf_keep_params,
+        panel_extra_params=panel_extra_params,
     )
 
 # --- ROUTE 6: Staff Dashboard (stock-first analytics, no Quick Actions) ---
@@ -1630,14 +1734,15 @@ def staff_dashboard():
     # chart and the Top 10 Items Used ranking beside it read the "sf" scope,
     # and that is the only scope on this page.
     today = datetime.now().date()
-    sf_scope = _admin_scope_filter(request.args, "sf", today, default_period="All Time")
+    sf_scope = _sf_date_range(request.args, "sf", today, default_period="All Time")
+    if sf_scope["error"]:
+        flash(sf_scope["error"], "error")
 
     # --- Safe defaults: a DB hiccup must never blank the page ---------------
     summary = {"total_unique": 0, "total_asset_value": 0, "low_stock_count": 0,
                "out_of_stock_count": 0, "in_stock_count": 0}
     stock_kpis = _stock_kpi_cards(summary)
     watchlist, watchlist_total = [], 0
-    category_rows, category_total = [], 0
     flow_labels, flow_in, flow_out = [], [], []
     top_items = []
     recent_activity = []
@@ -1667,19 +1772,19 @@ def staff_dashboard():
             top_items = _admin_top_items(
                 cur, "withdraw_items", "`withdraw`", "withdraw_id", "withdraw_id",
                 "quantity", "date_requested",
-                sf_scope["start"], sf_scope["end"], True, limit=10)
+                sf_scope["start"], sf_scope["end"], True, limit=10,
+                parent_status_col="status", parent_status_value="Approved")
         except Exception as err:
             print(f"[staff_dashboard] top items error: {err}")
             top_items = []
 
-        # --- Watchlist and category split ------------------------------------
+        # --- Watchlist -------------------------------------------------------
         try:
             items = get_inventory_items(received_only=True) or []
         except Exception as err:
             print(f"[staff_dashboard] inventory items error: {err}")
             items = []
         watchlist, watchlist_total = _stock_watchlist(items)
-        category_rows, category_total = _product_category_breakdown(items)
 
         try:
             cur.close()
@@ -1742,20 +1847,195 @@ def staff_dashboard():
         # Never crash the dashboard — the cleared defaults above still render.
         print(f"[staff_dashboard] backend error: {err}")
 
+    # Same KPI rows as Admin; every read is shared-workspace (user_id=None),
+    # except My Recent Activity above, which is deliberately personal.
+    kpi_rows = _dashboard_kpi_sections(stock_kpis)
+
+    # This page has ONE chart scope, so the Stock Flow Clear link simply
+    # returns to the defaults.
+    sf_keep_params = {}
+
     return safe_render_template(
         "Staff Dashboards/staff_dashboard.html",
         username=session.get("username"), role=session.get("role"), full_name=session.get("full_name"),
         show_skeleton=(request.args.get("welcome", "") == "1"),
         summary=summary,
         stock_kpis=stock_kpis,
+        kpi_rows=kpi_rows,
         watchlist=watchlist, watchlist_total=watchlist_total,
-        category_rows=category_rows, category_total=category_total,
         flow_labels=flow_labels, flow_in=flow_in, flow_out=flow_out,
         top_items=top_items,
         recent_activity=recent_activity,
         sf_scope=sf_scope,
-        year_options=list(range(_ADMIN_YEAR_MAX, _ADMIN_YEAR_MIN - 1, -1)),
+        sf_keep_params=sf_keep_params,
     )
+
+
+# --- Dashboard KPI pop-up feed (2026-12-08) --------------------------------
+# A dashboard KPI card opens the records behind its number WITHOUT leaving the
+# sheet, then offers "Go to <module>" already filtered to the same bucket. The
+# list comes from the SAME read the module page makes, so a card, its pop-up
+# and the page it links to can never tell three different stories.
+# `bucket` names below are the ones _dashboard_kpi_sections emits; anything
+# else answers 400, so a hand-written URL can only reach a real slice. The
+# lists were trimmed to exactly the rendered cards on 2026-12-08 when the
+# dashboards moved to three-card trios — a retired bucket is not kept "just
+# in case", because an unreachable slice is dead weight.
+_KPI_PEEK_LIMIT = 50
+_KPI_PEEK_KINDS = {
+    "inventory": {"label": "Stock Inventory",
+                  "buckets": ("in_stock", "low", "out")},
+    "pr": {"label": "Purchase Requests",
+           "buckets": ("pending", "awaiting", "dual")},
+    "dr": {"label": "Deliveries (DR)",
+           "buckets": ("pending", "received", "cancelled")},
+    "iar": {"label": "Acceptance (IAR)",
+            "buckets": ("pending", "complete", "partial")},
+    "withdraw": {"label": "Withdrawals (RIS)",
+                 "buckets": ("pending", "approved", "rejected")},
+    "return": {"label": "Returns",
+               "buckets": ("pending", "approved", "rejected")},
+}
+
+
+def _peek_cell(value):
+    """One table cell as text; a missing value reads an em dash, never blank."""
+    text = "" if value is None else str(value).strip()
+    return text if text else "—"
+
+
+def _peek_party(row):
+    """'Firstname Lastname', falling back to the username."""
+    name = f"{row.get('Firstname') or ''} {row.get('Lastname') or ''}".strip()
+    return name or _peek_cell(row.get("username"))
+
+
+def _kpi_peek_rows(kind, bucket, role):
+    """(columns, rows, module_url) for one KPI bucket, shared workspace."""
+    if kind == "inventory":
+        status_map = {"in_stock": "In Stock", "low": "Low Stock", "out": "Out of Stock"}
+        stock_status = status_map[bucket]
+        items = get_inventory_items(stock_status=stock_status, received_only=True) or []
+        columns = ["Code", "Item Name", "Category", "On Hand", "Reorder", "Status"]
+        rows = []
+        for it in items:
+            stock = int(it.get("current_stock") or 0)
+            reorder = int(it.get("reorder_level") or 0)
+            state = "Out of Stock" if stock <= 0 else ("Low Stock" if stock <= reorder else "In Stock")
+            rows.append([_product_code(it.get("product_id")),
+                         _peek_cell(it.get("product_name")),
+                         _peek_cell(it.get("category")),
+                         str(stock), str(reorder), state])
+        endpoint = "admin_inventory_dashboard" if role == "Admin" else "staff_inventory_dashboard"
+        return columns, rows, url_for(endpoint, stock_status=stock_status)
+
+    if kind == "pr":
+        filters = {"pending": {"status_filter": "Pending"},
+                   "awaiting": {"status_filter": "Approved", "po_status_filter": "Pending"},
+                   "dual": {"status_filter": "Approved", "po_status_filter": "Approved"}}[bucket]
+        prs = get_all_purchase_requests(user_id=None, **filters) or []
+        columns = ["PR No.", "Date", "Requested By", "Status", "Procurement"]
+        rows = [[_peek_cell(r.get("pr_number")),
+                 _peek_cell(str(r.get("date_requested") or "")[:10]),
+                 _peek_party(r),
+                 _peek_cell(r.get("status")),
+                 _peek_cell(r.get("po_status") or "Pending")] for r in prs]
+        return columns, rows, url_for("pr_management", **filters)
+
+    if kind == "dr":
+        status_map = {"pending": "Pending",
+                      "received": "Received", "cancelled": "Cancelled"}
+        status_filter = status_map[bucket]
+        receipts = get_all_delivery_receipts(status_filter=status_filter) or []
+        columns = ["DR No.", "Date", "Supplier", "PR No.", "Status"]
+        rows = [[_peek_cell(r.get("delivery_number")),
+                 _peek_cell(str(r.get("delivery_date") or "")[:10]),
+                 _peek_cell(r.get("supplier_name")),
+                 _peek_cell(r.get("pr_number")),
+                 _peek_cell(r.get("status"))] for r in receipts]
+        return columns, rows, url_for("delivery_dashboard",
+                                      tab="dr", dr_status=status_filter)
+
+    if kind == "iar":
+        filters = {"tab": "iar"}
+        status_filter = "All"
+        partial_filter = "All"
+        if bucket == "pending":
+            status_filter = "Pending"
+            filters["status_filter"] = status_filter
+        elif bucket in ("complete", "partial"):
+            partial_filter = "Complete" if bucket == "complete" else "Partial"
+            filters["partial_filter"] = partial_filter
+        iars = get_all_deliveries(status_filter=status_filter,
+                                  partial_filter=partial_filter) or []
+        columns = ["IAR No.", "Date", "Supplier", "DR No.", "Status"]
+        rows = [[_peek_cell(r.get("iar_number")),
+                 _peek_cell(str(r.get("iar_date") or "")[:10]),
+                 _peek_cell(r.get("supplier_name")),
+                 _peek_cell(r.get("dr_number")),
+                 _peek_cell(r.get("status"))] for r in iars]
+        return columns, rows, url_for("delivery_dashboard", **filters)
+
+    # withdraw / return share one shape: numbered slip, date, department,
+    # requester, status. The table name is the only difference, and both were
+    # validated above, so this branch cannot be reached with another value.
+    status_map = {"pending": "Pending",
+                  "approved": "Approved", "rejected": "Rejected"}
+    status_filter = status_map[bucket]
+    if kind == "withdraw":
+        slips = get_all_withdrawals(status_filter=status_filter, user_id=None) or []
+        columns = ["RIS No.", "Date", "Department", "Requested By", "Status"]
+        rows = [[_peek_cell(s.get("ris_number")),
+                 _peek_cell(str(s.get("date_requested") or "")[:10]),
+                 _peek_cell(s.get("department")),
+                 _peek_party(s),
+                 _peek_cell(s.get("status"))] for s in slips]
+        endpoint = "admin_withdraw_dashboard" if role == "Admin" else "staff_withdraw_dashboard"
+        return columns, rows, url_for(endpoint, status_filter=status_filter)
+
+    slips = get_all_returns(status_filter=status_filter, user_id=None) or []
+    columns = ["Return No.", "Date", "Department", "Returned By", "Status"]
+    rows = [[_peek_cell(s.get("return_number")),
+             _peek_cell(str(s.get("date_returned") or "")[:10]),
+             _peek_cell(s.get("department")),
+             _peek_party(s),
+             _peek_cell(s.get("status"))] for s in slips]
+    endpoint = "admin_return_dashboard" if role == "Admin" else "staff_return_dashboard"
+    return columns, rows, url_for(endpoint, status_filter=status_filter)
+
+
+@app.route("/dashboard/kpi-peek")
+def dashboard_kpi_peek():
+    """JSON body for the dashboard KPI pop-up (cap 50, notes the true total)."""
+    if "user_id" not in session:
+        return jsonify({"ok": False, "error": "Session expired. Please sign in again."}), 401
+    role = session.get("role")
+    if role not in ("Admin", "Staff"):
+        return jsonify({"ok": False, "error": "Access denied."}), 403
+    kind = (request.args.get("kind") or "").strip()
+    bucket = (request.args.get("bucket") or "").strip()
+    spec = _KPI_PEEK_KINDS.get(kind)
+    if not spec or bucket not in spec["buckets"]:
+        return jsonify({"ok": False, "error": "Unknown dashboard section."}), 400
+    title = (request.args.get("title") or "").strip()[:80]
+    try:
+        columns, rows, module_url = _kpi_peek_rows(kind, bucket, role)
+    except Exception as err:
+        print(f"[dashboard_kpi_peek] {err}")
+        return jsonify({"ok": False, "error": "Could not load these records."}), 500
+    total = len(rows)
+    shown = rows[:_KPI_PEEK_LIMIT]
+    return jsonify({
+        "ok": True, "kind": kind, "bucket": bucket,
+        "title": title or spec["label"],
+        "module_label": spec["label"],
+        "module_url": module_url,
+        "columns": columns, "rows": shown,
+        "total": total, "shown": len(shown),
+        "truncated": total > len(shown),
+        "limit": _KPI_PEEK_LIMIT,
+    })
+
 
 # ============================================================
 # REPORTS MODULE — hub, six registers, record dossier, print
@@ -2841,8 +3121,12 @@ def admin_update_user_action(target_id):
         username = request.form.get("username", "").strip()
         role = request.form.get("role", "Staff").strip()
         contact_number = request.form.get("contact_number", "").strip()
+        email = request.form.get("email", "").strip()
         if not re.fullmatch(r"09\d{9}", contact_number):
             flash("Invalid contact number! Must be 11 digits starting with '09' (e.g., 09123456789).", "error")
+            return _users_redirect()
+        if not _valid_email(email):
+            flash("Invalid email address! Use a valid format like name@example.com (no spaces).", "error")
             return _users_redirect()
 
         # Backend Uniqueness Guard: pre-check before calling crud (redundant safety)
@@ -2867,7 +3151,7 @@ def admin_update_user_action(target_id):
             print(f"[admin_update_user_action] duplicate check error: {err}")
 
         try:
-            result = update_user_info(user_id=target_id, first_name=first_name, middle_initial=middle_initial, last_name=last_name, username=username, role=role, contact_number=contact_number)
+            result = update_user_info(user_id=target_id, first_name=first_name, middle_initial=middle_initial, last_name=last_name, username=username, role=role, contact_number=contact_number, email=email)
             # Support both tuple (success, msg) and legacy boolean
             if isinstance(result, tuple):
                 success, msg = result
@@ -5216,14 +5500,13 @@ def admin_return_dashboard():
     status_filter = request.args.get("status_filter", "All")
     try:
         returns = get_all_returns(search_query=search, status_filter=status_filter, user_id=None)
-        # FIXED: Return now pulls directly from products (like Withdrawal), not from withdrawals
-        # get_return_products() does: SELECT product_id, product_name, category, unit, current_stock FROM products
+        # Return connects DIRECTLY to inventory (owner rule 2026-12-08): the
+        # picker lists Equipment that arrived through an IAR and still has stock.
         products = get_return_products()
-        issued = get_issued_withdrawals()  # kept for legacy modal that still shows RIS reference, but not required for product selection
     except Exception as err:
         print(f"[admin_return] {err}")
         flash("Database error loading Returns.", "error")
-        returns=[]; issued=[]; products=[]
+        returns=[]; products=[]
     returns, pager = paginate(returns)
     try:
         existing_departments = get_distinct_departments()
@@ -5235,7 +5518,6 @@ def admin_return_dashboard():
         "Admin Dashboards/admin_return_dashboard.html",
         user=session,
         returns=returns,
-        issued_withdrawals=issued,
         available_products=products,
         search=search,
         status_filter=status_filter,
@@ -5257,14 +5539,13 @@ def staff_return_dashboard():
     status_filter = request.args.get("status_filter", "All")
     try:
         returns = get_all_returns(search_query=search, status_filter=status_filter, user_id=None)
-        # FIXED: Return now pulls directly from products (like Withdrawal), not from withdrawals
-        # get_return_products() does: SELECT product_id, product_name, category, unit, current_stock FROM products
+        # Return connects DIRECTLY to inventory (owner rule 2026-12-08): the
+        # picker lists Equipment that arrived through an IAR and still has stock.
         products = get_return_products()
-        issued = get_issued_withdrawals()  # kept for legacy modal that still shows RIS reference, but not required for product selection
     except Exception as err:
         print(f"[staff_return] {err}")
         flash("Database error loading Returns.", "error")
-        returns=[]; issued=[]; products=[]
+        returns=[]; products=[]
     returns, pager = paginate(returns)
     try:
         existing_departments = get_distinct_departments()
@@ -5276,7 +5557,6 @@ def staff_return_dashboard():
         "Staff Dashboards/staff_return_dashboard.html",
         user=session,
         returns=returns,
-        issued_withdrawals=issued,
         available_products=products,
         search=search,
         status_filter=status_filter,
@@ -5289,7 +5569,7 @@ def staff_return_dashboard():
 
 @app.route("/returns/create", methods=["POST"])
 def create_return_action():
-    """File a return against an issued withdrawal."""
+    """File a return slip (Equipment-only since 2026-12-08; every slip waits for Admin approval)."""
     if "user_id" not in session:
         flash("Please log in.", "error")
         return redirect(url_for("login"))
@@ -5332,11 +5612,7 @@ def create_return_action():
     ret = create_return(user_id, return_number, withdrawal_id or None, department, reason, date_returned, items)
     success = ret[0]; result = ret[1]
     if success:
-        auto_approved = bool(ret[2]) if len(ret)>2 else False
-        if auto_approved:
-            flash(f"Return {return_number} saved. All items Unserviceable — auto-approved and restocked.", "success")
-        else:
-            flash(f"Return {return_number} saved. Waiting for admin approval.", "success")
+        flash(f"Return {return_number} saved. Waiting for admin approval.", "success")
     else:
         flash(f"Failed: {result}", "error")
     if session.get("role")=="Admin":
@@ -5386,11 +5662,7 @@ def update_return_action(return_id):
     if ret[0]:
         header, _ = get_return_details(return_id)
         rnum = (header or {}).get("return_number") or f"RET-{return_id:03d}"
-        auto = bool(ret[2]) if len(ret) > 2 else False
-        if auto:
-            flash(f"Return {rnum} saved. All items Unserviceable — auto-approved and restocked.", "success")
-        else:
-            flash(f"Return {rnum} saved. Waiting for admin approval.", "success")
+        flash(f"Return {rnum} saved. Waiting for admin approval.", "success")
     else:
         flash(f"Failed to update return: {ret[1]}", "error")
     return redirect(url_for(_dash))
@@ -5406,66 +5678,6 @@ def get_next_return_number_api():
     except Exception as err:
         print(f"[get_next_return_number_api] DB error: {err}")
         return {"error": str(err)}, 500
-
-# --- API ROUTE: Returnable items from a withdrawal (Tools/Equipment only, minus already returned) ---
-@app.route("/returns/returnable-items/<int:withdraw_id>")
-def get_returnable_items_api(withdraw_id):
-    """List what is still returnable from one RIS."""
-    if "user_id" not in session:
-        return {"error": "Unauthorized"}, 401
-    conn=None; cur=None
-    try:
-        conn=get_db_connection()
-        cur=conn.cursor(dictionary=True)
-        cur.execute("""
-            SELECT wi.product_id, wi.quantity AS issued, wi.unit_price,
-                   wi.details AS withdraw_details,
-                   p.product_name, p.category, p.details, p.unit, p.price
-            FROM withdraw_items wi
-            LEFT JOIN products p ON wi.product_id=p.product_id
-            WHERE wi.withdraw_id=%s AND p.category IN ('Tools','Equipment')
-        """, (withdraw_id,))
-        items=cur.fetchall()
-        if not items:
-            return {"items":[]}
-        ret_map={}
-        if items:
-            pids=[int(it['product_id']) for it in items]
-            ph=','.join(['%s']*len(pids))
-            cur.execute(f"""
-                SELECT ri.product_id, SUM(ri.returned_quantity) AS ret_qty
-                FROM return_items ri
-                JOIN `return` r ON r.return_id=ri.return_id
-                WHERE r.withdraw_id=%s AND ri.product_id IN ({ph})
-                  AND r.status IN ('Pending','Approved')
-                GROUP BY ri.product_id
-            """, (withdraw_id, *pids))
-            for row in cur.fetchall():
-                ret_map[int(row['product_id'])]=int(row['ret_qty'] or 0)
-        result=[]
-        for it in items:
-            issued=int(it['issued'] or 0)
-            already=ret_map.get(int(it['product_id']),0)
-            remaining=issued-already
-            if remaining>0:
-                specs=' '.join(filter(None,[it['withdraw_details'],it.get('details')]))
-                result.append({
-                    "product_id":it['product_id'],"name":it['product_name'],
-                    "unit":it['unit'] or 'pcs',"category":it['category'] or '',
-                    "specs":specs,"maxQty":remaining,
-                    "unit_price":float(it['unit_price'] or it['price'] or 0)
-                })
-        return {"items":result}
-    except Exception as e:
-        print(f"[get_returnable_items_api] {e}")
-        return {"error":str(e)},500
-    finally:
-        if cur:
-            try: cur.close()
-            except Exception: pass
-        if conn:
-            try: conn.close()
-            except Exception: pass
 
 @app.route("/returns/details/<int:return_id>")
 def get_return_details_api(return_id):
@@ -5489,7 +5701,7 @@ def get_return_details_api(return_id):
 
 @app.route("/returns/approve/<int:return_id>", methods=["POST"])
 def approve_return_action(return_id):
-    """Approve a Serviceable return and restock it."""
+    """Approve a return: Serviceable lines move no stock, Unserviceable lines write off stock."""
     if session.get("role") != "Admin":
         flash("Admin required.", "error")
         return redirect(url_for("admin_return_dashboard"))
@@ -5533,8 +5745,8 @@ def return_print_view(return_id):
     """Server-rendered Return Slip for one record (Admin + Staff).
 
     IAR-sheet skeleton with our own Return identity (no office form
-    exists): college header, Return No./Date/Department/Ref Withdrawal +
-    full-width Reason, 7-column grid padded to 20 ruled rows,
+    exists): college header, Return No./Date/Department/Ref RIS (legacy
+    links only) + full-width Reason, 7-column grid padded to 20 ruled rows,
     TOTAL RETURNED. Costs print the stored snapshots. No status gate.
     """
     if "user_id" not in session:
@@ -5552,7 +5764,8 @@ def return_print_view(return_id):
     except Exception:
         header["date_str"] = str(header.get("date_returned", ""))
     header["requester"] = f"{header.get('Firstname') or ''} {header.get('Lastname') or ''}".strip()
-    norm_items, grand, restock_note = [], 0.0, False
+    norm_items, grand = [], 0.0
+    has_broken = False
     for it in items or []:
         try:
             qty = int(it.get("returned_quantity") or it.get("quantity") or 0)
@@ -5567,9 +5780,8 @@ def return_print_view(return_id):
         except Exception:
             total = 0.0
         cond = it.get("condition_status") or ""
-        # Both conditions restock (2026-11-14), so the note shows for any line.
-        if cond in ("Serviceable", "Unserviceable"):
-            restock_note = True
+        if cond == "Unserviceable":
+            has_broken = True
         grand += total
         norm_items.append({
             "item_name": it.get("item_name") or "",
@@ -5581,11 +5793,22 @@ def return_print_view(return_id):
             "price": price,
             "total_price": total,
         })
+    # Direct-slip rule (2026-12-08): broken units leave inventory at approval,
+    # Serviceable ones move no stock; only legacy RIS-linked slips restocked.
+    if header.get("withdraw_id"):
+        slip_note = ("Note: this slip is linked to a withdrawal (RIS); its lines were "
+                     "restocked to inventory when the return was approved.")
+    elif has_broken:
+        slip_note = ("Note: broken units on this slip are written off — they leave the "
+                     "inventory once the Admin approves this return.")
+    else:
+        slip_note = ("Note: the equipment on this slip was recorded as Serviceable; "
+                     "no inventory quantity changed.")
     pad_rows = max(0, 20 - len(norm_items))
     return render_template("return_print.html", header=header,
                            items=norm_items, pad_rows=pad_rows,
                            grand_total=round(grand, 2),
-                           restock_note=restock_note)
+                           slip_note=slip_note)
 
 
 # --- SETTINGS ROUTES ---

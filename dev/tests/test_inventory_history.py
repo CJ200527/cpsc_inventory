@@ -4,9 +4,10 @@
 
 Two features are pinned here:
   * the JSON feed behind the floating window (`/inventory/product-history/<id>`)
-    reads the SAME signed stock_movements rows that feed the Delivered /
-    Withdrawn / Returned columns, joined back to the document, so a tab's
-    total always equals the number that opened it;
+    reads the SAME sources that feed the Delivered / Withdrawn / Returned
+    columns — the signed stock_movements rows for the first two, APPROVED
+    return documents for Returned — so a tab's total always equals the
+    number that opened it;
   * the window is a POP-UP, not a modal: fixed, no backdrop, draggable,
     minimizable to a bottom-right dock, one per product, rows opening the
     Reports dossier in a NEW tab, and position/tab/state surviving a reload
@@ -89,38 +90,47 @@ class ProductHistoryRouteTests(unittest.TestCase):
 
 
 class ProductHistoryDataTests(unittest.TestCase):
-    """The feed derives from the ledger, never from a stored total."""
+    """The feed never reads a stored total.
+
+    Delivered / Withdrawn derive from the SIGNED ledger; Returned counts
+    APPROVED return DOCUMENTS (2026-12-08), because a direct broken-equipment
+    return writes stock OFF ('Return-WriteOff', negative change) and a ledger
+    sum would net the tab toward zero.
+    """
 
     def setUp(self):
         self.text = read(CRUD_INVENTORY)
         # get_product_history is the last function in the module.
         self.body = self.text[self.text.index("def get_product_history("):]
 
-    def test_all_three_reads_start_from_the_signed_ledger(self):
-        self.assertEqual(self.body.count("FROM stock_movements sm"), 3)
+    def test_delivered_and_withdrawn_start_from_the_signed_ledger(self):
+        self.assertEqual(self.body.count("FROM stock_movements sm"), 2)
+        self.assertNotIn("sm.reference_type IN ('Return'", self.body)
 
     def test_each_flavour_matches_its_column_query(self):
         self.assertIn("sm.reference_type = 'IAR'", self.body)
         self.assertIn("sm.quantity_change > 0", self.body)
         self.assertIn("sm.reference_type = 'Withdrawal'", self.body)
         self.assertIn("sm.quantity_change < 0", self.body)
-        self.assertIn("sm.reference_type IN ('Return','Return-Unserviceable')", self.body)
+        self.assertIn("FROM return_items ri", self.body)
 
     def test_the_rows_join_back_to_their_documents(self):
         for join in ("JOIN iar i ON i.iar_id = sm.reference_id",
                      "JOIN `withdraw` w ON w.withdraw_id = sm.reference_id",
-                     "JOIN `return` r ON r.return_id = sm.reference_id"):
+                     "JOIN `return` r ON r.return_id = ri.return_id"):
             self.assertIn(join, self.body)
 
     def test_the_withdrawal_rows_keep_their_line_purpose(self):
         self.assertIn("GROUP_CONCAT(DISTINCT wi.purpose SEPARATOR ' | ')", self.body)
 
-    def test_the_return_rows_name_the_condition(self):
-        self.assertIn("COALESCE(ri.condition_status,", self.body)
-        self.assertIn("LEFT JOIN return_items ri", self.body)
+    def test_the_return_rows_come_from_approved_documents_and_name_the_condition(self):
+        self.assertIn("WHERE ri.product_id = %s AND r.status = 'Approved'", self.body)
+        self.assertIn("ri.returned_quantity AS qty", self.body)
+        self.assertIn("ri.condition_status", self.body)
 
     def test_rows_are_newest_first(self):
-        self.assertEqual(self.body.count("DESC, sm.movement_id DESC"), 3)
+        self.assertEqual(self.body.count("DESC, sm.movement_id DESC"), 2)
+        self.assertIn("ORDER BY r.date_returned DESC, r.return_id DESC", self.body)
 
     def test_the_totals_are_the_sum_of_the_rows(self):
         self.assertIn('"delivered": sum(r[\'qty\'] for r in delivered)', self.body)

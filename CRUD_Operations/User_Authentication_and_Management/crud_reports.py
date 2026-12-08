@@ -393,9 +393,13 @@ def get_merged_comparison(pr_ids):
 # `stock_movements` is the append-only ledger every module writes to:
 #   IAR                   receipt, positive quantity_change
 #   Withdrawal            issuance, negative
-#   Return                restock, positive
-#   Return-Unserviceable  broken goods back to the stockroom, also positive
+#   Return                legacy RIS-linked return restock, positive
+#   Return-Unserviceable  legacy RIS-linked broken return, also positive
 #                         (record-only with 0 before 2026-11-14)
+#   Return-WriteOff       direct broken-equipment return, NEGATIVE — the
+#                         damaged unit leaves the inventory for good
+#                         (since 2026-12-08; Serviceable direct returns move
+#                         no stock at all)
 # It is the only place a running balance survives, so the ledger report reads
 # it directly instead of replaying `items`.
 
@@ -424,6 +428,7 @@ _SOURCE_LABELS = {
     "Withdrawal": "Issuance (RIS)",
     "Return": "Return (restock)",
     "Return-Unserviceable": "Return — unserviceable",
+    "Return-WriteOff": "Return — broken (write-off)",
 }
 
 
@@ -455,7 +460,7 @@ def get_stock_movement_rows(search_query="", reference_type="All",
             LEFT JOIN purchase_requests ipr ON ipr.pr_id = i.pr_id
             LEFT JOIN `withdraw` w ON sm.reference_type = 'Withdrawal'
                                   AND w.withdraw_id = sm.reference_id
-            LEFT JOIN `return` r ON sm.reference_type IN ('Return', 'Return-Unserviceable')
+            LEFT JOIN `return` r ON sm.reference_type IN ('Return', 'Return-Unserviceable', 'Return-WriteOff')
                                 AND r.return_id = sm.reference_id
             LEFT JOIN `withdraw` rw ON rw.withdraw_id = r.withdraw_id
             WHERE 1=1

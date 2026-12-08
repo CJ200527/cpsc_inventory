@@ -330,10 +330,12 @@
 
         .card-link:hover { text-decoration: underline; }
 
-        /* ROW 1: Team KPI Cards (5-column grid, badge layout mirrors admin) */
+        /* ROW 1: Stock Health KPI Cards (4-column grid, badge layout mirrors
+           admin). Was five until 2026-12-08, when the Asset Value card was
+           removed at the owner's request - no card, no empty slot. */
         .cards-grid {
             display: grid;
-            grid-template-columns: repeat(5, 1fr);
+            grid-template-columns: repeat(4, 1fr);
             gap: 14px;
         }
 
@@ -419,8 +421,6 @@
             font-weight: 700;
             color: #2c3e50;
         }
-
-        .metric-value.asset-value { font-size: 19px; }
 
         .metric-warning .metric-value { color: #856404; }
 
@@ -824,6 +824,143 @@
             border-radius: 2px;
             border: 1px solid currentColor;
         }
+
+        /* --- Stock Flow date range (owner call 2026-12-08) ---
+           The funnel pop-out left this card: Start date + End date are always
+           on screen, directly under the header, so the reader never opens a
+           panel just to change the window. Apply is a plain GET submit. */
+        .flow-range {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: flex-end;
+            gap: 10px 14px;
+            padding: 2px 0 4px;
+        }
+        .flow-range-field {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            min-width: 0;
+        }
+        .flow-range-field label {
+            font-size: 10.5px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.6px;
+            color: #5a6b7b;
+        }
+        .flow-date {
+            font-family: inherit;
+            font-size: 12.5px;
+            height: 32px;
+            padding: 4px 8px;
+            border-radius: 8px;
+            border: 1px solid #d0dbe5;
+            background: #ffffff;
+            color: #0d233a;
+            color-scheme: light;
+        }
+        .flow-date:focus {
+            outline: none;
+            border-color: #53c5f1;
+            box-shadow: 0 0 0 2px rgba(83, 197, 241, 0.22);
+        }
+        .flow-range-go {
+            height: 32px;
+            padding: 0 16px;
+            border-radius: 8px;
+            border: 1px solid #2e7d32;
+            background: #2e7d32;
+            color: #ffffff;
+            font-family: inherit;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .flow-range-go:hover { background: #1b5e20; border-color: #1b5e20; }
+        .flow-range-clear {
+            align-self: flex-end;
+            line-height: 32px;
+            font-size: 12px;
+            font-weight: 600;
+            color: #0277bd;
+            text-decoration: none;
+        }
+        .flow-range-clear:hover { text-decoration: underline; }
+        /* A native date field keeps its browser chrome, and in dark mode the
+           calendar glyph would stay near-black on a dark surface. `color-scheme`
+           is the only reliable switch - tokens re-skin the box around it. */
+        html[data-theme="dark"] .flow-date {
+            color-scheme: dark;
+            background: var(--dk-surface, #12222f);
+            border-color: var(--dk-border, #1d3448);
+            color: var(--dk-text, #dbe6ef);
+        }
+        html[data-theme="dark"] .flow-range-field label { color: var(--dk-muted, #9fb4c4); }
+        html[data-theme="dark"] .flow-range-clear { color: var(--dk-sky-text, #7fd3f5); }
+
+        /* --- Stock Flow header: ONE inline row (owner call 2026-12-08) ---
+           Title, period pill, Start date, End date and Apply share a single
+           header line, so the card no longer reserves a second row under its
+           label. The form is a header item (margin-left:auto), and the pill is
+           nudged up so it centres on the date boxes - the fields are taller
+           because their labels sit above them. */
+        .card-header.flow-card-header {
+            flex-wrap: wrap;
+            align-items: flex-end;
+            row-gap: 8px;
+            padding-bottom: 8px;
+        }
+        .flow-card-header h3 {
+            align-self: flex-end;
+            padding-bottom: 7px;
+        }
+        .flow-card-header .flow-range {
+            flex: 1 1 auto;
+            justify-content: flex-end;
+            gap: 8px 12px;
+            margin-left: auto;
+            padding: 0;
+        }
+        .flow-card-header .flow-range .card-count {
+            align-self: flex-end;
+            margin-bottom: 5px;
+            flex: 0 0 auto;
+        }
+        @media (max-width: 640px) {
+            .card-header.flow-card-header { align-items: stretch; }
+            .flow-card-header .flow-range { justify-content: flex-start; width: 100%; }
+        }
+
+        /* --- Top 10 header adapts to the CARD, not the viewport ---
+           The 30% column shrinks below its own text width long before the
+           page does, so a media query cannot see it: a container query on the
+           card itself decides. Wide: title, pill and link on one line. Narrow:
+           "Top 10 Items Used .... View Withdrawals" on the title row with the
+           period pill on the line below, at the left. A two-column GRID (not
+           flex-wrap) pins that shape: wrapping alone lets the title eat the
+           row and push the link underneath it. display:contents lets the
+           link and pill sit in the grid while the wrapper stays in the
+           markup for the wide case. */
+        .top10-box { container-type: inline-size; }
+        .top10-header { flex-wrap: wrap; row-gap: 6px; }
+        @container (max-width: 400px) {
+            .top10-header {
+                display: grid;
+                grid-template-columns: minmax(0, 1fr) auto;
+                align-items: center;
+                column-gap: 10px;
+                row-gap: 6px;
+            }
+            .top10-header h3 { grid-column: 1; grid-row: 1; min-width: 0; }
+            .top10-header .card-header-side { display: contents; }
+            .top10-header .card-link { grid-column: 2; grid-row: 1; margin-left: 0; }
+            .top10-header .card-count {
+                grid-column: 1 / -1;
+                grid-row: 2;
+                justify-self: start;
+            }
+        }
         .chart-empty {
             flex: 1;
             min-height: 200px;
@@ -1128,3 +1265,223 @@
         }
 
     
+        /* ==========================================
+           DASHBOARD KPI GRID (owner layout 2026-12-08)
+           Three rows, each holding two labelled trios: Inventory | Purchase
+           Requests, Deliveries (DR) | Acceptance (IAR), Withdrawals (RIS) |
+           Returns. A trio is a small uppercase label plus a 3-column card
+           grid, so one line reads six cards. Every card is a
+           <button class="kpi-card-btn"> that opens the shared #kpi-peek-overlay
+           pop-up (GET /dashboard/kpi-peek), which lists that bucket's records
+           and offers a pre-filtered link into the module page.
+           Own .kpi-peek-* vocabulary: the Staff shell defines no
+           .modal-overlay/.modal-box base, so this block must stay complete on
+           BOTH page sheets. Colours are token-first, so dark mode needs no
+           dark-theme.css edit.
+           ========================================== */
+        /* The three KPI lines share ONE grid, so every row takes the
+           height of its tallest line - all 18 cards end up one size,
+           however a long title or caption wraps at a narrower laptop
+           width. Each trio is a flex column whose grid absorbs the
+           leftover height (see below). */
+        .kpi-rows {
+            display: grid;
+            grid-auto-rows: 1fr;
+            gap: 18px 0;
+        }
+
+        .kpi-row {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 18px 24px;
+        }
+        /* Both trios in a line share ONE height: the group is a flex column
+           so the cards grid below its label can absorb the leftover space and
+           the cards stretch with it (owner call 2026-12-08). */
+        .kpi-group {
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* The trio label spans its three cards: an 11px uppercase caption
+           closed by a thin rule, with the sky accent bar the headers use.
+           ⚠ The bar is 3px here (not the old 4x18 section bar) because the
+           label is a caption over cards, not a page heading. */
+        .kpi-group-title {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin: 0 0 8px;
+            padding-bottom: 6px;
+            border-bottom: 1px solid var(--dk-border-soft, #d3e4ee);
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.9px;
+            text-transform: uppercase;
+            color: var(--dk-muted, #56768c);
+        }
+        .kpi-group-title::before {
+            content: "";
+            flex: 0 0 auto;
+            width: 3px;
+            height: 12px;
+            border-radius: 2px;
+            background: #53c5f1;
+        }
+
+        /* A trio is always THREE cards: this outranks the shared 4-track
+           .cards-grid rule and its media queries, then collapses on its own
+           breakpoints (rows stack at 1100px, cards at 640px). */
+        .kpi-group .cards-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        .kpi-group .cards-grid { flex: 1 1 auto; }
+        @media (max-width: 1100px) {
+            .kpi-row { grid-template-columns: 1fr; }
+        }
+        @media (max-width: 640px) {
+            .kpi-group .cards-grid { grid-template-columns: 1fr; }
+        }
+
+        /* The card IS the button: strip the native chrome, keep the frozen
+           .metric-card look from this sheet + glass-theme.css. */
+        button.metric-card.kpi-card-btn {
+            font: inherit;
+            color: inherit;
+            text-align: inherit;
+            width: 100%;
+            margin: 0;
+            cursor: pointer;
+            appearance: none;
+            -webkit-appearance: none;
+        }
+        button.metric-card.kpi-card-btn:focus-visible {
+            outline: 2px solid #53c5f1;
+            outline-offset: 2px;
+        }
+
+        /* One size on every laptop (owner call 2026-12-08). This REVERTS the
+           reference "label / number / caption / icon-in-corner" anatomy back
+           to the system's own .metric-card design: icon badge beside the
+           title + number, caption underneath, all centred. Every card in a
+           line is then the same size - both trios stretch to the taller one
+           (see .kpi-group above) and each label reserves two lines of space,
+           so a wrapped title ("OUT OF STOCK", "AWAITING PROCUREMENT") no
+           longer pushes its number and caption away from its neighbours.
+           Scoped to the dashboard buttons ONLY: the module pages, registers
+           and the audit strip keep their own .metric-card layout. */
+        button.metric-card.kpi-card-btn { height: 100%; }
+        button.metric-card.kpi-card-btn .metric-title {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 3.15em;   /* two wrapped title lines */
+        }
+
+        /* --- Peek pop-up: body-level overlay with its own complete base --- */
+        .kpi-peek-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+            background: rgba(15, 32, 48, 0.45);
+            z-index: 9999;
+        }
+        .kpi-peek-overlay.is-open { display: flex; }
+
+        .kpi-peek-box {
+            display: flex;
+            flex-direction: column;
+            width: 100%;
+            max-width: 980px;
+            max-height: 85vh;
+            background: var(--dk-surface, #ffffff);
+            border: 1px solid var(--dk-border, #e0e0e0);
+            border-radius: 14px;
+            box-shadow: 0 18px 50px rgba(0, 0, 0, 0.25);
+            overflow: hidden;
+            animation: dropletBounce 0.45s cubic-bezier(0.25, 1, 0.5, 1);
+        }
+
+        .kpi-peek-head {
+            padding: 18px 22px 12px;
+            border-bottom: 1px solid var(--dk-border-soft, #e6eef4);
+        }
+        .kpi-peek-head h3 {
+            margin: 0;
+            font-size: 18px;
+            font-weight: 700;
+            color: var(--dk-strong, #0d47a1);
+        }
+        .kpi-peek-sub {
+            margin: 5px 0 0;
+            font-size: 12.5px;
+            color: var(--dk-muted, #64748b);
+        }
+        .kpi-peek-body {
+            flex: 1 1 auto;
+            min-height: 90px;
+            overflow: auto;
+            padding: 0 22px;
+        }
+        .kpi-peek-state {
+            padding: 32px 0;
+            text-align: center;
+            font-size: 13px;
+            color: var(--dk-muted, #64748b);
+        }
+        .kpi-peek-table {
+            width: 100%;
+            margin: 6px 0 8px;
+            border-collapse: collapse;
+            font-size: 13px;
+            color: var(--dk-text, #333333);
+        }
+        .kpi-peek-table thead th {
+            position: sticky;
+            top: 0;
+            z-index: 1;
+            padding: 10px 12px;
+            text-align: left;
+            font-size: 11.5px;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+            text-transform: uppercase;
+            color: var(--dk-strong, #0d47a1);
+            background: var(--dk-surface-2, #f4f8fa);
+            border-bottom: 1px solid var(--dk-border, #d8e6f0);
+        }
+        .kpi-peek-table tbody td {
+            padding: 9px 12px;
+            border-bottom: 1px solid var(--dk-border-soft, #edf3f8);
+        }
+        .kpi-peek-table tbody tr:hover td { background: var(--dk-hover, #f8fcff); }
+
+        .kpi-peek-foot {
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 10px;
+            padding: 14px 22px;
+            border-top: 1px solid var(--dk-border-soft, #e6eef4);
+        }
+        /* "Go to module" speaks the house Confirm green; the generic
+           .btn-confirm-go hover is scoped to .modal-overlay in modals.css,
+           which this pop-up deliberately does not reuse (Staff has no base). */
+        .kpi-peek-foot .btn-modal-save {
+            display: inline-flex;
+            align-items: center;
+            background: #2e7d32;
+            text-decoration: none;
+        }
+        .kpi-peek-foot .btn-modal-save:hover {
+            background: linear-gradient(135deg, #81c784, #4caf50);
+            color: #ffffff;
+            border-color: #4caf50;
+            transform: scale(1.05);
+            box-shadow: 0 4px 12px rgba(76, 175, 80, 0.4);
+        }

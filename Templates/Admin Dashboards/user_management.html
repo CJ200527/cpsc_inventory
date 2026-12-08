@@ -323,6 +323,7 @@
                                                 data-username="{{ u.username }}"
                                                 data-role="{{ u.role }}"
                                                 data-contact="{{ u.contact_number or '' }}"
+                                                data-email="{{ u.email or '' }}"
                                                 onclick="openEditModal(this)">
                                              <svg class="act-icon" aria-hidden="true"><use href="#i-edit"/></svg>
                                         </button>
@@ -448,6 +449,18 @@
                     autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')">
                     <span class="focus-border"><i></i></span>
                     <label for="edit-contact">Contact Number:</label>
+                </div>
+
+                <div class="fx21-field">
+                    <input type="email" id="edit-email" name="email" class="effect-21"
+                    pattern="[^@\s]+@[^@\s]+\.[A-Za-z]{2,}"
+                    maxlength="120"
+                    placeholder="e.g. juandelacruz@gmail.com"
+                    title="Valid email format, e.g. name@example.com — no spaces."
+                    required
+                    autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')">
+                    <span class="focus-border"><i></i></span>
+                    <label for="edit-email">Email:</label>
                 </div>
 
                 <div class="modal-buttons">
@@ -621,9 +634,9 @@
         </div>
     </div>
 
-    <script src="{{ url_for('static', filename='js/ui_helpers.js') }}?v=4"></script>
+    <script src="{{ url_for('static', filename='js/ui_helpers.js') }}?v=6"></script>
     <script src="{{ url_for('static', filename='js/filter-panel.js') }}?v=5"></script>
-    <script src="{{ url_for('static', filename='js/user_logic.js') }}?v=4"></script>
+    <script src="{{ url_for('static', filename='js/user_logic.js') }}?v=5"></script>
     <script src="{{ url_for('static', filename='js/theme.js') }}?v=1"></script>
     <script src="{{ url_for('static', filename='js/table_sticky_scroll.js') }}?v=1"></script>
 </body>

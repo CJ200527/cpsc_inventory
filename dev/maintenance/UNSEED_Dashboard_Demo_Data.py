@@ -32,12 +32,14 @@ MANIFEST = os.path.join(ROOT, "dev", "maintenance", "demo_seed_manifest.json")
 
 # Children before parents, and the primary key column per table.
 PK = {
+    "delivery_items": "delivery_item_id",
     "return_items": "return_item_id",
     "return": "return_id",
     "withdraw_items": "withdraw_item_id",
     "withdraw": "withdraw_id",
     "iar_items": "iar_item_id",
     "iar": "iar_id",
+    "delivery": "delivery_id",
     "pr_items": "pr_item_id",
     "purchase_requests": "pr_id",
     "items": "item_id",
@@ -46,17 +48,18 @@ PK = {
     "products": "product_id",
 }
 # Child-before-parent order, derived from information_schema (not guessed).
-# The real constraints are: items -> iar / purchase_requests / products / users;
-# iar_items -> iar / purchase_requests / products / users; pr_items ->
-# purchase_requests / products / users; withdraw_items -> withdraw / products;
-# return_items -> return / products; return -> withdraw / users; iar ->
-# purchase_requests / users; stock_movements -> products / users.
-# Getting this wrong makes the very first DELETE abort on a foreign key, which
-# is why the first run stopped instead of half-cleaning - the loop rolls back
-# and keeps the manifest so it can be retried.
-ORDER = ["items", "iar_items", "stock_movements", "pr_items",
+# The real constraints are: delivery_items -> delivery / products;
+# items -> iar / purchase_requests / products / users; iar_items -> iar /
+# purchase_requests / products / users; iar -> purchase_requests / users AND
+# iar.delivery_id -> delivery (ON DELETE RESTRICT, so iar must go first);
+# delivery -> purchase_requests / users; pr_items -> purchase_requests /
+# products / users; withdraw_items -> withdraw / products; return_items ->
+# return / products; return -> withdraw / users; stock_movements -> products /
+# users. Getting this wrong makes the very first DELETE abort on a foreign
+# key, which is why a failed run rolls back and keeps the manifest.
+ORDER = ["delivery_items", "items", "iar_items", "stock_movements", "pr_items",
          "withdraw_items", "return_items",
-         "iar", "return", "withdraw", "purchase_requests",
+         "iar", "delivery", "return", "withdraw", "purchase_requests",
          "users", "products"]
 
 

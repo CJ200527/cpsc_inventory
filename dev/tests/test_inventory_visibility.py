@@ -116,8 +116,10 @@ class LedgerVisibilityRouteTests(unittest.TestCase):
 
     def test_every_stock_surface_opts_in_and_that_is_all_of_them(self):
         # ledger context (2) + print (1) + admin dash (2) + staff dash (2)
-        # + the Reports inventory register (1) = 8.
-        self.assertEqual(self.text.count("received_only=True"), 8)
+        # + the Reports inventory register (1) + the dashboard KPI peek (1)
+        # = 9. The peek counts from the same cards, so its pop-up list must
+        # gate on received stock too or it would show catalog ghosts.
+        self.assertEqual(self.text.count("received_only=True"), 9)
 
     def test_catalog_readers_are_untouched(self):
         # No bare snapshot call may remain, and the pickers still read the
@@ -144,8 +146,12 @@ class LedgerVisibilityChromeTests(unittest.TestCase):
 
     def test_captions_no_longer_claim_the_catalog(self):
         # A caption is a claim: with the gate on, the numbers are received
-        # stock, so the old "catalog" wording would be the next lie.
-        self.assertIn('"sub": "Received through an IAR"', read(APP))
+        # stock, so the old "catalog" wording would be the next lie. The
+        # dashboard's Tracked Items card (its caption named the IAR) was
+        # retired 2026-12-08; the trio now describes the three stock states.
+        app = read(APP)
+        self.assertIn('"sub": "Above the reorder level"', app)
+        self.assertNotIn("Active catalog entries", app)
         for sheet in (ADMIN_SHEET, STAFF_SHEET):
             text = read(sheet)
             self.assertIn("Items received on an IAR", text, sheet.name)

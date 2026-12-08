@@ -36,8 +36,9 @@ CHANGE HERE
     * Default reorder number .......... "default_reorder_level": "10".
     * Per-category reorder ............ "cat_reorder_consumables/tools/equipment".
     * Category list ................... "product_categories".
-    * Returnable categories ........... "returnable_categories" (business rule
-      mirrored in crud_returns.get_issued_withdrawals()).
+    * Returnable categories ........... "returnable_categories" (business rule;
+      Equipment only since 2026-12-08, enforced in crud_returns — not read by
+      any screen).
     * Currency symbol ................. "currency_symbol": "₱".
     * Light/dark default .............. "theme_mode" is LEGACY. Real dark mode
       is per-browser (localStorage), not a server setting.
@@ -68,7 +69,7 @@ DEFAULT_SETTINGS = {
     "primary_color": "#53c5f1",
     # Business Rules
     "product_categories": "Consumables,Tools,Equipment",
-    "returnable_categories": "Tools,Equipment",
+    "returnable_categories": "Equipment",
     "default_fund_source": "Fund 05",
     "currency_symbol": "₱",
     "currency_code": "PHP",

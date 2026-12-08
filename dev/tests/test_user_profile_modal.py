@@ -137,7 +137,7 @@ class TemplateTests(unittest.TestCase):
 
     def test_asset_versions_moved(self):
         self.assertIn("css/user_management.css') }}?v=6", self.html)
-        self.assertIn("js/user_logic.js') }}?v=4", self.html)
+        self.assertIn("js/user_logic.js') }}?v=5", self.html)
 
     def test_the_template_stays_crlf(self):
         raw = TEMPLATE.read_bytes()
@@ -183,6 +183,42 @@ class StyleTests(unittest.TestCase):
     def test_the_clickable_cell_reads_as_a_link(self):
         self.assertIn(".user-id-link {", self.css)
         self.assertIn("var(--dk-sky-text,", self.css)
+
+
+class EditEmailTests(unittest.TestCase):
+    """The Users edit modal carries the Email collected at sign-up (owner
+    request 2026-12-08). The whole chain: list read -> edit hook -> modal
+    field -> route validation -> UPDATE column."""
+
+    def test_the_list_reads_the_email_column(self):
+        self.assertIn("COALESCE(Email, '') AS email", read(CRUD_USERS))
+
+    def test_the_update_writes_the_email(self):
+        src = read(CRUD_USERS)
+        self.assertIn('contact_number, email=""):', src)
+        self.assertIn("Contact_Number = %s, Email = %s", src)
+
+    def test_the_route_validates_and_passes_the_email(self):
+        src = read(APP)
+        block = src[src.index("def admin_update_user_action"):]
+        block = block[:block.index("\n@app.route")]
+        self.assertIn('request.form.get("email", "")', block)
+        self.assertIn("_valid_email(email)", block)
+        self.assertIn("Invalid email address!", block)
+        self.assertIn("email=email", block)
+
+    def test_the_template_hooks_and_field_are_wired(self):
+        doc = read(TEMPLATE)
+        self.assertIn("data-email=\"{{ u.email or '' }}\"", doc)
+        self.assertIn('id="edit-email"', doc)
+        self.assertIn('name="email"', doc)
+        self.assertIn('type="email"', doc)
+        self.assertIn("required", doc[doc.index('id="edit-email"'):][:600])
+
+    def test_the_script_fills_the_field_from_the_hook(self):
+        js = read(PAGE_JS)
+        self.assertIn("dataset.email", js)
+        self.assertIn("getElementById('edit-email')", js)
 
 
 if __name__ == "__main__":

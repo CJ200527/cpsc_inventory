@@ -3,20 +3,26 @@
    ROUTE: GET /returns  (Return Slip module - Staff view)
    
    WHAT THIS PAGE DOES
-     Staff record returns for Tools/Equipment they withdrew. Both conditions
-     return to inventory: Unserviceable slips auto-approve on save, while
-     Serviceable ones wait for Admin approval before stock is restored.
+     Staff file return slips for EQUIPMENT coming back to the supply office.
+     The picker lists only Equipment that is in inventory (arrived through an
+     IAR) and still has stock — Return connects DIRECTLY to inventory, not to
+     a withdrawal. Every slip starts Pending; Admin decides.
+     On approval: Unserviceable (broken) lines are written off inventory,
+     Serviceable lines change no stock (the equipment was never withdrawn).
+     Old withdrawals can no longer be reversed — Equipment is not withdrawable.
    
    LOADS: css/staff_return.css  ·  js/staff_return_logic.js
    
    CHANGE HERE
-     - Returnable categories -> returnToolsEq() in staff_return_logic.js.
-     - Which withdrawals are pickable -> the return route in App.py
-       (issued minus already-returned must still be > 0).
+     - Which items may be returned -> get_return_products() in crud_returns.py
+       (Equipment only, IAR-received, stock > 0).
+     - Per-line quantity rules -> validateReturnQty() in staff_return_logic.js.
    
    WATCH OUT
      - The Admin twin (admin_return_logic.js) carries the same rules; keep
        them in step.
+     - `product_id[]` / `returned_quantity[]` / `condition_status[]` are the
+       POST payload names. Frozen.
    ========================================================================= #}
 <!DOCTYPE html>
 <html lang="en">
@@ -185,7 +191,7 @@
                 <form method="GET" action="{{ url_for('staff_return_dashboard') }}" class="search-form" id="filter-form">
                     <div class="search-input-box fx21-field">
                         <span class="search-ico"><svg class="act-icon" aria-hidden="true"><use href="#i-view"/></svg></span>
-                        <input type="text" name="search" class="effect-21" value="{{ search }}" placeholder="Search Return Number, Withdraw Number, Department..." autocomplete="off">
+                        <input type="text" name="search" class="effect-21" value="{{ search }}" placeholder="Search Return Number, Item, Department..." autocomplete="off">
                         <span class="focus-border"><i></i></span>
                     </div>
                     <button type="submit" class="icon-btn">Search</button>
@@ -230,7 +236,7 @@
                     <thead>
                         <tr>
                             <th>Return Number</th>
-                            <th>Withdraw Number</th>
+                            <th>Item(s)</th>
                             <th>Department</th>
                             <th>Condition</th>
                             <th>Date Returned</th>
@@ -244,7 +250,7 @@
                             {% for r in returns %}
                             <tr>
                                 <td><strong title="{{ r.return_number }}">{{ r.return_number | short_pr }}</strong></td>
-                                <td title="{{ r.ris_number or '' }}">{{ r.ris_number | short_pr or '— Direct' }}</td>
+                                <td title="{{ r.items_summary or '' }}">{{ r.items_summary | short_pr or '—' }}</td>
                                 <td>{{ r.department }}</td>
                                 {% set conds = r.conditions or '' %}
                                 <td>{% if conds == 'Serviceable' %}<span style="color:#2e7d32;font-weight:700;">Serviceable</span>{% elif conds == 'Unserviceable' %}<span style="color:#c62828;font-weight:700;">Unserviceable</span>{% else %}{{ conds or '-' }}{% endif %}</td>
@@ -292,21 +298,20 @@
                                 </div>
                             </div>
                             <div class="fx21-field fx21-inline">
-                                <label for="withdraw-smart-search">Withdraw Number:</label>
+                                <label for="return-item-search">Item Name:</label>
                                 <div class="fx21-box">
                                 <div class="custom-dropdown-wrap">
-                                <input type="text" id="withdraw-smart-search" class="effect-21" placeholder="Dropdown" autocomplete="off" oninput="filterWithdrawDropdown(this);this.classList.toggle('has-content',this.value.trim()!=='')" onfocus="showWithdrawDropdown(this)" onblur="hideWithdrawDropdown(this)" style="width:100%;padding:8px 28px 8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
+                                <input type="text" id="return-item-search" class="effect-21" placeholder="Select Equipment..." autocomplete="off" oninput="filterHeaderItemDropdown(this);this.classList.toggle('has-content',this.value.trim()!=='')" onfocus="showHeaderItemDropdown(this)" onblur="hideHeaderItemDropdown(this)" style="width:100%;padding:8px 28px 8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
                                 <span class="focus-border"><i></i></span>
                                 <span class="dd-caret">▾</span>
-                                <input type="hidden" name="withdraw_id" id="withdraw-id-hidden">
-                                <div class="custom-dropdown-list hidden" id="withdraw-dropdown-list"></div>
+                                <div class="custom-dropdown-list hidden" id="return-item-dropdown-list"></div>
                                 </div>
                                 </div>
                             </div>
-                                <select id="withdraw-select" style="display:none;" aria-hidden="true" tabindex="-1">
-                                    <option value="" disabled selected>— Select Withdraw Number —</option>
-                                    {% for w in issued_withdrawals %}
-                                    <option value="{{ w.withdraw_id }}" data-ris="{{ w.ris_number }}" data-dept="{{ w.department }}">{{ w.ris_number }} — {{ w.department }}</option>
+                                <select id="return-product-select" style="display:none;" aria-hidden="true" tabindex="-1">
+                                    <option value="" disabled selected>— Select Equipment —</option>
+                                    {% for p in available_products %}
+                                    <option value="{{ p.product_id }}" data-name="{{ p.product_name }}" data-unit="{{ p.unit or 'pcs' }}" data-cat="{{ p.category or '' }}" data-specs="{{ p.details or '' }}{% if p.size %} {{ p.size }}{% endif %}" data-stock="{{ p.max_returnable }}">{{ p.product_name }}</option>
                                     {% endfor %}
                                 </select>
                         </div>
@@ -382,7 +387,7 @@
                                 </div>
                             </div>
                             <div class="fx21-field fx21-inline">
-                                <label for="edit-return-withdraw">Ref Withdrawal:</label>
+                                <label for="edit-return-withdraw">Ref RIS (legacy):</label>
                                 <div class="fx21-box">
                                 <input type="text" id="edit-return-withdraw" class="effect-21 has-content" readonly tabindex="-1" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background-color:#e9ecef;cursor:not-allowed;">
                                 <span class="focus-border"><i></i></span>
@@ -455,9 +460,9 @@
     </div>
 
     
-    <script src="{{ url_for('static', filename='js/ui_helpers.js') }}?v=4"></script>
+    <script src="{{ url_for('static', filename='js/ui_helpers.js') }}?v=6"></script>
     <script src="{{ url_for('static', filename='js/filter-panel.js') }}?v=5"></script>
-    <script src="{{ url_for('static', filename='js/staff_return_logic.js') }}?v=1"></script>
+    <script src="{{ url_for('static', filename='js/staff_return_logic.js') }}?v=2"></script>
 
     {% include "_module_audit_modal.html" %}
     <script src="{{ url_for('static', filename='js/module_audit.js') }}?v=1"></script>

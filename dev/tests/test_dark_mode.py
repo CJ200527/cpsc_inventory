@@ -451,11 +451,21 @@ class ChartThemeTests(unittest.TestCase):
         for path in (ADMIN_DIR / "admin_dashboard.html",
                      STAFF_DIR / "staff_dashboard.html"):
             with self.subTest(template=path.name):
-                self.assertIn("js/dashboard_charts.js') }}?v=8", read(path))
+                self.assertIn("js/dashboard_charts.js') }}?v=10", read(path))
 
     def test_no_static_light_ink_survives_in_the_draw_paths(self):
         self.assertNotIn("color: INK", self.text)
         self.assertNotIn("color: GRID", self.text)
+
+    def test_ring_legend_text_takes_the_theme_ink(self):
+        # Chart.js draws legend text with the ITEM's fontColor; a custom
+        # generateLabels that omits it falls back to the canvas default
+        # (black), which vanished on the dark card (owner screenshot
+        # 2026-12-08: the Stock Status key was unreadable in dark mode).
+        block = self.text[self.text.index("function drawStockStatus"):]
+        block = block[:block.index("function drawFlow")]
+        self.assertIn("generateLabels", block)
+        self.assertIn("fontColor: pal.ink", block)
 
 
 if __name__ == "__main__":

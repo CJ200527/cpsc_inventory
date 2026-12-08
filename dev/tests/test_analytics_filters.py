@@ -2,17 +2,15 @@
 
 Run from the project root:
 
-    python -m unittest discover -s tests -v
+    python -m unittest discover -s dev/tests -v
 
-These cover the dashboard's per-card filter resolver and the bucket labels.
-They deliberately need no database: the one helper that reads the earliest
-activity date is monkeypatched, and the bucket-label test drives
-`_admin_period_counts` with a fake cursor.
-
-The regression they exist for (2026-10-30): `_admin_scope_filter` defaulted
-`filter_year` to `today.year`, which made "Last Year" resolve to the CURRENT
-year, narrowed "All Time" to one calendar year, printed "2026" as the pill
-label instead of the period's name, and counted a filter nobody had applied.
+These cover the dashboard's two filter resolvers and the bucket labels. The
+Stock Flow card reads its window from Start / End date boxes (`_sf_date_range`,
+owner call 2026-12-08: the funnel pop-out is gone); Recent Activity keeps its
+own period + type filter (`_admin_activity_filter`). They deliberately need no
+database: the one helper that reads the earliest activity date is
+monkeypatched, and the bucket-label tests drive `_admin_period_counts` with a
+fake cursor.
 """
 
 import sys
@@ -24,6 +22,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import App  # noqa: E402  (import after sys.path is prepared)
 
+
+ROOT = Path(__file__).resolve().parents[2]
+ADMIN_DASH = ROOT / "Templates" / "Admin Dashboards" / "admin_dashboard.html"
+STAFF_DASH = ROOT / "Templates" / "Staff Dashboards" / "staff_dashboard.html"
 
 TODAY = date(2026, 10, 30)
 
@@ -96,73 +98,83 @@ class PeriodResolutionTests(unittest.TestCase):
                          (date(2025, 10, 1), date(2025, 10, 31), "day"))
 
 
-class ScopeFilterTests(unittest.TestCase):
-    def scope(self, args, default_period=App.DEFAULT_ADMIN_PERIOD):
-        return App._admin_scope_filter(args, "pr", TODAY, default_period=default_period)
+class SfDateRangeTests(unittest.TestCase):
+    """The Stock Flow card's Start / End date boxes (funnel retired 2026-12-08).
 
-    def test_untouched_default_reports_no_active_filter(self):
+    A pair of boxes belongs together: one alone, an unparseable value, a future
+    date or a backwards range all fall back to the default window and carry an
+    `error` the route flashes, so a hand-typed URL can never render a window it
+    refused.
+    """
+
+    def scope(self, args, default_period=App.DEFAULT_ADMIN_PERIOD):
+        return App._sf_date_range(args, "sf", TODAY, default_period=default_period)
+
+    def test_untouched_default_is_not_a_custom_range(self):
         sc = self.scope({})
-        self.assertEqual(sc["chart_filter"], "This Year")
         self.assertEqual(sc["label"], "This Year")
         self.assertEqual(sc["count"], 0)
-        self.assertEqual(sc["filter_year"], "")
-        self.assertEqual(sc["start"], date(2026, 1, 1))
+        self.assertEqual(sc["params"], {})
+        self.assertEqual((sc["start"], sc["end"]),
+                         (date(2026, 1, 1), date(2026, 12, 31)))
+        self.assertFalse(sc["is_custom"])
+        self.assertIsNone(sc["error"])
+        self.assertEqual(sc["start_raw"], "")
 
-    def test_last_year_no_longer_resolves_to_this_year(self):
-        """The 2026-10-30 regression: this used to return 2026's data."""
-        sc = self.scope({"pr_chart_filter": "Last Year"})
-        self.assertEqual(sc["label"], "Last Year")
-        self.assertEqual(sc["start"], date(2025, 1, 1))
-        self.assertEqual(sc["end"], date(2025, 12, 31))
-        self.assertEqual(sc["count"], 1)
-
-    def test_all_time_stays_all_time(self):
-        original = App._earliest_activity_date
-        App._earliest_activity_date = lambda: date(2024, 6, 15)
-        try:
-            sc = self.scope({"pr_chart_filter": "All Time"})
-        finally:
-            App._earliest_activity_date = original
-        self.assertEqual(sc["label"], "All Time")
-        self.assertEqual(sc["start"], date(2024, 6, 1))
-        self.assertEqual(sc["count"], 1)
-
-    def test_staff_default_all_time_is_unbounded(self):
+    def test_staff_default_window_is_all_time(self):
         original = App._earliest_activity_date
         App._earliest_activity_date = lambda: date(2024, 6, 15)
         try:
             sc = self.scope({}, default_period="All Time")
         finally:
             App._earliest_activity_date = original
-        self.assertEqual(sc["chart_filter"], "All Time")
         self.assertEqual(sc["label"], "All Time")
-        self.assertEqual(sc["count"], 0)
         self.assertEqual(sc["start"], date(2024, 6, 1))
+        self.assertEqual(sc["count"], 0)
 
-    def test_an_explicit_year_narrows_the_period_and_names_it(self):
-        sc = self.scope({"pr_chart_filter": "This Year", "pr_filter_year": "2024"})
-        self.assertEqual(sc["start"], date(2024, 1, 1))
-        self.assertEqual(sc["label"], "2024")
+    def test_a_valid_pair_becomes_a_custom_window(self):
+        sc = self.scope({"sf_start": "2026-09-01", "sf_end": "2026-09-30"})
+        self.assertEqual((sc["start"], sc["end"]),
+                         (date(2026, 9, 1), date(2026, 9, 30)))
+        self.assertEqual(sc["granularity"], "day")
+        self.assertEqual(sc["label"], "SEP 1 - 30 | 2026")
         self.assertEqual(sc["count"], 1)
+        self.assertEqual(sc["params"],
+                         {"sf_start": "2026-09-01", "sf_end": "2026-09-30"})
+        self.assertEqual((sc["start_raw"], sc["end_raw"]),
+                         ("2026-09-01", "2026-09-30"))
+        self.assertTrue(sc["is_custom"])
+        self.assertIsNone(sc["error"])
 
-    def test_an_out_of_range_year_is_ignored_rather_than_kept(self):
-        sc = self.scope({"pr_chart_filter": "This Year", "pr_filter_year": "1900"})
-        self.assertEqual(sc["filter_year"], "")
+    def test_the_bucket_grain_follows_the_span(self):
+        month = self.scope({"sf_start": "2026-01-01", "sf_end": "2026-06-30"})
+        self.assertEqual(month["granularity"], "month")
+        year = self.scope({"sf_start": "2024-01-01", "sf_end": "2026-01-01"})
+        self.assertEqual(year["granularity"], "year")
+
+    def test_one_date_alone_is_refused_and_falls_back(self):
+        sc = self.scope({"sf_start": "2026-09-01"})
+        self.assertIn("both a start and an end date", sc["error"])
         self.assertEqual(sc["label"], "This Year")
         self.assertEqual(sc["count"], 0)
+        self.assertEqual(sc["start_raw"], "")
+        self.assertFalse(sc["is_custom"])
 
-    def test_a_week_is_dropped_for_a_non_month_period(self):
-        sc = self.scope({"pr_chart_filter": "This Year", "pr_filter_week": "2"})
-        self.assertEqual(sc["filter_week"], 0)
-        self.assertEqual(sc["count"], 0)  # the period is still the default
+    def test_a_future_date_is_refused(self):
+        sc = self.scope({"sf_start": "2026-10-01", "sf_end": "2026-11-30"})
+        self.assertIn("future", sc["error"])
+        self.assertEqual(sc["count"], 0)
+        self.assertEqual(sc["label"], "This Year")
 
-    def test_scope_prefixes_never_cross(self):
-        """The PR card's filter must not be readable by the wd scope."""
-        args = {"pr_chart_filter": "Last Year"}
-        pr = App._admin_scope_filter(args, "pr", TODAY)
-        wd = App._admin_scope_filter(args, "wd", TODAY)
-        self.assertEqual(pr["chart_filter"], "Last Year")
-        self.assertEqual(wd["chart_filter"], "This Year")
+    def test_a_backwards_range_is_refused(self):
+        sc = self.scope({"sf_start": "2026-10-20", "sf_end": "2026-10-01"})
+        self.assertIn("on or before", sc["error"])
+        self.assertEqual(sc["count"], 0)
+
+    def test_an_unparseable_date_is_refused(self):
+        sc = self.scope({"sf_start": "09/01/2026", "sf_end": "2026-09-30"})
+        self.assertIn("both a start and an end date", sc["error"])
+        self.assertEqual(sc["count"], 0)
 
 
 class BucketLabelTests(unittest.TestCase):
@@ -240,38 +252,55 @@ class ActivityFilterTests(unittest.TestCase):
 
 
 class ActivityCardTemplateTests(unittest.TestCase):
-    """The two dashboard scopes ('sf' stock flow + 'act' activity) each own a
-    funnel and a body-level panel, and neither submit may disturb the other."""
+    """The Stock Flow window is two always-visible date boxes; Recent Activity
+    keeps its own funnel and body-level panel, and neither submit may disturb
+    the other."""
 
     @classmethod
     def setUpClass(cls):
-        cls.doc = (Path(__file__).resolve().parents[2]
-                   / "Templates" / "Admin Dashboards" / "admin_dashboard.html"
-                   ).read_text(encoding="utf-8")
-        cls.app_src = (Path(__file__).resolve().parents[2] / "App.py"
-                       ).read_text(encoding="utf-8")
+        cls.doc = ADMIN_DASH.read_text(encoding="utf-8")
+        cls.staff = STAFF_DASH.read_text(encoding="utf-8")
+        cls.app_src = (ROOT / "App.py").read_text(encoding="utf-8")
+
+    def test_flow_card_carries_date_boxes_not_a_funnel(self):
+        self.assertIn('class="flow-range"', self.doc)
+        self.assertIn('name="sf_start"', self.doc)
+        self.assertIn('name="sf_end"', self.doc)
+        self.assertNotIn("chart_filter_panel", self.doc)
+        self.assertNotIn("{{ filter_panel(", self.doc)
+
+    def test_staff_sheet_has_the_same_date_boxes_and_no_activity_panel(self):
+        self.assertIn('class="flow-range"', self.staff)
+        self.assertNotIn("chart_filter_panel", self.staff)
+        self.assertNotIn("activity_filter_panel", self.staff)
 
     def test_card_has_a_funnel_pointing_at_the_activity_panel(self):
         self.assertIn('aria-controls="activity_filter_panel"', self.doc)
         self.assertIn('id="activity_filter_panel"', self.doc)
-
-    def test_panels_are_rendered_once_each(self):
         self.assertEqual(self.doc.count("{{ activity_filter_panel("), 1)
-        self.assertEqual(self.doc.count("{{ filter_panel("), 1)
-        self.assertEqual(self.doc.count("aria-controls=\"chart_filter_panel_sf\""), 1)
 
-    def test_each_panel_receives_the_other_scopes_params(self):
-        self.assertIn(
-            "filter_panel('sf', sf_scope, act_scope.params, year_options)",
-            self.doc)
-        self.assertIn(
-            "activity_filter_panel(act_scope, sf_scope.params)", self.doc)
+    def test_each_form_carries_the_other_scopes_params(self):
+        # The activity panel rides along as hidden fields, so applying the
+        # activity filter never disturbs the Stock Flow window; the route
+        # supplies ONE premerged dict because Jinja allows only one **
+        # expansion per url_for.
+        self.assertIn("activity_filter_panel(act_scope, panel_extra_params)",
+                      self.doc)
+        self.assertIn("{% for k, v in other_params.items() %}", self.doc)
+        self.assertIn("panel_extra_params = dict(sf_scope[\"params\"])",
+                      self.app_src)
+        self.assertIn("sf_keep_params = dict(act_scope[\"params\"])",
+                      self.app_src)
 
     def test_clear_links_expand_exactly_one_param_dict(self):
-        """Jinja allows only one ** expansion per url_for call, so each panel
-        receives the other scope's dict whole and expands it once."""
-        self.assertIn("url_for('admin_dashboard', **other_params)", self.doc)
-        self.assertNotIn("**other_params, **", self.doc)
+        """Jinja allows only one ** expansion per url_for call, so each form
+        receives the other scopes' params premerged into one dict and expands
+        it once."""
+        self.assertIn("url_for('admin_dashboard', **other_params)",
+                      self.doc)
+        self.assertIn("url_for('admin_dashboard', **sf_keep_params)",
+                      self.doc)
+        self.assertNotIn("**act_scope.params, **", self.doc)
         self.assertNotIn("act_clear_params", self.app_src)
         self.assertNotIn("sf_clear_params", self.app_src)
 
@@ -280,6 +309,10 @@ class ActivityCardTemplateTests(unittest.TestCase):
         self.assertIn("No activity in this view.", self.doc)
         self.assertNotIn("No activity recorded today.", self.doc)
         self.assertNotIn('<span class="card-count">Today', self.doc)
+
+    def test_route_builds_the_stock_flow_window_from_the_boxes(self):
+        self.assertIn('_sf_date_range(request.args, "sf", today,', self.app_src)
+        self.assertIn('flash(sf_scope["error"], "error")', self.app_src)
 
     def test_route_builds_the_query_from_the_allowlisted_branches(self):
         self.assertIn("_admin_activity_filter(request.args)", self.app_src)

@@ -333,7 +333,7 @@ Shared JS: `reports_filters.js`, `reports_compare.js`,
 | `crud_delivery_receipt.py` | DR numbering, room (`ordered − accepted − awaiting`), read-time refused/accepted/status, Pending-only edit and guarded delete/cancel. |
 | `crud_inventory.py` | Inventory summary + item rows + categories. |
 | `crud_withdrawal.py` | RIS creation/approval, stock-out, snapshot valuation. |
-| `crud_returns.py` | Return creation/approval, serviceable restock, unserviceable record-only. |
+| `crud_returns.py` | Return creation/approval. Direct slips are Equipment-only and always Pending: Serviceable approval leaves stock alone, Unserviceable approval deducts the quantity (`Return-WriteOff`). Legacy RIS-linked slips keep their restock. |
 | `crud_products.py` | Catalog CRUD, picker lists, distinct-value suggestions, delete guards. |
 | `crud_users.py` | Register/login, approvals, profiles, avatars, password hashing/migration. |
 | `crud_settings.py` | Settings table + defaults + read-time threshold helpers. |

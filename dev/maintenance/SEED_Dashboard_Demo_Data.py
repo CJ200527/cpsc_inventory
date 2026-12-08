@@ -59,13 +59,22 @@ from crud_pr import (  # noqa: E402
     set_po_status,
 )
 from crud_delivery import create_delivery, approve_delivery  # noqa: E402
+from crud_delivery_receipt import (  # noqa: E402
+    create_delivery_receipt,
+    mark_delivery_receipt_received,
+)
 from crud_withdrawal import create_withdrawal, approve_withdrawal  # noqa: E402
 from crud_returns import create_return, approve_return  # noqa: E402
 
 MANIFEST = os.path.join(ROOT, "dev", "maintenance", "demo_seed_manifest.json")
 
 # Child-before-parent order, identical to UNSEED (see the FK notes there).
+# delivery_items / delivery joined the list when the DR step returned
+# (2026-11-14): an IAR is always backed by a DR now, and iar -> delivery is
+# ON DELETE RESTRICT, so UNSEED must clear both or the walk aborts on an FK.
 PK = {
+    "delivery_items": "delivery_item_id",
+    "delivery": "delivery_id",
     "items": "item_id",
     "iar_items": "iar_item_id",
     "stock_movements": "movement_id",
@@ -293,7 +302,7 @@ def backdate_movements(watermark):
         "SET sm.created_at = TIMESTAMP(w.date_requested, TIME(sm.created_at)) "
         "WHERE sm.movement_id > %s",
         "UPDATE stock_movements sm "
-        "JOIN `return` r ON sm.reference_type IN ('Return', 'Return-Unserviceable') "
+        "JOIN `return` r ON sm.reference_type IN ('Return', 'Return-Unserviceable', 'Return-WriteOff') "
         "AND sm.reference_id = r.return_id "
         "SET sm.created_at = TIMESTAMP(r.date_returned, TIME(sm.created_at)) "
         "WHERE sm.movement_id > %s",
@@ -380,7 +389,7 @@ def main():
     # ----------------------------------------------------------- build
     pr_seq = wd_seq = ret_seq = 0
     counters = {}
-    made = {"pr": 0, "iar": 0, "withdraw": 0, "return": 0}
+    made = {"pr": 0, "dr": 0, "iar": 0, "withdraw": 0, "return": 0}
 
     # IAR numbers are a PER-YEAR sequence and the live table already holds
     # IAR-2026-001..004, so the seed has to continue from the real maximum or
@@ -392,6 +401,16 @@ def main():
             yr, num = parts[1], int(parts[2])
             if num > iar_year_seq.get(yr, 0):
                 iar_year_seq[yr] = num
+
+    # Delivery Receipts are also a per-year sequence (DR-YYYY-NNN), so the
+    # seed continues from the real maximum exactly like the IAR one above.
+    dr_year_seq = {}
+    for row in q1("SELECT delivery_number FROM delivery"):
+        parts = str(row["delivery_number"]).split("-")
+        if len(parts) == 3 and parts[2].isdigit():
+            yr, num = parts[1], int(parts[2])
+            if num > dr_year_seq.get(yr, 0):
+                dr_year_seq[yr] = num
 
     def next_seq(prefix, day):
         counters[day] = counters.get(day, 0) + 1
@@ -452,15 +471,37 @@ def main():
             month_pr_ids.append((pr_id, kind, picks))
             made["pr"] += 1
 
-        # ---- IAR for the fully approved PR only (dual approval is required)
+        # ---- Delivery Receipt, then the IAR that accepts it (Option B: every
+        #      IAR is backed by a DR, so the seed must record the hand-over
+        #      first — the DR is what the inspection actually reads).
         for pr_id, kind, picks in month_pr_ids:
             if kind != "fully":
                 continue
             yr = str(day.year)
             iar_year_seq[yr] = iar_year_seq.get(yr, 0) + 1
             num = "IAR-%s-%03d" % (yr, iar_year_seq[yr])
+            dr_year_seq[yr] = dr_year_seq.get(yr, 0) + 1
+            dr_num = "DR-%s-%03d" % (yr, dr_year_seq[yr])
+            supplier = random.choice(SUPPLIERS)
+            po_ref = "PO-%s-%03d" % (day.strftime("%Y%m"), iar_year_seq[yr])
+            # The supply office hands over the PR's full ordered quantity...
+            dr_items = [{"product_id": p["id"], "quantity": p["qty"],
+                         "unit_price": float(p["price"])} for p in picks]
+            ok_dr, dr_id = create_delivery_receipt(
+                pr_id=pr_id, user_id=staff_id, delivery_number=dr_num,
+                delivery_date=ds, items=dr_items, supplier_name=supplier,
+                po_number=po_ref, po_date=ds, received_by=person)
+            if not ok_dr:
+                say("  ! DR create failed for PR %s: %s" % (pr_id, dr_id))
+                continue
+            made["dr"] += 1
+            # ...and the IAR accepts all of it on every 3rd pass (Complete
+            # delivery + complete IAR) or 90% otherwise (a Partial verdict,
+            # which is what puts both colours on the DR and IAR cards).
+            full = (iar_year_seq[yr] % 3 == 0)
             received = [{"product_id": p["id"],
-                         "received_quantity": max(1, int(p["qty"] * 0.9)),
+                         "received_quantity": (p["qty"] if full
+                                               else max(1, int(p["qty"] * 0.9))),
                          "unit_price": float(p["price"])} for p in picks]
             # Leave every 4th IAR Pending so the IAR KPI card is not all-green.
             pending = (iar_year_seq[yr] % 4 == 0)
@@ -468,11 +509,16 @@ def main():
                 pr_id=pr_id, user_id=staff_id, iar_number=num,
                 inspected_by=person, supply_officer=person,
                 iar_date=ds, received_items=received,
-                po_reference_number="PO-%s-%03d" % (day.strftime("%Y%m"), iar_year_seq[yr]),
-                po_date=ds, supplier_name=random.choice(SUPPLIERS))
+                po_reference_number=po_ref,
+                po_date=ds, supplier_name=supplier, delivery_id=dr_id)
             if not ok:
                 say("  ! IAR create failed for PR %s: %s" % (pr_id, iar_id))
                 continue
+            # The app marks the DR Received the moment its IAR is created,
+            # whether or not the IAR is later approved.
+            ok_dr2, dr_msg = mark_delivery_receipt_received(dr_id)
+            if not ok_dr2:
+                say("  ! DR %s not marked Received: %s" % (dr_num, dr_msg))
             made["iar"] += 1
             if not pending:
                 ok2, msg = approve_delivery(iar_id, admin_id)
@@ -510,50 +556,58 @@ def main():
                 if not ok2:
                     say("  ! withdrawal %s not approved: %s" % (num, msg))
 
-        # ---- one return a month off an approved Tools/Equipment withdrawal
-        srcs = q1("""SELECT w.withdraw_id FROM `withdraw` w
-                     JOIN withdraw_items wi ON wi.withdraw_id = w.withdraw_id
-                     JOIN products p ON p.product_id = wi.product_id
-                     WHERE w.status = 'Approved' AND p.category IN ('Tools','Equipment')
-                       AND w.date_requested <= %s
-                     ORDER BY w.withdraw_id DESC LIMIT 1""", (ds,))
-        if not srcs:
-            continue
-        src = srcs[0]
-        rows = q1("""SELECT wi.product_id, wi.quantity
-                     FROM withdraw_items wi
-                     JOIN products p ON p.product_id = wi.product_id
-                     WHERE wi.withdraw_id = %s AND p.category IN ('Tools','Equipment')
-                     LIMIT 1""", (src["withdraw_id"],))
-        if not rows:
-            continue
-        row = rows[0]
+        # ---- one DIRECT Equipment return a month (2026-12-08: Return connects
+        # to inventory, not to a withdrawal). Same rule the live picker uses:
+        # Equipment, arrived through an IAR, with stock left after any Pending
+        # direct slip already claims a unit.
+        eq = q1("""SELECT product_id, product_name, available FROM (
+                       SELECT p.product_id, p.product_name,
+                              COALESCE(p.current_stock, 0)
+                              - COALESCE((SELECT SUM(ri.returned_quantity)
+                                          FROM return_items ri
+                                          JOIN `return` r ON r.return_id = ri.return_id
+                                          WHERE r.withdraw_id IS NULL
+                                            AND r.status = 'Pending'
+                                            AND ri.product_id = p.product_id), 0) AS available
+                       FROM products p
+                       WHERE p.category = 'Equipment'
+                         AND EXISTS (SELECT 1 FROM stock_movements sm
+                                     WHERE sm.product_id = p.product_id
+                                       AND sm.reference_type = 'IAR'
+                                       AND sm.quantity_change > 0)
+                   ) t
+                   WHERE available > 0
+                   ORDER BY available DESC, product_id
+                   LIMIT 1""")
+        if not eq:
+            continue                    # no accepted Equipment on hand yet
+        row = eq[0]
         ret_seq += 1
         num = "RET-%s-%03d" % (ds, ret_seq)
-        # create_return answers (ok, return_id, all_unserviceable)
-        ok, ret_id, _all_unserv = create_return(
+        # create_return answers (True, return_id) on success but only
+        # (False, message) when it refuses, so it cannot be unpacked into
+        # three names up front.
+        res = create_return(
             user_id=staff_id, return_number=num,
-            withdraw_id=src["withdraw_id"], department=random.choice(DEPTS),
+            withdraw_id=None, department=random.choice(DEPTS),
             reason=random.choice(REASONS), date_returned=ds,
             items_list=[{"product_id": row["product_id"],
                          "returned_quantity": 1,
                          "condition_status": random.choice(
                              ["Serviceable", "Unserviceable"])}])
-        if not ok:
-            say("  ! return skipped (%s)" % ret_id)
+        if not res[0]:
+            say("  ! return skipped (%s)" % (res[1],))
             continue
+        ret_id = res[1]
         made["return"] += 1
         if ret_seq % 2 == 0:
-            # An all-Unserviceable return AUTO-APPROVES on save (the documented
-            # return policy), so it is already Approved here and a second
-            # approve correctly refuses. That is expected, not a failure - only
-            # report it when the row is genuinely still Pending.
-            state = q1("SELECT status FROM `return` WHERE return_id = %s", (ret_id,))
-            current = (state[0]["status"] if state else "?")
-            if current == "Pending":
-                ok2, msg = approve_return(ret_id, admin_id)
-                if not ok2:
-                    say("  ! return %s not approved: %s" % (num, msg))
+            # Every slip starts Pending now (no auto-approve): the approve
+            # branch is what writes the stock movement — a positive legacy
+            # restock never applies to a direct slip, and an Unserviceable
+            # line becomes a negative 'Return-WriteOff' movement.
+            ok2, msg = approve_return(ret_id, admin_id)
+            if not ok2:
+                say("  ! return %s not approved: %s" % (num, msg))
 
     # The flow chart reads stock_movements.created_at, which the app writes at
     # approval time - so a backdated document still lands "today" until this
@@ -564,6 +618,7 @@ def main():
     say("")
     say("=== SEED COMPLETE ===")
     say("  purchase requests : %d" % made["pr"])
+    say("  delivery receipts : %d" % made["dr"])
     say("  IARs              : %d" % made["iar"])
     say("  withdrawals       : %d" % made["withdraw"])
     say("  returns           : %d" % made["return"])

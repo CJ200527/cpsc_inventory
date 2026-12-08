@@ -2,14 +2,16 @@
 
 Run from the project root:
 
-    python -m unittest discover -s tests -v
+    python -m unittest discover -s dev/tests -v
 
-The 2026-11-14 redesign turned both dashboards stock-first: five inventory
-KPIs, a Low Stock Watchlist, a Stock Status ring, a Stock In vs Out chart, a
-Top 10 Items Used ranking, a Category Breakdown and activity. The PR-stage
-chart, the Withdrawn-only cards and the account-state ring are gone, so these
-tests pin the new helpers AND the absence of the old chart surfaces - a
-re-introduced `dashPrChart` canvas would silently come back with no drawer.
+The 2026-11-14 redesign turned both dashboards stock-first. On 2026-12-08 the
+owner removed the Category Breakdown card and the Asset Value KPI, so the
+settled shape is: four inventory KPIs, a Low Stock Watchlist, a Stock Status
+ring (counts printed in its legend), a Stock In vs Out chart driven by
+always-visible Start/End date boxes, a Top 10 Items Used ranking and activity.
+These tests pin that shape AND the absence of the retired surfaces - a
+re-introduced `dashCategoryChart` canvas would silently come back with no
+drawer.
 """
 
 import inspect
@@ -27,6 +29,8 @@ ROOT = Path(__file__).resolve().parents[2]
 ADMIN_DASH = ROOT / "Templates" / "Admin Dashboards" / "admin_dashboard.html"
 STAFF_DASH = ROOT / "Templates" / "Staff Dashboards" / "staff_dashboard.html"
 CHARTS_JS = ROOT / "static" / "js" / "dashboard_charts.js"
+ADMIN_CSS = ROOT / "static" / "css" / "admin_dashboard.css"
+STAFF_CSS = ROOT / "static" / "css" / "staff_dashboard.css"
 
 
 def read_bytes(path):
@@ -61,25 +65,27 @@ class StockKpiCardTests(unittest.TestCase):
             "total_asset_value": 1234.5,
         })
 
-    def test_five_cards_in_display_order(self):
+    def test_three_cards_in_display_order(self):
+        # Owner layout 2026-12-08: the Inventory trio sits beside the PR trio,
+        # so the strip is exactly In Stock / Low Stock / Out of Stock.
         self.assertEqual([c["key"] for c in self.cards],
-                         ["tracked", "in_stock", "low", "out", "asset"])
+                         ["in_stock", "low", "out"])
 
     def test_values_are_preformatted(self):
-        self.assertEqual([c["value"] for c in self.cards],
-                         ["12", "7", "3", "2", "\u20b11,234.50"])
+        self.assertEqual([c["value"] for c in self.cards], ["7", "3", "2"])
 
-    def test_queue_cards_carry_the_inventory_filter_bucket(self):
+    def test_every_card_carries_its_inventory_filter_bucket(self):
+        # In Stock counts stock > reorder, the SAME line the ledger filter and
+        # the Stock Status ring draw - the three buckets partition the tracked
+        # items, so no card can disagree with the rows it opens.
         by_key = {c["key"]: c for c in self.cards}
-        self.assertEqual(by_key["tracked"]["stock_status"], "")
         self.assertEqual(by_key["in_stock"]["stock_status"], "In Stock")
         self.assertEqual(by_key["low"]["stock_status"], "Low Stock")
         self.assertEqual(by_key["out"]["stock_status"], "Out of Stock")
-        self.assertEqual(by_key["asset"]["stock_status"], "")
 
     def test_every_card_has_a_sprite_and_a_tone(self):
         tones = {c["tone"] for c in self.cards}
-        self.assertEqual(tones, {"purple", "green", "amber", "red", "blue"})
+        self.assertEqual(tones, {"green", "amber", "red"})
         for card in self.cards:
             self.assertTrue(card["icon"])
             self.assertTrue(card["label"])
@@ -87,12 +93,19 @@ class StockKpiCardTests(unittest.TestCase):
 
     def test_a_broken_summary_degrades_to_zeroes(self):
         cards = App._stock_kpi_cards({"total_unique": "n/a",
-                                      "total_asset_value": "n/a"})
-        self.assertEqual([c["value"] for c in cards],
-                         ["0", "0", "0", "0", "\u20b10.00"])
+                                      "in_stock_count": "n/a"})
+        self.assertEqual([c["value"] for c in cards], ["0", "0", "0"])
 
-    def test_an_empty_summary_still_renders_five_cards(self):
-        self.assertEqual(len(App._stock_kpi_cards({})), 5)
+    def test_an_empty_summary_still_renders_three_cards(self):
+        self.assertEqual(len(App._stock_kpi_cards({})), 3)
+
+    def test_asset_value_and_tracked_cards_are_gone(self):
+        # Removed 2026-12-08 at the owner's request. A fourth card coming back
+        # would break the 3-track trio grid the stylesheets now declare.
+        keys = {c["key"] for c in self.cards}
+        self.assertNotIn("asset", keys)
+        self.assertNotIn("tracked", keys)
+        self.assertFalse(hasattr(App, "_product_category_breakdown"))
 
 
 class StockWatchlistTests(unittest.TestCase):
@@ -148,45 +161,6 @@ class StockWatchlistTests(unittest.TestCase):
              "current_stock": 1, "reorder_level": 2},
         ])
         self.assertEqual(rows[0]["category"], "General")
-
-
-class CategoryBreakdownTests(unittest.TestCase):
-    def test_units_are_summed_per_category(self):
-        rows, total = App._product_category_breakdown([
-            {"category": "Consumables", "current_stock": 5, "total_value": 50},
-            {"category": "Consumables", "current_stock": 5, "total_value": 50},
-            {"category": "Tools", "current_stock": 2, "total_value": 500},
-        ])
-        by_name = {r["category"]: r for r in rows}
-        self.assertEqual(total, 2)
-        self.assertEqual(by_name["Consumables"]["items"], 2)
-        self.assertEqual(by_name["Consumables"]["units"], 10)
-        self.assertEqual(by_name["Consumables"]["value"], 100.0)
-
-    def test_sorted_by_value_then_units(self):
-        rows, _ = App._product_category_breakdown([
-            {"category": "Tools", "current_stock": 2, "total_value": 500},
-            {"category": "Consumables", "current_stock": 10, "total_value": 100},
-            {"category": "", "current_stock": 1, "total_value": 0},
-        ])
-        self.assertEqual([r["category"] for r in rows],
-                         ["Tools", "Consumables", "General"])
-
-    def test_unconvertible_amounts_do_not_poison_the_bucket(self):
-        rows, _ = App._product_category_breakdown([
-            {"category": "Tools", "current_stock": "x", "total_value": "y"},
-            {"category": "Tools", "current_stock": 3, "total_value": 30},
-        ])
-        self.assertEqual(rows[0]["units"], 3)
-        self.assertEqual(rows[0]["value"], 30.0)
-
-    def test_limit_caps_rows_but_not_the_total(self):
-        rows, total = App._product_category_breakdown([
-            {"category": f"Cat {i}", "current_stock": i, "total_value": i}
-            for i in range(1, 6)
-        ], limit=2)
-        self.assertEqual(len(rows), 2)
-        self.assertEqual(total, 5)
 
 
 class StockFlowSeriesTests(unittest.TestCase):
@@ -269,18 +243,18 @@ class DashboardTemplateTests(unittest.TestCase):
 
     def test_admin_serves_the_stock_charts(self):
         doc = read(ADMIN_DASH)
-        for canvas in ("dashStockStatusChart", "dashFlowChart",
-                       "dashCategoryChart"):
+        for canvas in ("dashStockStatusChart", "dashFlowChart"):
             self.assertIn(f'id="{canvas}"', doc)
-        for old in ("PrChart", "UsersChart", "WithdrawChart"):
+        for old in ("PrChart", "UsersChart", "WithdrawChart",
+                    "dashCategoryChart"):
             self.assertNotIn(old, doc)
 
     def test_staff_serves_the_stock_charts(self):
         doc = read(STAFF_DASH)
-        for canvas in ("staffStockStatusChart", "staffFlowChart",
-                       "staffCategoryChart"):
+        for canvas in ("staffStockStatusChart", "staffFlowChart"):
             self.assertIn(f'id="{canvas}"', doc)
-        for old in ("PrChart", "UsersChart", "WithdrawChart"):
+        for old in ("PrChart", "UsersChart", "WithdrawChart",
+                    "staffCategoryChart"):
             self.assertNotIn(old, doc)
 
     def test_bridge_is_embedded_before_the_chart_script(self):
@@ -288,15 +262,27 @@ class DashboardTemplateTests(unittest.TestCase):
             with self.subTest(template=path.name):
                 doc = read(path)
                 self.assertLess(doc.index('id="dash-chart-data"'),
-                                doc.index("dashboard_charts.js') }}?v=8"))
+                                doc.index("dashboard_charts.js') }}?v=10"))
                 self.assertIn("chart.umd.min.js') }}?v=1", doc)
 
-    def test_panels_render_before_the_script_that_binds_them(self):
+    def test_the_bridge_carries_no_category_key(self):
         for path in (ADMIN_DASH, STAFF_DASH):
             with self.subTest(template=path.name):
                 doc = read(path)
-                self.assertLess(doc.index("{{ filter_panel("),
-                                doc.index("dashboard_charts.js') }}?v=8"))
+                self.assertNotIn("'category'", doc)
+                self.assertNotIn('"category"', doc)
+
+    def test_panels_render_before_the_script_that_binds_them(self):
+        # filter-panel.js looks a panel up by the trigger's aria-controls, so
+        # the panel must already be in the DOM when the chart module boots.
+        admin = read(ADMIN_DASH)
+        self.assertLess(admin.index("{{ activity_filter_panel("),
+                        admin.index("dashboard_charts.js') }}?v=10"))
+        for path in (ADMIN_DASH, STAFF_DASH):
+            with self.subTest(template=path.name):
+                doc = read(path)
+                self.assertLess(doc.index('class="flow-range"'),
+                                doc.index("dashboard_charts.js') }}?v=10"))
 
     def test_exactly_one_scrollable_flow_chart(self):
         for path in (ADMIN_DASH, STAFF_DASH):
@@ -312,18 +298,27 @@ class DashboardTemplateTests(unittest.TestCase):
                 self.assertIn(f'data-legend-for="{canvas}"', doc)
 
     def test_kpi_strip_renders_from_the_shared_card_list(self):
+        # Owner layout 2026-12-08: three rows of two labelled trios, built by
+        # _dashboard_kpi_sections() and rendered by ONE nested loop. The
+        # retired flat six-section list and the bare stock_kpis strip are gone.
         for path in (ADMIN_DASH, STAFF_DASH):
             with self.subTest(template=path.name):
                 doc = read(path)
-                self.assertEqual(doc.count("{% for c in stock_kpis %}"), 1)
+                self.assertEqual(doc.count("{% for row in kpi_rows %}"), 1)
+                self.assertEqual(doc.count("{% for sec in row %}"), 1)
+                self.assertEqual(doc.count("{% for c in sec.cards %}"), 1)
+                self.assertEqual(doc.count("{% for sec in kpi_sections %}"), 0)
+                self.assertEqual(doc.count("{% for c in stock_kpis %}"), 0)
+                self.assertIn('class="kpi-row"', doc)
+                self.assertIn('class="kpi-group"', doc)
                 self.assertIn("badge-{{ c.tone }}", doc)
+                self.assertIn("{{ sec.title }}", doc)
 
     def test_every_stock_panel_has_an_empty_state(self):
         for path in (ADMIN_DASH, STAFF_DASH):
             with self.subTest(template=path.name):
                 doc = read(path)
                 self.assertIn("{% if flow_labels %}", doc)
-                self.assertIn("{% if category_rows %}", doc)
                 self.assertIn("{% if watchlist %}", doc)
                 self.assertIn("{% if top_items %}", doc)
                 self.assertIn("No stock movements for this period yet.", doc)
@@ -339,11 +334,29 @@ class DashboardTemplateTests(unittest.TestCase):
                 self.assertNotIn("pr_scope", doc)
                 self.assertNotIn("wd_scope", doc)
 
+    def test_category_breakdown_card_is_gone(self):
+        for path in (ADMIN_DASH, STAFF_DASH):
+            with self.subTest(template=path.name):
+                doc = read(path)
+                self.assertNotIn("Category Breakdown", doc)
+                self.assertNotIn("category_rows", doc)
+                self.assertNotIn("category_total", doc)
+                self.assertNotIn("analytics-50-50", doc)
+
     def test_analytics_sections_stay_transparent(self):
-        # The admin sheet mentions the class once in a comment as well; both
-        # sheets wrap every one of their four rows in it.
-        self.assertEqual(read(ADMIN_DASH).count("transparent-section"), 5)
-        self.assertEqual(read(STAFF_DASH).count("transparent-section"), 4)
+        # Three wrappers in the SOURCE - the three analytics rows below the
+        # KPI grid (watchlist/ring, flow/top10, activity). The KPI rows
+        # themselves are plain flex children of .dashboard-container (owner
+        # layout 2026-12-08): a wrapper there would paint one white slab
+        # behind six cards.
+        self.assertEqual(read(ADMIN_DASH).count("transparent-section"), 3)
+        self.assertEqual(read(STAFF_DASH).count("transparent-section"), 3)
+        for path in (ADMIN_DASH, STAFF_DASH):
+            with self.subTest(template=path.name):
+                doc = read(path)
+                start = doc.index("{% for row in kpi_rows %}")
+                grid = doc[start:doc.index("<section", start)]
+                self.assertNotIn("transparent-section", grid)
 
     def test_staff_rows_share_the_admin_card_markup(self):
         # The two dashboards render the same analytics shapes, so the wrappers,
@@ -355,36 +368,95 @@ class DashboardTemplateTests(unittest.TestCase):
         for token in ('class="scroll-panel"',
                       'class="data-table snapshot-table"',
                       'class="data-table activity-table"',
-                      "analytics-grid analytics-50-50",
+                      "analytics-grid analytics-70-30",
                       'class="chart-box"',
                       'class="card-header-side"'):
             with self.subTest(token=token):
                 self.assertIn(token, staff)
+        # The retired Staff KPI wrapper is `class="kpi-section"`; the anchor
+        # form is pinned so the live `.kpi-section-title` heading does not
+        # trip the guard.
         for retired in ("table-scroll inventory-scroll", "staff-duo-grid",
-                        "kpi-section", "card-subtitle", "table-wrap"):
+                        'class="kpi-section"', "card-subtitle", "table-wrap"):
             with self.subTest(retired=retired):
                 self.assertNotIn(retired, staff)
+
+    def test_the_flow_card_carries_date_boxes_not_a_funnel(self):
+        # Owner call 2026-12-08: the Stock Flow funnel pop-out is replaced by
+        # always-visible Start date / End date inputs.
+        for path in (ADMIN_DASH, STAFF_DASH):
+            with self.subTest(template=path.name):
+                doc = read(path)
+                self.assertIn('class="flow-range"', doc)
+                self.assertEqual(doc.count('name="sf_start"'), 1)
+                self.assertEqual(doc.count('name="sf_end"'), 1)
+                self.assertIn('id="sf_start_input"', doc)
+                self.assertIn('id="sf_end_input"', doc)
+                self.assertIn('max="{{ sf_scope.max_date }}"', doc)
+                self.assertNotIn("chart_filter_panel", doc)
+                self.assertNotIn("{{ filter_panel(", doc)
+        self.assertIn("activity_filter_panel", read(ADMIN_DASH))
+        self.assertNotIn("activity_filter_panel", read(STAFF_DASH))
+
+    def test_the_flow_header_keeps_title_pill_and_dates_on_one_line(self):
+        # Owner call 2026-12-08: the form moved INSIDE .card-header, so the
+        # title, the period pill and the date boxes share one row instead of
+        # the form reserving a second row under the label.
+        for path in (ADMIN_DASH, STAFF_DASH):
+            with self.subTest(template=path.name):
+                doc = read(path)
+                self.assertIn('class="card-header flow-card-header"', doc)
+                start = doc.index('class="card-header flow-card-header"')
+                header = doc[start:doc.index("</form>", start)]
+                self.assertIn('class="card-count"', header)
+                self.assertIn('name="sf_start"', header)
+                self.assertIn('name="sf_end"', header)
+                self.assertIn("Apply", header)
+
+    def test_the_top10_header_adapts_to_the_card_width(self):
+        # The 30% column shrinks below its own text width long before the
+        # page does, so a media query cannot catch it. The card is a size
+        # container and the header reflows from the CARD's width: wide keeps
+        # one line, narrow puts the pill under "Top 10 Items Used .... View
+        # Withdrawals" (owner call 2026-12-08).
+        for path in (ADMIN_DASH, STAFF_DASH):
+            with self.subTest(template=path.name):
+                doc = read(path)
+                self.assertIn('class="chart-box top10-box"', doc)
+                self.assertIn('class="card-header top10-header"', doc)
+                self.assertIn('class="card-header-side"', doc)
+        for path in (ADMIN_CSS, STAFF_CSS):
+            with self.subTest(sheet=path.name):
+                css = read(path)
+                self.assertIn(".top10-box { container-type: inline-size; }", css)
+                self.assertIn("@container (max-width: 400px)", css)
+                self.assertIn(".top10-header .card-header-side { display: contents; }",
+                              css)
+                self.assertIn("grid-template-columns: minmax(0, 1fr) auto;", css)
+                self.assertIn(".top10-header .card-link { grid-column: 2; grid-row: 1;", css)
+                self.assertIn(".top10-header .card-count {", css)
+                self.assertIn("grid-column: 1 / -1;", css)
+                self.assertIn("justify-self: start;", css)
 
 
 class ChartModuleTests(unittest.TestCase):
     def setUp(self):
         self.src = read(CHARTS_JS)
 
-    def test_the_three_stock_drawers_exist(self):
+    def test_the_two_stock_drawers_exist(self):
         for fn in ("function drawStockStatus(", "function drawFlow(",
-                   "function drawCategory(", "function firstCanvas("):
+                   "function firstCanvas("):
             self.assertIn(fn, self.src)
 
     def test_the_retired_drawers_are_gone(self):
         for fn in ("function drawPr(", "function drawUsers(",
-                   "function drawWithdraw(", "STAGE_COLORS",
-                   "USER_PENDING"):
+                   "function drawWithdraw(", "function drawCategory(",
+                   "STAGE_COLORS", "USER_PENDING", "CAT_FILL", "CAT_EDGE"):
             self.assertNotIn(fn, self.src)
 
     def test_one_module_draws_both_pages(self):
         self.assertIn("'dashFlowChart', 'staffFlowChart'", self.src)
         self.assertIn("'dashStockStatusChart', 'staffStockStatusChart'", self.src)
-        self.assertIn("'dashCategoryChart', 'staffCategoryChart'", self.src)
 
     def test_flow_bars_are_grouped_not_stacked(self):
         self.assertNotIn("stacked: true", self.src)
@@ -394,8 +466,14 @@ class ChartModuleTests(unittest.TestCase):
         status_src = self.src.split("function drawStockStatus")[1]
         self.assertIn("animation: false", status_src.split("function drawFlow")[0])
 
-    def test_category_bars_are_horizontal(self):
-        self.assertIn("indexAxis: 'y'", self.src)
+    def test_the_ring_legend_prints_each_count(self):
+        # Owner call 2026-12-08: the count is readable without hovering or
+        # clicking, so the legend label reads "In Stock · 8". Counts come from
+        # the real values, not the padded ghost, so an empty catalog reads 0.
+        status_src = self.src.split("function drawStockStatus")[1]
+        status_src = status_src.split("function drawFlow")[0]
+        self.assertIn("generateLabels", status_src)
+        self.assertIn("s.label + ' \\u00B7 ' + real[i]", status_src)
 
     def test_theme_rebuild_survives(self):
         self.assertIn("function rebuildForTheme(", self.src)
@@ -416,19 +494,21 @@ class ChartModuleTests(unittest.TestCase):
 class DashboardRouteTests(unittest.TestCase):
     def test_admin_route_builds_every_stock_surface(self):
         src = inspect.getsource(App.admin_dashboard)
-        for call in ("_stock_kpi_cards(", "_stock_flow_series(",
-                     "_stock_watchlist(", "_product_category_breakdown(",
+        for call in ("_sf_date_range(", "_stock_kpi_cards(",
+                     "_stock_flow_series(", "_stock_watchlist(",
                      "_admin_top_items("):
             self.assertIn(call, src)
         self.assertIn("default_period=DEFAULT_ADMIN_PERIOD", src)
+        self.assertNotIn("_product_category_breakdown(", src)
 
     def test_staff_route_builds_the_same_stock_surfaces(self):
         src = inspect.getsource(App.staff_dashboard)
-        for call in ("_stock_kpi_cards(", "_stock_flow_series(",
-                     "_stock_watchlist(", "_product_category_breakdown(",
+        for call in ("_sf_date_range(", "_stock_kpi_cards(",
+                     "_stock_flow_series(", "_stock_watchlist(",
                      "_admin_top_items("):
             self.assertIn(call, src)
         self.assertIn('default_period="All Time"', src)
+        self.assertNotIn("_product_category_breakdown(", src)
 
     def test_staff_activity_dates_are_day_only(self):
         # The date columns are timestamps; the Admin card trims to [:10] and the
@@ -438,6 +518,25 @@ class DashboardRouteTests(unittest.TestCase):
 
     def test_the_retired_stage_series_is_gone(self):
         self.assertFalse(hasattr(App, "_admin_period_series"))
+
+
+class TopItemsStatusTests(unittest.TestCase):
+    """Owner report 2026-12-08: "Ballpen" ranked on Top 10 Items Used while
+    its withdrawal was still Pending - a Pending document has moved no stock,
+    so only Approved rows may rank."""
+
+    def test_the_helper_accepts_a_parent_status_slice(self):
+        src = inspect.getsource(App._admin_top_items)
+        self.assertIn("parent_status_col", src)
+        self.assertIn("parent_status_value", src)
+        self.assertIn('p.{parent_status_col} = %s', src)
+
+    def test_both_dashboards_rank_only_approved_withdrawals(self):
+        for route in (App.admin_dashboard, App.staff_dashboard):
+            with self.subTest(route=route.__name__):
+                src = inspect.getsource(route)
+                self.assertIn('parent_status_col="status"', src)
+                self.assertIn('parent_status_value="Approved"', src)
 
 
 if __name__ == "__main__":

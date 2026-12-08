@@ -1,9 +1,12 @@
 """crud_returns.py — Return Slip data layer.
 
 WHAT THIS FILE DOES
-    Everything behind the Return screen. A return slip records items coming
-    BACK to the stockroom, optionally linked to the RIS (withdrawal) that took
-    them out. The condition of each line decides whether stock comes back.
+    Everything behind the Return screen. A return slip records EQUIPMENT
+    coming back to the supply office. Equipment is never withdrawn — after a
+    delivery is accepted on an IAR the unit is used directly, and when it
+    breaks it is returned here. A return therefore points at the INVENTORY
+    (a catalog product), not at a RIS. The condition of each line decides
+    what happens to stock on Admin approval.
 
 WHO CALLS IT
     App.py: /returns, /admin/returns and /staff/returns (list), /returns/create,
@@ -12,49 +15,49 @@ WHO CALLS IT
 
 FUNCTION MAP
     1. generate_return_number ....... next RET-YYYY-MM-DD-NNN (daily sequence)
-    2. get_issued_withdrawals ....... RIS list with something still returnable
-    3. get_return_products .......... product picker for a direct return
-    4. create_return ................ Step 1: record a return (Pending)
-    5. get_all_returns .............. list screen
-    6. get_return_details ........... one slip header + lines (view modal/print)
-    7. approve_return ............... restock Serviceable lines
-    8. reject_return ................ Pending -> Rejected
-    9. update_return ................ edit a Pending slip (qty/condition only)
-   10. delete_return ................ delete a Pending slip only
+    2. get_return_products .......... Equipment picker for a return
+    3. create_return ................ record a return (always Pending)
+    4. get_all_returns .............. list screen
+    5. get_return_details ........... one slip header + lines (view modal/print)
+    6. approve_return ............... Serviceable: no change. Broken: deduct.
+    7. reject_return ................ Pending -> Rejected
+    8. update_return ................ edit a Pending slip (qty/condition only)
+    9. delete_return ................ delete a Pending slip only
 
 THE CONDITION RULE (the one thing to understand here)
-    Serviceable   -> NO stock change at creation. An Admin approval adds the
-                     quantity back: current_stock += qty, stock_movements row
-                     with reference_type='Return' and quantity_change = +qty.
-    Unserviceable -> the goods come back to the stockroom too (owner decision,
-                     2026-11-14: "back to the inventory no matter the status").
-                     The slip AUTO-APPROVES at creation (no Admin click) and
-                     credits the same quantity: current_stock += qty, with
-                     reference_type='Return-Unserviceable' and change = +qty.
-                     The distinct reference type keeps usable vs broken visible
-                     in the ledger and the Inventory page's Returned split.
-    If EVERY line is Unserviceable the whole slip auto-approves.
-    BOTH conditions obey the same quantity caps (issued minus already-returned
-    when linked to an RIS, current stock when direct), because both now add
-    stock. Skipping the cap for Unserviceable would let a slip inflate stock.
+    Every slip starts Pending — nothing is auto-approved any more.
+    On Admin approval:
+      Serviceable   -> NO stock change. The unit is repaired / kept in the
+                       supply office, so inventory is untouched.
+      Unserviceable -> the broken unit leaves the inventory:
+                       current_stock -= qty, stock_movements row with
+                       reference_type='Return-WriteOff' and
+                       quantity_change = -qty (negative).
+    Approval re-checks stock under a row lock and refuses the whole approval
+    when a product no longer has enough on hand.
+    LEGACY: a slip linked to a RIS (withdraw_id IS NOT NULL) is historical
+    data from the old Tools flow. It keeps the old restock rule (+qty on
+    approval) so those records stay honest. Only the direct path (no
+    withdraw_id) follows the Equipment write-off rule above.
 
 CHANGE HERE (values you are most likely to want to change)
     * STOCK_COL ...................... the products column that holds stock.
     * Return number shape ............ generate_return_number(), "RET-%Y-%m-%d".
-    * Which categories can be returned  get_issued_withdrawals(): currently
-                                         p.category IN ('Tools','Equipment').
+    * The returnable category ........ 'Equipment' in get_return_products()
+                                        and in create_return().
     * The condition labels ........... ('Serviceable','Unserviceable') in
-                                         create_return / update_return.
+                                        create_return / update_return.
 
 WATCH OUT
     * Only Pending slips can be edited, rejected or deleted. An approved slip
-      has already changed stock, so it is immutable history.
-    * A return can never exceed: issued quantity minus what was already
-      returned (when linked to an RIS), or the current stock (when returning
-      directly). This applies to BOTH conditions now that both add stock.
-    * quantity_change is POSITIVE (+qty) for both conditions: 'Return' for
-      Serviceable and 'Return-Unserviceable' for broken goods. The stock
-      movement report and the Inventory Returned split depend on the sign.
+      has already moved stock, so it is immutable history.
+    * A direct return can never exceed current stock MINUS what other Pending
+      direct slips already claim (own lines excluded when editing), so two
+      waiting slips cannot promise the same unit.
+    * quantity_change is NEGATIVE (-qty) for 'Return-WriteOff'. The stock
+      flow chart and the ledger read the sign. The Inventory "Returned"
+      numbers count approved return DOCUMENTS, not movement sums, so a
+      write-off can never appear as a restock.
     * No DDL here: tables are `return` and `return_items`.
 """
 
@@ -63,6 +66,7 @@ from datetime import datetime
 
 # CHANGE HERE: the products column that stores stock for this module.
 STOCK_COL = "current_stock"
+
 
 def _return_items_has_details(cur):
     """True when `return_items.details` exists (legacy DBs may lack it —
@@ -73,6 +77,7 @@ def _return_items_has_details(cur):
         return bool((row.get('c') if isinstance(row, dict) else row[0]) if row else False)
     except Exception:
         return False
+
 
 def generate_return_number():
     """Generates the next daily return number like RET-2026-09-08-001
@@ -98,66 +103,57 @@ def generate_return_number():
             try: conn.close()
             except Exception: pass
 
-def get_issued_withdrawals():
-    """Approved RIS records that still have something returnable.
 
-    CHANGE HERE: the category filter ('Tools','Equipment') is the business rule
-    "only tools and equipment are returnable" — consumables are used up.
-    The EXISTS clause also skips any line whose quantity has already been
-    fully returned, so the picker never offers a finished RIS.
+def get_return_products():
+    """Equipment for the return picker: in inventory, still in stock.
+
+    CHANGE HERE: the category rule. Equipment is the only returnable
+    category — it is not withdrawable, so a broken unit comes straight back
+    to the supply office. Consumables are used up and Tools are gone.
+    Mirrors the inventory gate: a product must have been RECEIVED through an
+    IAR (a positive 'IAR' movement) before it can be returned, and it must
+    have stock left after every OTHER Pending direct return's claim.
+
+    Each row exposes `pending_qty` (already claimed by Pending slips) and
+    `max_returnable` (current stock minus those claims), which the form uses
+    as the row's quantity cap.
     """
     conn=None; cur=None
     try:
         conn=get_db_connection()
         cur=conn.cursor(dictionary=True)
         cur.execute("""
-            SELECT w.withdraw_id, w.ris_number, w.department, w.purpose,
-                   u.Firstname, u.Lastname
-            FROM `withdraw` w
-            JOIN users u ON w.user_id = u.id
-            WHERE w.status='Approved'
-              AND EXISTS (
-                  SELECT 1 FROM `withdraw_items` wi
-                  LEFT JOIN products p ON wi.product_id = p.product_id
-                  WHERE wi.withdraw_id = w.withdraw_id
-                    AND p.category IN ('Tools','Equipment')
-                    AND wi.quantity > COALESCE((
-                        SELECT SUM(ri.returned_quantity)
-                        FROM return_items ri
-                        JOIN `return` r ON r.return_id = ri.return_id
-                        WHERE r.withdraw_id = w.withdraw_id
-                          AND ri.product_id = wi.product_id
-                          AND r.status IN ('Pending','Approved')
-                    ), 0)
-              )
-            ORDER BY w.withdraw_id DESC
-        """)
-        return cur.fetchall()
-    except Exception as e:
-        print(f"[get_issued_withdrawals] {e}")
-        return []
-    finally:
-        if cur:
-            try: cur.close()
-            except Exception: pass
-        if conn:
-            try: conn.close()
-            except Exception: pass
-
-def get_return_products():
-    """Every active product, for a DIRECT return (no RIS reference)."""
-    conn=None; cur=None
-    try:
-        conn=get_db_connection()
-        cur=conn.cursor(dictionary=True)
-        cur.execute("""
             SELECT p.product_id, p.product_name, p.category, p.details, p.unit, p.size, p.price,
-                   COALESCE(p.current_stock, p.quantity,0) AS current_stock
+                   COALESCE(p.current_stock, p.quantity,0) AS current_stock,
+                   COALESCE((
+                       SELECT SUM(ri.returned_quantity)
+                       FROM return_items ri
+                       JOIN `return` r ON r.return_id = ri.return_id
+                       WHERE r.withdraw_id IS NULL AND r.status = 'Pending'
+                         AND ri.product_id = p.product_id
+                   ), 0) AS pending_qty
             FROM products p
             WHERE p.is_active = 1
+              AND p.category = 'Equipment'
+              AND EXISTS (
+                  SELECT 1 FROM stock_movements sm
+                  WHERE sm.product_id = p.product_id
+                    AND sm.reference_type = 'IAR' AND sm.quantity_change > 0
+              )
             ORDER BY p.product_name ASC
         """)
-        return cur.fetchall()
+        rows = cur.fetchall() or []
+        out = []
+        for r in rows:
+            stock = int(r.get('current_stock') or 0)
+            pend = int(r.get('pending_qty') or 0)
+            available = stock - pend
+            if available <= 0:
+                continue
+            r['pending_qty'] = pend
+            r['max_returnable'] = available
+            out.append(r)
+        return out
     except Exception as e:
         print(f"[get_return_products] {e}")
         return []
@@ -169,12 +165,14 @@ def get_return_products():
             try: conn.close()
             except Exception: pass
 
+
 def create_return(user_id, return_number, withdraw_id, department, reason, date_returned, items_list):
     """
     items_list: [{'product_id':1,'returned_quantity':2,'condition_status':'Serviceable'}, ...]
-    withdraw_id: optional reference to an Approved `withdraw` row (kept for traceability).
-    Both conditions restock, so both obey the same quantity caps: issued minus
-    already-returned (linked) or current stock (direct).
+    withdraw_id: legacy reference to an Approved `withdraw` row. New slips
+    are DIRECT (None) and only Equipment can be returned; a direct quantity
+    is capped by current stock minus what other Pending direct slips claim.
+    Every slip is saved Pending — an Admin approval is what moves stock.
     """
     conn=None; cur=None
     try:
@@ -187,7 +185,8 @@ def create_return(user_id, return_number, withdraw_id, department, reason, date_
         cur.execute("SELECT return_id FROM `return` WHERE return_number=%s", (return_number,))
         if cur.fetchone():
             return False, f"Return Number '{return_number}' already exists."
-        # Handle withdraw_id empty string — must reference Approved withdraw if given
+        # Legacy RIS link (historical data only) — must reference an Approved
+        # withdraw, and keeps the old issued-minus-returned cap.
         wid = None
         if withdraw_id:
             try:
@@ -199,8 +198,6 @@ def create_return(user_id, return_number, withdraw_id, department, reason, date_
                 return False, "Invalid RIS reference."
         else:
             wid=None
-        # Validate items — both conditions add stock, so both share one rule:
-        # never exceed what was issued (linked) or current stock (direct).
         for it in items_list:
             try:
                 pid=int(it['product_id']); qty=int(it['returned_quantity']); cond=it.get('condition_status','Serviceable')
@@ -210,7 +207,7 @@ def create_return(user_id, return_number, withdraw_id, department, reason, date_
                 return False, "Returned quantity must be >0."
             if cond not in ('Serviceable','Unserviceable'):
                 return False, "Invalid condition."
-            cur.execute("SELECT product_name, COALESCE(current_stock, quantity, 0) AS cur_stock FROM products WHERE product_id=%s", (pid,))
+            cur.execute("SELECT product_name, category, COALESCE(current_stock, quantity, 0) AS cur_stock FROM products WHERE product_id=%s", (pid,))
             prod = cur.fetchone()
             if not prod:
                 return False, f"Product {pid} not found."
@@ -230,8 +227,21 @@ def create_return(user_id, return_number, withdraw_id, department, reason, date_
                 if qty > max_ret:
                     return False, f"Insufficient returnable qty for '{prod['product_name']}': issued {issued}, already returned {already}, trying to return {qty}."
             else:
-                if qty > cur_stock:
-                    return False, f"Insufficient stock for '{prod['product_name']}': trying to return {qty} but only {cur_stock} available in inventory."
+                if (prod.get('category') or '') != 'Equipment':
+                    return False, f"Only Equipment can be returned ('{prod['product_name']}' is not Equipment)."
+                # Two Pending slips must never promise the same unit, so the
+                # cap is stock minus every other Pending direct slip's claim.
+                cur.execute("""
+                    SELECT COALESCE(SUM(ri.returned_quantity),0) AS pending_ret
+                    FROM return_items ri
+                    JOIN `return` r ON r.return_id = ri.return_id
+                    WHERE r.withdraw_id IS NULL AND r.status='Pending'
+                      AND ri.product_id = %s
+                """, (pid,))
+                pending = int(cur.fetchone()['pending_ret'] or 0)
+                available = cur_stock - pending
+                if qty > available:
+                    return False, f"Insufficient stock for '{prod['product_name']}': trying to return {qty} but only {available} available in inventory."
         if not date_returned:
             date_returned=datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         elif len(date_returned)==10:
@@ -272,27 +282,7 @@ def create_return(user_id, return_number, withdraw_id, department, reason, date_
                     VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
                 """, (rid, pid, iname, qty, cond, unit, price, total))
         conn.commit()
-        # An all-Unserviceable slip is approved the moment it is saved (no
-        # Admin click), and it credits stock like a Serviceable one — broken
-        # goods return to the stockroom too. (Mixed/Serviceable slips stay
-        # Pending for Admin approval.)
-        all_unserv = all(it.get('condition_status','Serviceable')=='Unserviceable' for it in items_list)
-        if all_unserv:
-            cur.execute("UPDATE `return` SET status='Approved', approved_by=%s WHERE return_id=%s", (user_id, rid))
-            for it in items_list:
-                pid=int(it['product_id']); qty=int(it['returned_quantity'])
-                cur.execute(f"UPDATE products SET {STOCK_COL} = {STOCK_COL} + %s WHERE product_id=%s", (qty, pid))
-                try:
-                    cur.execute("UPDATE products SET quantity = current_stock WHERE product_id=%s", (pid,))
-                except Exception: pass
-                cur.execute(f"SELECT COALESCE({STOCK_COL},0) AS bal FROM products WHERE product_id=%s", (pid,))
-                bal=int(cur.fetchone()['bal'] or 0)
-                cur.execute("""
-                    INSERT INTO stock_movements (product_id, reference_type, reference_id, quantity_change, balance_after, user_id)
-                    VALUES (%s,'Return-Unserviceable',%s,%s,%s,%s)
-                """, (pid, rid, qty, bal, user_id))
-            conn.commit()
-        return True, rid, all_unserv
+        return True, rid
     except Exception as e:
         if conn:
             try: conn.rollback()
@@ -307,13 +297,16 @@ def create_return(user_id, return_number, withdraw_id, department, reason, date_
             try: conn.close()
             except Exception: pass
 
+
 def get_all_returns(search_query="", status_filter="All", user_id=None,
                     date_from="", date_to=""):
     """Records from `return` + `return_items`.
 
+    Each row carries `items_summary` (distinct item names, comma-joined) for
+    the list's Item(s) column, and the search matches item names too.
+
     date_from/date_to (YYYY-MM-DD) narrow on DATE(date_returned); both bounds
-    are required for a range and are supplied by the Reports registers. Existing
-    call sites pass no dates and are unaffected.
+    are required for a range and are supplied by the Reports registers.
     """
     conn=None; cur=None
     try:
@@ -326,7 +319,8 @@ def get_all_returns(search_query="", status_filter="All", user_id=None,
                    w.ris_number,
                    (SELECT COALESCE(SUM(ri.returned_quantity),0) FROM return_items ri WHERE ri.return_id=r.return_id) AS total_qty,
                    (SELECT COALESCE(SUM(ri.total_price),0) FROM return_items ri WHERE ri.return_id=r.return_id) AS total_amount,
-                   (SELECT GROUP_CONCAT(DISTINCT ri.condition_status SEPARATOR '/') FROM return_items ri WHERE ri.return_id=r.return_id) AS conditions
+                   (SELECT GROUP_CONCAT(DISTINCT ri.condition_status SEPARATOR '/') FROM return_items ri WHERE ri.return_id=r.return_id) AS conditions,
+                   (SELECT GROUP_CONCAT(DISTINCT ri.item_name SEPARATOR ', ') FROM return_items ri WHERE ri.return_id=r.return_id) AS items_summary
             FROM `return` r
             JOIN users u ON r.user_id = u.id
             LEFT JOIN users au ON r.approved_by = au.id
@@ -345,8 +339,9 @@ def get_all_returns(search_query="", status_filter="All", user_id=None,
             sql+=""" AND (
                 r.return_number LIKE %s OR w.ris_number LIKE %s OR r.department LIKE %s OR r.reason LIKE %s
                 OR u.Firstname LIKE %s OR u.Lastname LIKE %s
+                OR EXISTS (SELECT 1 FROM return_items ri2 WHERE ri2.return_id=r.return_id AND ri2.item_name LIKE %s)
             )"""
-            params.extend([pat]*6)
+            params.extend([pat]*7)
         if date_from and date_to:
             sql+=" AND DATE(r.date_returned) BETWEEN %s AND %s"
             params.extend([date_from, date_to])
@@ -363,6 +358,7 @@ def get_all_returns(search_query="", status_filter="All", user_id=None,
         if conn:
             try: conn.close()
             except Exception: pass
+
 
 def get_return_details(return_id):
     """One return slip for the view modal / print: (header, [lines]).
@@ -407,18 +403,27 @@ def get_return_details(return_id):
             try: conn.close()
             except Exception: pass
 
-def approve_return(return_id, admin_user_id):
-    """Approve a Pending return: restock every line, log every line.
 
-    Serviceable   -> current_stock += qty, movement +qty ('Return').
-    Unserviceable -> current_stock += qty too, movement +qty
-                     ('Return-Unserviceable') so the split stays visible.
+def approve_return(return_id, admin_user_id):
+    """Approve a Pending return. What stock does depends on the slip.
+
+    Direct slip (withdraw_id IS NULL — every new slip):
+      Serviceable   -> no stock change (the unit stays usable).
+      Unserviceable -> current_stock -= qty and a NEGATIVE movement
+                       ('Return-WriteOff') so the broken unit leaves the
+                       inventory. Stock is re-checked under a row lock and
+                       the whole approval is refused when insufficient.
+    Legacy RIS-linked slip: the old restock (+qty, 'Return' /
+    'Return-Unserviceable') so historical records stay honest.
     """
     conn=None; cur=None
     try:
         conn=get_db_connection()
         cur=conn.cursor(dictionary=True)
-        cur.execute("SELECT * FROM `return` WHERE return_id=%s", (return_id,))
+        try:
+            cur.execute("SELECT * FROM `return` WHERE return_id=%s FOR UPDATE", (return_id,))
+        except Exception:
+            cur.execute("SELECT * FROM `return` WHERE return_id=%s", (return_id,))
         header=cur.fetchone()
         if not header:
             return False, "Return not found."
@@ -428,22 +433,60 @@ def approve_return(return_id, admin_user_id):
         items=cur.fetchall()
         if not items:
             return False, "No items."
+        if header.get('withdraw_id'):
+            # LEGACY restock path (pre-Equipment RIS-linked slips).
+            for it in items:
+                pid=int(it['product_id']); qty=int(it['returned_quantity']); cond=it['condition_status']
+                cur.execute(f"UPDATE products SET {STOCK_COL} = {STOCK_COL} + %s WHERE product_id=%s", (qty, pid))
+                try:
+                    cur.execute("UPDATE products SET quantity = current_stock WHERE product_id=%s", (pid,))
+                except Exception: pass
+                cur.execute(f"SELECT COALESCE({STOCK_COL},0) AS bal FROM products WHERE product_id=%s", (pid,))
+                bal=int(cur.fetchone()['bal'] or 0)
+                ref_type = 'Return' if cond == 'Serviceable' else 'Return-Unserviceable'
+                cur.execute("""
+                    INSERT INTO stock_movements (product_id, reference_type, reference_id, quantity_change, balance_after, user_id)
+                    VALUES (%s,%s,%s,%s,%s,%s)
+                """, (pid, ref_type, return_id, qty, bal, admin_user_id))
+            cur.execute("UPDATE `return` SET status='Approved', approved_by=%s WHERE return_id=%s AND status='Pending'", (admin_user_id, return_id))
+            conn.commit()
+            return True, f"Return {header['return_number']} approved. All items restocked."
+        # DIRECT slip: validate EVERY broken line against locked stock first,
+        # so an approval either deducts all of it or moves nothing.
+        broken = {}
         for it in items:
-            pid=int(it['product_id']); qty=int(it['returned_quantity']); cond=it['condition_status']
-            cur.execute(f"UPDATE products SET {STOCK_COL} = {STOCK_COL} + %s WHERE product_id=%s", (qty, pid))
+            if it['condition_status'] == 'Unserviceable':
+                pid=int(it['product_id'])
+                broken[pid] = broken.get(pid, 0) + int(it['returned_quantity'])
+        for pid, qty in broken.items():
+            cur.execute(f"SELECT product_name, COALESCE({STOCK_COL},0) AS cur_stock FROM products WHERE product_id=%s FOR UPDATE", (pid,))
+            prod = cur.fetchone()
+            if not prod:
+                return False, f"Product {pid} not found."
+            on_hand = int(prod['cur_stock'] or 0)
+            if qty > on_hand:
+                return False, (f"Insufficient stock for '{prod['product_name']}': the slip writes off "
+                               f"{qty} but only {on_hand} is in inventory. Reject or edit the slip first.")
+        for pid, qty in broken.items():
+            cur.execute(f"UPDATE products SET {STOCK_COL} = {STOCK_COL} - %s WHERE product_id=%s", (qty, pid))
             try:
                 cur.execute("UPDATE products SET quantity = current_stock WHERE product_id=%s", (pid,))
             except Exception: pass
             cur.execute(f"SELECT COALESCE({STOCK_COL},0) AS bal FROM products WHERE product_id=%s", (pid,))
             bal=int(cur.fetchone()['bal'] or 0)
-            ref_type = 'Return' if cond == 'Serviceable' else 'Return-Unserviceable'
             cur.execute("""
                 INSERT INTO stock_movements (product_id, reference_type, reference_id, quantity_change, balance_after, user_id)
-                VALUES (%s,%s,%s,%s,%s,%s)
-            """, (pid, ref_type, return_id, qty, bal, admin_user_id))
-        cur.execute("UPDATE `return` SET status='Approved', approved_by=%s WHERE return_id=%s", (admin_user_id, return_id))
+                VALUES (%s,'Return-WriteOff',%s,%s,%s,%s)
+            """, (pid, return_id, -qty, bal, admin_user_id))
+        cur.execute("UPDATE `return` SET status='Approved', approved_by=%s WHERE return_id=%s AND status='Pending'", (admin_user_id, return_id))
+        if cur.rowcount == 0:
+            conn.rollback()
+            return False, "This return was already processed."
         conn.commit()
-        return True, f"Return {header['return_number']} approved. All items restocked."
+        if broken:
+            total = sum(broken.values())
+            return True, f"Return {header['return_number']} approved. {total} broken unit(s) removed from inventory."
+        return True, f"Return {header['return_number']} approved. Serviceable items recorded; inventory unchanged."
     except Exception as e:
         if conn:
             try: conn.rollback()
@@ -458,6 +501,7 @@ def approve_return(return_id, admin_user_id):
             try: conn.close()
             except Exception: pass
 
+
 def reject_return(return_id, admin_user_id):
     """Reject a Pending return: status only, stock is never touched."""
     conn=None; cur=None
@@ -471,7 +515,7 @@ def reject_return(return_id, admin_user_id):
         status=row[0] if isinstance(row, tuple) else row['status']
         if status != 'Pending':
             return False, f"Only Pending can be rejected. Current: {status}"
-        cur.execute("UPDATE `return` SET status='Rejected', approved_by=%s WHERE return_id=%s", (admin_user_id, return_id))
+        cur.execute("UPDATE `return` SET status='Rejected', approved_by=%s WHERE return_id=%s AND status='Pending'", (admin_user_id, return_id))
         conn.commit()
         return True, "Rejected."
     except Exception as e:
@@ -487,14 +531,15 @@ def reject_return(return_id, admin_user_id):
             try: conn.close()
             except Exception: pass
 
+
 def update_return(return_id, department, reason, date_returned, items_list, user_id=None):
     """Edit a Pending return (v1: header fields + per-line qty/condition only).
 
     items_list: [{'product_id':1,'returned_quantity':2,'condition_status':'Serviceable'}, ...]
     Must cover exactly the existing lines (no add/remove in v1). The linked
-    withdraw_id stays frozen. Validation mirrors create_return, except the
-    already-returned SUM excludes this very record. All-Unserviceable edits
-    auto-approve like create. Returns (True, return_id, auto_approved) or
+    withdraw_id stays frozen and the slip stays Pending — approval is what
+    moves stock. Validation mirrors create_return, except a direct cap
+    excludes this very record's own claim. Returns (True, return_id) or
     (False, msg).
     """
     conn=None; cur=None
@@ -554,8 +599,19 @@ def update_return(return_id, department, reason, date_returned, items_list, user
                 if qty > max_ret:
                     return False, f"Insufficient returnable qty for '{prod['product_name']}': issued {issued}, already returned {already}, trying to return {qty}."
             else:
-                if qty > cur_stock:
-                    return False, f"Insufficient stock for '{prod['product_name']}': trying to return {qty} but only {cur_stock} available in inventory."
+                # Direct cap: stock minus OTHER Pending direct slips' claims
+                # (this record's own lines are being replaced, so exclude it).
+                cur.execute("""
+                    SELECT COALESCE(SUM(ri.returned_quantity),0) AS pending_ret
+                    FROM return_items ri
+                    JOIN `return` r ON r.return_id = ri.return_id
+                    WHERE r.withdraw_id IS NULL AND r.status='Pending'
+                      AND ri.product_id = %s AND r.return_id != %s
+                """, (pid, return_id))
+                pending = int((cur.fetchone() or {}).get('pending_ret') or 0)
+                available = cur_stock - pending
+                if qty > available:
+                    return False, f"Insufficient stock for '{prod['product_name']}': trying to return {qty} but only {available} available in inventory."
         if seen != existing:
             return False, "Adding or removing items is not supported in edit."
         if not date_returned:
@@ -595,24 +651,7 @@ def update_return(return_id, department, reason, date_returned, items_list, user
                     VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
                 """, (return_id, pid, iname, qty, cond, unit, price, total))
         conn.commit()
-        all_unserv = all(it.get('condition_status','Serviceable')=='Unserviceable' for it in items_list)
-        if all_unserv:
-            approver = user_id or header.get('user_id')
-            cur.execute("UPDATE `return` SET status='Approved', approved_by=%s WHERE return_id=%s", (approver, return_id))
-            for it in items_list:
-                pid=int(it['product_id']); qty=int(it['returned_quantity'])
-                cur.execute(f"UPDATE products SET {STOCK_COL} = {STOCK_COL} + %s WHERE product_id=%s", (qty, pid))
-                try:
-                    cur.execute("UPDATE products SET quantity = current_stock WHERE product_id=%s", (pid,))
-                except Exception: pass
-                cur.execute(f"SELECT COALESCE({STOCK_COL},0) AS bal FROM products WHERE product_id=%s", (pid,))
-                bal=int((cur.fetchone() or {}).get('bal') or 0)
-                cur.execute("""
-                    INSERT INTO stock_movements (product_id, reference_type, reference_id, quantity_change, balance_after, user_id)
-                    VALUES (%s,'Return-Unserviceable',%s,%s,%s,%s)
-                """, (pid, return_id, qty, bal, approver))
-            conn.commit()
-        return True, return_id, all_unserv
+        return True, return_id
     except Exception as e:
         if conn:
             try: conn.rollback()
@@ -631,8 +670,8 @@ def update_return(return_id, department, reason, date_returned, items_list, user
 def delete_return(return_id):
     """Deletes a Pending return slip and its lines in one transaction.
 
-    Guards (no writes on abort — restocked/approved history stays immutable):
-    1. Record must exist and still be Pending (no restock happened yet).
+    Guards (no writes on abort — approved history stays immutable):
+    1. Record must exist and still be Pending (no stock moved yet).
     Return slips have no child tables; `return_items` cascade on the parent.
     Returns (ok, code, info) mirroring delete_purchase_request().
     """

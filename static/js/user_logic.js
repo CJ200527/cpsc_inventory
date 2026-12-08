@@ -9,6 +9,7 @@
             const username = button.dataset.username || '';
             const role = button.dataset.role || 'Staff';
             const contact = button.dataset.contact || '';
+            const email = button.dataset.email || '';
 
             const _modal = document.getElementById('edit-modal');
             const _qSearch = _modal ? (_modal.dataset.search || '') : '';
@@ -22,6 +23,7 @@
             document.getElementById('edit-username').value = username;
             document.getElementById('edit-role').value = role;
             document.getElementById('edit-contact').value = contact;
+            document.getElementById('edit-email').value = email;
             // fx21: float the label of every pre-filled field.
             document.querySelectorAll('#edit-form .effect-21').forEach(inp=>{
                 inp.classList.toggle('has-content',(inp.value||'').trim()!=='');

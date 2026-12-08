@@ -351,13 +351,15 @@ REPORT_SPECS = {
         "row_link": {"kind": "withdraw", "number_key": "ris_number", "id_key": "withdraw_id",
                      "print_endpoint": "withdraw_print_view", "print_arg": "withdraw_id"},
     },
-    # Return register — source: returns + line items, linked to a withdrawal.
+    # Return register — source: returns + line items. Since 2026-12-08 a Return
+    # is filed DIRECTLY against inventory (Equipment only), so the RIS link is
+    # optional history and the register names the items instead.
     "return": {
         "title": "Return Register",
         "print_title": "RETURN SLIP REGISTER",
         "subtitle": "Items returned in the selected period.",
         "date_field": "date_returned",
-        "search_placeholder": "Search return #, RIS #, department...",
+        "search_placeholder": "Search return #, item, department...",
         "filters": [
             {"name": "status_filter", "label": "Status", "id": "rpt-rt-status",
              "choices": ["All", "Pending", "Approved", "Rejected"]},
@@ -365,7 +367,7 @@ REPORT_SPECS = {
         "columns": [
             {"key": "return_number", "label": "Return No.", "fmt": "ref"},
             {"key": "date_returned", "label": "Date Returned", "fmt": "datetime"},
-            {"key": "ris_number", "label": "Ref RIS", "fmt": "ref_plain"},
+            {"key": "items_summary", "label": "Item(s)", "fmt": "text"},
             {"key": "department", "label": "Department", "fmt": "text"},
             {"key": "requester", "label": "Returned By", "fmt": "text"},
             {"key": "conditions", "label": "Condition", "fmt": "text"},
@@ -382,7 +384,7 @@ REPORT_SPECS = {
         "summary": [
             {"key": "total_qty", "label": "Total Qty", "fmt": "int",
              "icon": "k-products", "tone": "orange",
-             "sub": "Units returned to stock"},
+             "sub": "Units on return slips"},
             {"key": "total_amount", "label": "Total Amount", "fmt": "money",
              "icon": "k-asset", "tone": "purple",
              "sub": "Value of returned items"},
@@ -428,12 +430,13 @@ REPORT_SPECS = {
     "stock-movement": {
         "title": "Stock Movement Ledger",
         "print_title": "STOCK MOVEMENT LEDGER",
-        "subtitle": "Every receipt, issuance and restock recorded by the system.",
+        "subtitle": "Every receipt, issuance, return and write-off recorded by the system.",
         "date_field": "created_at",
         "search_placeholder": "Search product, document number...",
         "filters": [
             {"name": "reference_type", "label": "Source", "id": "rpt-sm-source",
-             "choices": ["All", "IAR", "Withdrawal", "Return", "Return-Unserviceable"]},
+             "choices": ["All", "IAR", "Withdrawal", "Return", "Return-Unserviceable",
+                         "Return-WriteOff"]},
         ],
         "columns": [
             {"key": "created_at", "label": "Date", "fmt": "datetime"},

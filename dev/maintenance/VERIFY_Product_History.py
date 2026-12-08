@@ -113,9 +113,15 @@ FLOW_SQL = """
                     THEN sm.quantity_change ELSE 0 END) AS delivered,
            SUM(CASE WHEN sm.reference_type = 'Withdrawal' AND sm.quantity_change < 0
                     THEN -sm.quantity_change ELSE 0 END) AS withdrawn,
-           SUM(CASE WHEN sm.reference_type IN ('Return','Return-Unserviceable')
-                    THEN sm.quantity_change ELSE 0 END) AS returned
+           COALESCE(MAX(rd.returned), 0) AS returned
       FROM stock_movements sm
+      LEFT JOIN (
+          SELECT ri.product_id, SUM(ri.returned_quantity) AS returned
+            FROM return_items ri
+            JOIN `return` r ON r.return_id = ri.return_id
+           WHERE r.status = 'Approved'
+           GROUP BY ri.product_id
+      ) rd ON rd.product_id = sm.product_id
      GROUP BY sm.product_id
 """
 

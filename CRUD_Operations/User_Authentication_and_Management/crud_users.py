@@ -236,7 +236,8 @@ def get_all_users_filtered(search_query="", date_filter="All", custom_date="", d
     sql = """
         SELECT id AS user_id, Firstname AS first_name, MI AS middle_initial,
             Lastname AS last_name, username, Role AS role,
-            Contact_Number AS contact_number, Approved_By AS is_approved,
+            Contact_Number AS contact_number, COALESCE(Email, '') AS email,
+            Approved_By AS is_approved,
             created_at
         FROM users
     WHERE 1=1
@@ -450,7 +451,7 @@ def delete_user(user_id, requester_id=None):
                 pass
     
 # --- UPDATE: Edit User Information ---
-def update_user_info(user_id, first_name, middle_initial, last_name, username, role, contact_number):
+def update_user_info(user_id, first_name, middle_initial, last_name, username, role, contact_number, email=""):
     """
     Updates a user's details in MySQL without touching password.
     Backend Uniqueness Guard: username (BINARY case-sensitive) and contact_number must be unique across other accounts.
@@ -472,11 +473,11 @@ def update_user_info(user_id, first_name, middle_initial, last_name, username, r
 
         query = """
         UPDATE users
-        SET Firstname = %s, MI = %s, Lastname = %s, fullname = %s, username = %s, Role = %s, Contact_Number = %s
+        SET Firstname = %s, MI = %s, Lastname = %s, fullname = %s, username = %s, Role = %s, Contact_Number = %s, Email = %s
         WHERE id = %s;
         """
         fullname = f"{first_name} {last_name}".strip()
-        cursor.execute(query, (first_name, middle_initial, last_name, fullname, username, role, contact_number, user_id))
+        cursor.execute(query, (first_name, middle_initial, last_name, fullname, username, role, contact_number, email, user_id))
         conn.commit()
         if cursor.rowcount == 0:
             # No rows updated — user not found

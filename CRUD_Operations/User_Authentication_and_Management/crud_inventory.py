@@ -79,7 +79,9 @@ def get_inventory_summary(received_only=False):
     total_asset_value .. sum of (stock x unit price)
     low_stock_count .... 0 < stock <= effective reorder threshold
     out_of_stock_count . stock == 0
-    in_stock_count ..... stock > 0 (the other KPI card)
+    in_stock_count ..... stock > effective reorder threshold (the other KPI
+                         card), so In + Low + Out partition total_unique and
+                         the card agrees with the ledger's "In Stock" filter
 
     received_only=True counts ONLY products that entered through an approved
     IAR (a positive 'IAR' movement), because the Inventory page mirrors its
@@ -133,7 +135,7 @@ def get_inventory_summary(received_only=False):
                 out+=1
             elif 0 < stock <= reorder:
                 low+=1
-            if stock > 0:
+            else:
                 in_stock+=1
         return {
             "total_unique": total_unique,
@@ -270,31 +272,41 @@ def get_inventory_items(search_query="", category_filter="All", stock_status="Al
             else:
                 r['stock_status']="In Stock"
         # ---- Ledger aggregates (opt-in): Delivered / Withdrawn / Returned ----
-        # One grouped read over the SIGNED stock ledger, so the columns always
-        # reconcile with the Stock Movement modal and the dashboard charts.
-        # Reference types: IAR +, Withdrawal -, Return/Return-Unserviceable +.
+        # Delivered and Withdrawn read the SIGNED stock ledger (IAR +,
+        # Withdrawal -). Returned counts APPROVED return DOCUMENTS instead of
+        # movement sums: since 2026-12-08 a direct broken-equipment return
+        # WRITES OFF stock (movement 'Return-WriteOff', NEGATIVE change), so a
+        # ledger sum would net the column toward zero and make the count lie.
         if include_flow:
             cur.execute("""
                 SELECT sm.product_id,
                        SUM(CASE WHEN sm.reference_type = 'IAR' AND sm.quantity_change > 0
                                 THEN sm.quantity_change ELSE 0 END) AS delivered,
                        SUM(CASE WHEN sm.reference_type = 'Withdrawal' AND sm.quantity_change < 0
-                                THEN -sm.quantity_change ELSE 0 END) AS withdrawn,
-                       SUM(CASE WHEN sm.reference_type IN ('Return','Return-Unserviceable')
-                                THEN sm.quantity_change ELSE 0 END) AS returned,
-                       SUM(CASE WHEN sm.reference_type = 'Return-Unserviceable'
-                                THEN sm.quantity_change ELSE 0 END) AS returned_unserv
+                                THEN -sm.quantity_change ELSE 0 END) AS withdrawn
                 FROM stock_movements sm
                 GROUP BY sm.product_id
             """)
             flow = {int(f['product_id']): f for f in (cur.fetchall() or [])}
+            cur.execute("""
+                SELECT ri.product_id,
+                       SUM(ri.returned_quantity) AS returned,
+                       SUM(CASE WHEN ri.condition_status = 'Unserviceable'
+                                THEN ri.returned_quantity ELSE 0 END) AS returned_unserv
+                FROM return_items ri
+                JOIN `return` r ON r.return_id = ri.return_id
+                WHERE r.status = 'Approved' AND ri.product_id IS NOT NULL
+                GROUP BY ri.product_id
+            """)
+            returned_docs = {int(f['product_id']): f for f in (cur.fetchall() or [])}
             merged=[]
             for r in rows:
                 f = flow.get(int(r['product_id'])) or {}
+                rd = returned_docs.get(int(r['product_id'])) or {}
                 r['total_delivered'] = int(f.get('delivered') or 0)
                 r['total_withdrawn'] = int(f.get('withdrawn') or 0)
-                r['total_returned'] = int(f.get('returned') or 0)
-                r['returned_unserviceable'] = int(f.get('returned_unserv') or 0)
+                r['total_returned'] = int(rd.get('returned') or 0)
+                r['returned_unserviceable'] = int(rd.get('returned_unserv') or 0)
                 # CHANGE HERE: what an active flow filter keeps.
                 if flow_filter != "all" and r['total_%s' % flow_filter] <= 0:
                     continue
@@ -343,10 +355,12 @@ def _iso_date(value):
 def get_product_history(product_id):
     """Documents behind one product's Delivered / Withdrawn / Returned totals.
 
-    Reads the SAME signed `stock_movements` rows that feed the three Inventory
-    columns, joined back to the document that wrote them, so a tab's rows
-    always add up to the number that opened the window. Only ledger entries
-    appear: a Pending IAR / RIS / Return has not moved stock yet.
+    Delivered and Withdrawn read the signed `stock_movements` rows (joined back
+    to the IAR / RIS that wrote them). Returned reads APPROVED return
+    DOCUMENTS, because a direct broken-equipment return writes stock off with a
+    negative movement and cannot be summed like a restock. A tab's rows always
+    add up to the Inventory column that opened the window, and a Pending
+    document (which has moved no stock) appears in neither.
 
     Returns None when the product does not exist (the route answers 404) and
     an empty-history shape when it exists but has never moved.
@@ -398,25 +412,20 @@ def get_product_history(product_id):
             ORDER BY w.date_requested DESC, sm.movement_id DESC
         """, (pid,))
         withdrawn = cur.fetchall() or []
-        # ---- Returned: both conditions; the condition rides along ----
+        # ---- Returned: APPROVED return documents, one row per return line ----
+        # Document-based on purpose (2026-12-08): a direct broken-equipment
+        # return writes stock OFF ('Return-WriteOff', negative change), so a
+        # ledger read would either miss it or net it against restocks. Every
+        # tab total must equal the ledger column that opened the window.
         cur.execute("""
-            SELECT sm.movement_id, sm.reference_id AS doc_id,
+            SELECT r.return_id AS doc_id,
                    r.return_number AS number, r.date_returned AS rec_date,
-                   r.department AS party, ABS(sm.quantity_change) AS qty,
-                   r.status AS status,
-                   COALESCE(ri.condition_status,
-                            CASE WHEN sm.reference_type = 'Return'
-                                 THEN 'Serviceable' ELSE 'Unserviceable' END) AS condition_status
-            FROM stock_movements sm
-            JOIN `return` r ON r.return_id = sm.reference_id
-            LEFT JOIN return_items ri
-                   ON ri.return_id = sm.reference_id
-                  AND ri.product_id = sm.product_id
-                  AND ri.condition_status = (CASE WHEN sm.reference_type = 'Return'
-                                                  THEN 'Serviceable' ELSE 'Unserviceable' END)
-            WHERE sm.product_id = %s
-              AND sm.reference_type IN ('Return','Return-Unserviceable')
-            ORDER BY r.date_returned DESC, sm.movement_id DESC
+                   r.department AS party, ri.returned_quantity AS qty,
+                   r.status AS status, ri.condition_status
+            FROM return_items ri
+            JOIN `return` r ON r.return_id = ri.return_id
+            WHERE ri.product_id = %s AND r.status = 'Approved'
+            ORDER BY r.date_returned DESC, r.return_id DESC
         """, (pid,))
         returned = cur.fetchall() or []
         for rows in (delivered, withdrawn, returned):

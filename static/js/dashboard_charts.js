@@ -8,37 +8,37 @@
  * Draws (whichever ids exist on the page):
  *   #dashStockStatusChart  / #staffStockStatusChart  ... doughnut, stock state
  *   #dashFlowChart         / #staffFlowChart         ... bars, in vs out
- *   #dashCategoryChart     / #staffCategoryChart     ... bars, units per category
+ *
+ * The Category Breakdown card was removed on 2026-12-08, so this module no
+ * longer reads a `category` key - a bridge that still carries one is simply
+ * ignored.
  *
  * Bridge shape (identical on both sheets):
  *   { "stockStatus": { "labels": ["In Stock","Low Stock","Out of Stock"],
  *                      "values": [in, low, out] },
  *     "flow":        { "labels": [...],
  *                      "series": [{ "name": "Stock In",  "data": [...] },
- *                                 { "name": "Stock Out", "data": [...] }] },
- *     "category":    { "labels": [...], "values": [...] } }
+ *                                 { "name": "Stock Out", "data": [...] }] } }
  *
  * Every chart is guarded: no bridge, no Chart.js (vendored, offline), an empty
  * dataset or a missing canvas all return quietly and leave the server-rendered
  * empty state on screen. A dashboard must never die on a chart.
  * --------------------------------------------------------------------------
  * Palette note: the status ring reuses the exact colours the stock badges and
- * the Inventory page already teach (green / amber / red), and the category
- * bars use the product-catalogue purple, so a chart can never contradict the
- * card beside it.
+ * the Inventory page already teach (green / amber / red), so a chart can never
+ * contradict the table beside it.
  * --------------------------------------------------------------------------
  * FILE MAP (search these names to jump):
  *   isDark() / themePalette() ... dark-mode ink colours for the canvas.
  *   readBridge() ................ read the JSON the page embedded.
  *   renderYAxisRail() ........... the HTML y-axis drawn BESIDE the scroll box.
- *   drawStockStatus() / drawFlow() / drawCategory() ... one chart each.
+ *   drawStockStatus() / drawFlow() ... one chart each.
  *   settleCharts() .............. resize + repaint after the page settles.
  *   applyScrollWidth() .......... add the horizontal scroll when > 13 buckets.
  *
  * CHANGE HERE (the values most likely to be tuned):
  *   STOCK_IN / STOCK_LOW / STOCK_OUT ... the status ring colours.
  *   FLOW_IN / FLOW_OUT ................. the two Stock Flow bar colours.
- *   CAT_FILL / CAT_EDGE ................ the category bar colour.
  *   SCROLL_BUCKET_PX ................... how wide each period gets before the
  *                                        chart starts scrolling sideways (44 px).
  */
@@ -63,10 +63,6 @@
        not an error. */
     var FLOW_IN = { fill: 'rgba(46, 125, 50, 0.78)', edge: '#1B5E20' };
     var FLOW_OUT = { fill: 'rgba(83, 197, 241, 0.80)', edge: '#0277BD' };
-
-    /* CHANGE HERE: Category Breakdown bars - the product-catalogue purple. */
-    var CAT_FILL = 'rgba(106, 27, 154, 0.72)';
-    var CAT_EDGE = '#6A1B9A';
 
     /* --- theme-aware ink --------------------------------------------------
        A canvas cannot inherit CSS variables, so dark mode has to be answered
@@ -235,10 +231,9 @@
        40+. Squeezing those into a 70% column turns the axis into overlapping
        labels, so once a chart crosses the threshold we give the canvas a
        min-width and let `.chart-scroll-host` scroll it sideways instead.
-       Only charts marked `data-chart-scroll` opt in - the donut and the
-       Category Breakdown are never wrapped, so they keep resizing normally.
-       Below the threshold nothing is touched, so the common case is
-       byte-identical to before. */
+       Only charts marked `data-chart-scroll` opt in - the donut is never
+       wrapped, so it keeps resizing normally. Below the threshold nothing is
+       touched, so the common case is byte-identical to before. */
     /* CHANGE HERE: when the chart starts scrolling sideways.
        > SCROLL_MIN_BUCKETS (13) buckets -> scroll. Each bucket gets
        SCROLL_BUCKET_PX (44) px of width; the +64 is padding for the axis.
@@ -414,9 +409,35 @@
                             pointStyle: 'circle',
                             boxWidth: 9,
                             boxHeight: 9,
-                            padding: 14,
+                            padding: 12,
                             font: FONT,
-                            color: pal.ink
+                            color: pal.ink,
+                            /* The count sits IN the legend (owner request
+                               2026-12-08): "In Stock · 8" is readable at a
+                               glance, with the colour dot beside it, so nobody
+                               has to hover or click to learn the number. The
+                               real count is used even when the slice on screen
+                               is a padded ghost. */
+                            generateLabels: function () {
+                                return states.map(function (s, i) {
+                                    var tint = ghosted[i] ? STOCK_GHOST : s.color;
+                                    return {
+                                        text: s.label + ' \u00B7 ' + real[i],
+                                        fillStyle: tint,
+                                        strokeStyle: tint,
+                                        /* Chart.js draws legend text with the
+                                           ITEM's fontColor; a custom label that
+                                           omits it inherits the canvas default
+                                           (black), which vanished on the dark
+                                           card. Pal picks the theme ink. */
+                                        fontColor: pal.ink,
+                                        lineWidth: 0,
+                                        pointStyle: 'circle',
+                                        hidden: false,
+                                        index: i
+                                    };
+                                });
+                            }
                         }
                     },
                     dashDonutCentre: {
@@ -521,76 +542,6 @@
         }));
     }
 
-    /* ---- Category Breakdown: horizontal bars, units on hand per category ----
-       Horizontal because the categories are words: a vertical axis would have
-       to rotate or truncate them. No pinned rail and no scroll host - the
-       category list is short and the value axis sits at the bottom where it
-       cannot scroll away. */
-    function drawCategory(canvasId, cfg) {
-        var el = canvasOf(canvasId);
-        if (!el || !cfg || !cfg.labels || !cfg.labels.length) return;
-        var values = cfg.values || [];
-        if (!values.length) return;
-        var pal = themePalette();
-
-        register(new Chart(el, {
-            type: 'bar',
-            data: {
-                labels: cfg.labels,
-                datasets: [{
-                    label: 'Units',
-                    data: values,
-                    backgroundColor: CAT_FILL,
-                    borderColor: CAT_EDGE,
-                    borderWidth: 1,
-                    borderRadius: 4,
-                    borderSkipped: false,
-                    maxBarThickness: 26
-                }]
-            },
-            options: {
-                indexAxis: 'y',
-                responsive: true,
-                maintainAspectRatio: false,
-                animation: reducedMotion() ? false : { duration: 550 },
-                interaction: { mode: 'nearest', axis: 'y', intersect: false },
-                plugins: {
-                    legend: { display: false },
-                    tooltip: {
-                        backgroundColor: 'rgba(13,35,58,0.94)',
-                        titleFont: { family: FONT },
-                        bodyFont: { family: FONT },
-                        padding: 10,
-                        cornerRadius: 8,
-                        displayColors: false,
-                        callbacks: {
-                            label: function (ctx) {
-                                var n = Number(ctx.parsed.x) || 0;
-                                return n + (n === 1 ? ' unit' : ' units');
-                            }
-                        }
-                    }
-                },
-                /* `indexAxis: 'y'` swaps the roles: x is the value axis and y
-                   the category axis, so the hairlines belong on x and the
-                   category labels must never be auto-skipped. */
-                scales: {
-                    x: {
-                        beginAtZero: true,
-                        grid: { color: pal.grid, drawTicks: false },
-                        border: { display: false },
-                        ticks: { font: FONT, color: pal.tick, precision: 0 }
-                    },
-                    y: {
-                        grid: { display: false },
-                        border: { display: false },
-                        ticks: { font: FONT, color: pal.tick, autoSkip: false }
-                    }
-                }
-            }
-        }));
-    }
-
     /* One module, two sheets: each page renders only its own canvases (and only
        when it has data), so every lookup is by id and a missing one no-ops. */
     function firstCanvas(ids) {
@@ -609,10 +560,8 @@
         if (!cfg) return;
         var statusId = firstCanvas(['dashStockStatusChart', 'staffStockStatusChart']);
         var flowId = firstCanvas(['dashFlowChart', 'staffFlowChart']);
-        var catId = firstCanvas(['dashCategoryChart', 'staffCategoryChart']);
         if (statusId) drawStockStatus(statusId, cfg.stockStatus);
         if (flowId) drawFlow(flowId, cfg.flow);
-        if (catId) drawCategory(catId, cfg.category);
         armSettle();
     }
 

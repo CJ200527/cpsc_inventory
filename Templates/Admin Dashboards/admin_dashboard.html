@@ -5,12 +5,15 @@
    WHAT THIS PAGE DOES
      The Admin landing page, built around INVENTORY rather than paperwork
      (owner call 2026-11-14). Four rows:
-       Row 1: five Stock Health KPIs (tracked · in · low · out · asset value)
+       Row 1: the KPI grid (3 KPI rows of two module trios, 18 cards)
        Row 2: Low Stock Watchlist (what to buy next) + Stock Status donut
        Row 3: Stock In vs Out over time + Top 10 Items Used
-       Row 4: Category Breakdown + Recent Activity
-     Only Row 3 is period-bound ('sf' scope). Recent Activity keeps its own
-     filter ('act'), so the two never disturb each other.
+       Row 4: Recent Activity (full width)
+     Row 3 is period-bound: it rides the 'sf' scope inside its own Start / End
+     date boxes. Recent Activity keeps its own filter ('act'). The
+     per-category chart card, the Asset Value KPI and the three inventory
+     analytics cards (Runs Out Soon, Slow / Idle Stock, ABC Value Split) were
+     all REMOVED at the owner's request.
    
    WHERE THE DATA COMES FROM
      No AJAX: the route builds all the numbers and writes them into the JSON
@@ -20,18 +23,20 @@
      serves Admin and Staff.
    
    LOADS: css/admin_dashboard.css  ·  js/chart.umd.min.js (vendored, offline)
-          js/dashboard_charts.js  ·  js/filter-panel.js
+          js/dashboard_charts.js  ·  js/filter-panel.js (bell + activity funnel)
    
    CHANGE HERE
      - Which KPI cards appear -> _stock_kpi_cards() in App.py (one definition
        for both dashboards); their links -> the .metric-card <a> below.
-     - Chart colours -> STOCK_* / FLOW_* / CAT_* inside dashboard_charts.js.
+     - Chart colours -> STOCK_* / FLOW_* inside dashboard_charts.js.
      - Default period (This Year) -> DEFAULT_ADMIN_PERIOD in App.py.
+     - Start / End date validation -> _sf_date_range() in App.py.
    
    WATCH OUT
      - Never point Chart.js at a CDN; the demo machine is offline.
-     - The filter panel is placed by script as a direct child of the body. Do
-       not move it inside a card, or it will hide behind later content.
+     - The activity filter panel is placed by script as a direct child of the
+       body. Do not move it inside a card, or it will hide behind later
+       content.
      - Empty is the NORMAL state just after a clean slate: every panel has a
        deliberate empty state, never a broken-looking blank.
    ========================================================================= #}
@@ -54,7 +59,7 @@
     <title>CPSC Inventory - Modern Dashboard</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/action-icons.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/modals.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_dashboard.css') }}?v=5">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_dashboard.css') }}?v=12">
     <!-- GLASS PILOT (remove this line to revert to the flat theme) -->
     <link rel="preload" as="image" href="{{ url_for('static', filename='cpsc_bg.jpg') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/glass-theme.css') }}?v=5">
@@ -65,66 +70,6 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/dark-theme.css') }}?v=15">
 </head>
 <body>
-{% macro filter_panel(scope, sc, other_params, year_options) %}
-<!-- Chart Filters panel for the {{ scope | upper }} card: BODY LEVEL on purpose.
-     A panel nested in a card subtree inherits that card's stacking context
-     and can slice behind later content, so the panel lives at the end of
-     <body> and filter-panel.js places it under whichever funnel was clicked.
-     The OTHER card's values ride along as hidden fields (and as the Clear
-     target), so applying this card's filter never disturbs the other card. -->
-<form method="GET" action="{{ url_for('admin_dashboard') }}" class="filter-overlay-form">
-    <div class="filter-panel" id="chart_filter_panel_{{ scope }}">
-        <div class="filter-panel-head"><span class="filter-panel-title">Chart Filters</span><a class="filter-clear-link" href="{{ url_for('admin_dashboard', **other_params) }}">Clear</a></div>
-        {% for k, v in other_params.items() %}
-        <input type="hidden" name="{{ k }}" value="{{ v }}">
-        {% endfor %}
-        <div class="filter-group">
-            <div class="filter-group-title">Defaults</div>
-            <div class="filter-field">
-                <label for="{{ scope }}_chart_filter_input">Period</label>
-                <div class="fx21-field"><select id="{{ scope }}_chart_filter_input" name="{{ scope }}_chart_filter" class="effect-21" data-filter-period>
-                    <optgroup label="Range">
-                        <option value="All Time" {% if sc.chart_filter == 'All Time' %}selected{% endif %}>All Time</option>
-                        <option value="This Month" {% if sc.chart_filter == 'This Month' %}selected{% endif %}>This Month</option>
-                        <option value="This Year" {% if sc.chart_filter == 'This Year' %}selected{% endif %}>This Year</option>
-                        <option value="Last Year" {% if sc.chart_filter == 'Last Year' %}selected{% endif %}>Last Year</option>
-                    </optgroup>
-                    <optgroup label="Quarter">
-                        <option value="Q1" {% if sc.chart_filter == 'Q1' %}selected{% endif %}>Q1 · Jan - Mar</option>
-                        <option value="Q2" {% if sc.chart_filter == 'Q2' %}selected{% endif %}>Q2 · Apr - Jun</option>
-                        <option value="Q3" {% if sc.chart_filter == 'Q3' %}selected{% endif %}>Q3 · Jul - Sep</option>
-                        <option value="Q4" {% if sc.chart_filter == 'Q4' %}selected{% endif %}>Q4 · Oct - Dec</option>
-                    </optgroup>
-                    <optgroup label="Month">
-                        {% for m in ['January','February','March','April','May','June','July','August','September','October','November','December'] %}
-                        <option value="{{ m }}" data-is-month="1" {% if sc.chart_filter == m %}selected{% endif %}>{{ m }}</option>
-                        {% endfor %}
-                    </optgroup>
-                </select><span class="focus-border"><i></i></span></div>
-            </div>
-            <div class="filter-field">
-                <label for="{{ scope }}_filter_year_input">Year</label>
-                <div class="fx21-field"><input type="number" id="{{ scope }}_filter_year_input" name="{{ scope }}_filter_year" class="effect-21" min="{{ year_options[-1] if year_options else 2000 }}" max="{{ year_options[0] if year_options else 2026 }}" placeholder="e.g. 2025" value="{{ sc.filter_year }}"><span class="focus-border"><i></i></span></div>
-            </div>
-            <div class="filter-field" data-week-field>
-                <label for="{{ scope }}_filter_week_input">Week</label>
-                <div class="fx21-field"><select id="{{ scope }}_filter_week_input" name="{{ scope }}_filter_week" class="effect-21" data-filter-week>
-                    <option value="0" {% if sc.filter_week == 0 %}selected{% endif %}>Whole month</option>
-                    <option value="1" {% if sc.filter_week == 1 %}selected{% endif %}>1st Week</option>
-                    <option value="2" {% if sc.filter_week == 2 %}selected{% endif %}>2nd Week</option>
-                    <option value="3" {% if sc.filter_week == 3 %}selected{% endif %}>3rd Week</option>
-                    <option value="4" {% if sc.filter_week == 4 %}selected{% endif %}>4th Week</option>
-                </select><span class="focus-border"><i></i></span></div>
-            </div>
-        </div>
-        <div class="filter-actions">
-            <button type="button" class="btn-modal-cancel" data-filter-cancel>Cancel</button>
-            <button type="submit" class="btn-modal-save btn-confirm-go">Apply Filters</button>
-        </div>
-    </div>
-</form>
-{% endmacro %}
-
 {% macro activity_filter_panel(act, other_params) %}
 <!-- Recent Activity's own filter (owner call 2026-11-03). BODY LEVEL for the
      same stacking-context reason as the chart panel: a panel inside a card
@@ -187,8 +132,7 @@
                 </div>
             </div>
             <div style="padding: 22px 28px; display: flex; flex-direction: column; gap: 20px; flex:1; overflow:hidden;">
-                <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 18px;">
-                    <div class="skeleton-block" style="height: 125px; border-radius: 12px;"></div>
+                <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px;">
                     <div class="skeleton-block" style="height: 125px; border-radius: 12px;"></div>
                     <div class="skeleton-block" style="height: 125px; border-radius: 12px;"></div>
                     <div class="skeleton-block" style="height: 125px; border-radius: 12px;"></div>
@@ -223,6 +167,28 @@
         {% endif %}
     {% endwith %}
 </div>
+
+    <!-- Dashboard KPI peek pop-up (body level: never inside a card subtree,
+         which the cascade animation transforms). Opened by dashboard_kpi.js
+         from any KPI card button; own class names because this shell's sheet
+         owns every rule. Close = footer button, Escape or the backdrop. -->
+    <div id="kpi-peek-overlay" class="kpi-peek-overlay" aria-hidden="true">
+        <div class="kpi-peek-box" role="dialog" aria-modal="true" aria-labelledby="kpi-peek-title">
+            <div class="kpi-peek-head">
+                <div>
+                    <h3 id="kpi-peek-title">Records</h3>
+                    <p id="kpi-peek-sub" class="kpi-peek-sub"></p>
+                </div>
+            </div>
+            <div id="kpi-peek-body" class="kpi-peek-body">
+                <div class="kpi-peek-state">Loading records…</div>
+            </div>
+            <div class="kpi-peek-foot">
+                <button type="button" class="btn-modal-cancel" id="kpi-peek-close">Close</button>
+                <a href="#" class="btn-modal-save btn-confirm-go" id="kpi-peek-go">Go to module</a>
+            </div>
+        </div>
+    </div>
 
     <!-- ==========================================
        LEFT SIDEBAR NAVIGATION (outside the animated wrapper so it never
@@ -312,27 +278,39 @@
         {# ---- PAGE BODY: everything below sits in this scroll container ---- #}
         <div class="dashboard-container">
 
-            <!-- ROW 1: Stock Health KPI Cards (5-Column Grid).
-                 Cards come from _stock_kpi_cards() in App.py so the Admin and
-                 Staff sheets cannot drift; each one drills into the Inventory
-                 ledger pre-filtered by stock status (the two value-only cards
-                 open the unfiltered ledger - an empty status would show zero). -->
-            <section class="dashboard-card-container transparent-section">
-                <div class="cards-grid">
-                    {% for c in stock_kpis %}
-                    <a href="{{ url_for('admin_inventory_dashboard', stock_status=c.stock_status) if c.stock_status else url_for('admin_inventory_dashboard') }}" class="metric-card" style="text-decoration:none;color:inherit;cursor:pointer;" title="{{ c.sub }}">
-                        <div class="metric-main">
-                            <div class="metric-icon-box"><span class="metric-badge badge-{{ c.tone }}"><svg class="kpi-icon" aria-hidden="true"><use href="#{{ c.icon }}"/></svg></span></div>
-                            <div class="metric-text">
-                                <div class="metric-title">{{ c.label }}</div>
-                                <div class="metric-value{% if c.key == 'asset' %} asset-value{% endif %}">{{ c.value }}</div>
+            <!-- ROW 1: three KPI rows, each holding two labelled trios
+                 (owner layout 2026-12-08). Rows, trio labels, icons and
+                 counts come from _dashboard_kpi_sections() in App.py, so
+                 the Admin and Staff sheets render one definition. Every
+                 card is a BUTTON: it opens a pop-up of its bucket's records
+                 (dashboard_kpi.js -> GET /dashboard/kpi-peek) with a footer
+                 link into the module pre-filtered the same way. Analytics
+                 stay below these rows. -->
+            <div class="kpi-rows">
+            {% for row in kpi_rows %}
+            <div class="kpi-row">
+                {% for sec in row %}
+                <div class="kpi-group">
+                    <h2 class="kpi-group-title">{{ sec.title }}</h2>
+                    <div class="cards-grid">
+                        {% for c in sec.cards %}
+                        <button type="button" class="metric-card kpi-card-btn" data-kpi-kind="{{ sec.key }}" data-kpi-bucket="{{ c.bucket }}" data-kpi-title="{{ c.label }}" title="{{ c.sub }}">
+                            <div class="metric-main">
+                                <div class="metric-icon-box"><span class="metric-badge badge-{{ c.tone }}"><svg class="kpi-icon" aria-hidden="true"><use href="#{{ c.icon }}"/></svg></span></div>
+                                <div class="metric-text">
+                                    <div class="metric-title">{{ c.label }}</div>
+                                    <div class="metric-value">{{ c.value }}</div>
+                                </div>
                             </div>
-                        </div>
-                        <div class="metric-sub">{{ c.sub }}</div>
-                    </a>
-                    {% endfor %}
+                            <div class="metric-sub">{{ c.sub }}</div>
+                        </button>
+                        {% endfor %}
+                    </div>
                 </div>
-            </section>
+                {% endfor %}
+            </div>
+            {% endfor %}
+            </div>
 
             <!-- ROW 2: Low Stock Watchlist (70) + Stock Status donut (30) -->
             <section class="dashboard-card-container transparent-section">
@@ -398,17 +376,33 @@
             <!-- ROW 3: Stock In vs Out (70) + Top 10 Items Used (30) -->
             <section class="dashboard-card-container transparent-section">
                 {# ---- ANALYTICS: charts are drawn from the JSON bridge near the bottom of
-                     this file; the Stock Flow card owns the page's only chart funnel.
-                     Top 10 rides on it - it has no funnel of its own, so its pill
-                     names the window that actually produced the ranking. ---- #}
+                     this file. The Stock Flow card's window is set by its own
+                     Start / End date boxes (the funnel pop-out was replaced on
+                     2026-12-08). Top 10 rides on that window - it has no picker
+                     of its own, so its pill names the window that produced the
+                     ranking. ---- #}
                 <div class="analytics-grid analytics-70-30">
                     <div class="chart-box">
-                        <div class="card-header">
+                        <div class="card-header flow-card-header">
                             <h3>Stock In vs Out</h3>
-                            <div class="card-header-side">
-                                <button type="button" class="btn-action btn-view filter-btn card-filter-btn" data-filter-trigger aria-controls="chart_filter_panel_sf" title="Chart Filters" aria-expanded="false" aria-label="Chart Filters"><svg class="act-icon" aria-hidden="true"><use href="#i-filter"/></svg>{% if sf_scope.count %}<span class="filter-count">{{ sf_scope.count }}</span>{% endif %}</button>
+                            <form method="GET" action="{{ url_for('admin_dashboard') }}" class="flow-range" aria-label="Stock flow date range">
+                                {% for k, v in sf_keep_params.items() %}
+                                <input type="hidden" name="{{ k }}" value="{{ v }}">
+                                {% endfor %}
                                 <span class="card-count" title="{{ sf_scope.label }}">{{ sf_scope.label }}</span>
-                            </div>
+                                <div class="flow-range-field">
+                                    <label for="sf_start_input">Start date</label>
+                                    <input type="date" id="sf_start_input" name="sf_start" class="flow-date" max="{{ sf_scope.max_date }}" value="{{ sf_scope.start_raw }}">
+                                </div>
+                                <div class="flow-range-field">
+                                    <label for="sf_end_input">End date</label>
+                                    <input type="date" id="sf_end_input" name="sf_end" class="flow-date" max="{{ sf_scope.max_date }}" value="{{ sf_scope.end_raw }}">
+                                </div>
+                                <button type="submit" class="flow-range-go">Apply</button>
+                                {% if sf_scope.is_custom %}
+                                <a class="flow-range-clear" href="{{ url_for('admin_dashboard', **sf_keep_params) }}">Clear</a>
+                                {% endif %}
+                            </form>
                         </div>
                         <div class="chart-plot">
                             <div class="y-axis-rail" data-yaxis-for="dashFlowChart" aria-hidden="true"></div>
@@ -429,8 +423,8 @@
                         <div class="chart-legend" data-legend-for="dashFlowChart"></div>
                     </div>
 
-                    <div class="chart-box">
-                        <div class="card-header">
+                    <div class="chart-box top10-box">
+                        <div class="card-header top10-header">
                             <h3>Top 10 Items Used</h3>
                             <div class="card-header-side">
                                 <span class="card-count" title="Filtered by the Stock Flow filter">{{ sf_scope.label }}</span>
@@ -460,74 +454,50 @@
                 </div>
             </section>
 
-            <!-- ROW 4: Category Breakdown (50) + Recent Activity (50).
-                 transparent-section, like every row above: without it this row
-                 alone keeps the white .dashboard-card-container frame and
-                 wraps BOTH panels in one big rectangle. -->
+            <!-- ROW 4: Recent Activity (full width).
+                 The per-category chart card was removed 2026-12-08 (owner
+                 request), so this row is one card, not a 50-50 pair. -->
             <section class="dashboard-card-container transparent-section">
-                <div class="analytics-grid analytics-50-50">
-                    <div class="chart-box">
-                        <div class="card-header">
-                            <h3>Category Breakdown</h3>
-                            <div class="card-header-side">
-                                <span class="card-count" title="Categories holding stock">{{ category_total }} categories</span>
-                                <a href="{{ url_for('admin_products') }}" class="card-link">View Catalog →</a>
-                            </div>
+                <div class="chart-box">
+                    <div class="card-header">
+                        <h3>Recent Activity</h3>
+                        <div class="card-header-side">
+                            <button type="button" class="btn-action btn-view filter-btn card-filter-btn" data-filter-trigger aria-controls="activity_filter_panel" title="Activity Filters" aria-expanded="false" aria-label="Activity Filters"><svg class="act-icon" aria-hidden="true"><use href="#i-filter"/></svg>{% if act_scope.count %}<span class="filter-count">{{ act_scope.count }}</span>{% endif %}</button>
+                            <span class="card-count" title="{{ act_scope.label }}{% if act_scope.type != 'all' %} · {{ act_scope.type_label }}{% endif %}">{{ act_scope.label }}{% if act_scope.type != 'all' %} · {{ act_scope.type_label }}{% endif %}{% if system_activity %} · {{ system_activity | length }}{% endif %}</span>
                         </div>
-                        {% if category_rows %}
-                        <div class="chart-canvas-wrap">
-                            <canvas id="dashCategoryChart"></canvas>
-                        </div>
-                        {% else %}
-                        <div class="chart-empty">
-                            <svg class="act-icon empty-icon" aria-hidden="true"><use href="#i-empty"/></svg>
-                            <p>No active products yet.</p>
-                            <span class="empty-hint">Add products under Product to see the category split.</span>
-                        </div>
-                        {% endif %}
                     </div>
-
-                    <div class="chart-box">
-                        <div class="card-header">
-                            <h3>Recent Activity</h3>
-                            <div class="card-header-side">
-                                <button type="button" class="btn-action btn-view filter-btn card-filter-btn" data-filter-trigger aria-controls="activity_filter_panel" title="Activity Filters" aria-expanded="false" aria-label="Activity Filters"><svg class="act-icon" aria-hidden="true"><use href="#i-filter"/></svg>{% if act_scope.count %}<span class="filter-count">{{ act_scope.count }}</span>{% endif %}</button>
-                                <span class="card-count" title="{{ act_scope.label }}{% if act_scope.type != 'all' %} · {{ act_scope.type_label }}{% endif %}">{{ act_scope.label }}{% if act_scope.type != 'all' %} · {{ act_scope.type_label }}{% endif %}{% if system_activity %} · {{ system_activity | length }}{% endif %}</span>
-                            </div>
-                        </div>
-                        {% if system_activity %}
-                        <div class="scroll-panel">
-                            <table class="data-table activity-table">
-                                <thead>
-                                    <tr>
-                                        <th>Time</th>
-                                        <th>User</th>
-                                        <th>Action</th>
-                                        <th>Reference</th>
-                                        <th>Status</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {% for e in system_activity %}
-                                    <tr class="activity-row" onclick="window.location.href='{{ e.url }}'">
-                                        <td class="act-time">{{ e.date }}</td>
-                                        <td>{{ e.user }}</td>
-                                        <td>{{ e.action }}</td>
-                                        <td class="ref-cell">{{ e.ref }}</td>
-                                        <td><span class="status-badge status-{{ e.status | lower }}">{{ e.status }}</span></td>
-                                    </tr>
-                                    {% endfor %}
-                                </tbody>
-                            </table>
-                        </div>
-                        {% else %}
-                        <div class="chart-empty chart-empty-tall">
-                            <svg class="act-icon empty-icon" aria-hidden="true"><use href="#i-clock"/></svg>
-                            <p>No activity in this view.</p>
-                            <span class="empty-hint">{% if act_scope.count %}Nothing matches the current activity filter — Clear it to see everything.{% else %}Anything created today lands here — resets tomorrow.{% endif %}</span>
-                        </div>
-                        {% endif %}
+                    {% if system_activity %}
+                    <div class="scroll-panel">
+                        <table class="data-table activity-table">
+                            <thead>
+                                <tr>
+                                    <th>Time</th>
+                                    <th>User</th>
+                                    <th>Action</th>
+                                    <th>Reference</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for e in system_activity %}
+                                <tr class="activity-row" onclick="window.location.href='{{ e.url }}'">
+                                    <td class="act-time">{{ e.date }}</td>
+                                    <td>{{ e.user }}</td>
+                                    <td>{{ e.action }}</td>
+                                    <td class="ref-cell">{{ e.ref }}</td>
+                                    <td><span class="status-badge status-{{ e.status | lower }}">{{ e.status }}</span></td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
                     </div>
+                    {% else %}
+                    <div class="chart-empty chart-empty-tall">
+                        <svg class="act-icon empty-icon" aria-hidden="true"><use href="#i-clock"/></svg>
+                        <p>No activity in this view.</p>
+                        <span class="empty-hint">{% if act_scope.count %}Nothing matches the current activity filter — Clear it to see everything.{% else %}Anything created today lands here — resets tomorrow.{% endif %}</span>
+                    </div>
+                    {% endif %}
                 </div>
             </section>
 
@@ -538,17 +508,16 @@
 
     <!-- Skeleton Screen Transition (Modular - disable via SKELETON_ENABLED=false) + Progressive Cascade Unveil -->
 
-    <script src="{{ url_for('static', filename='js/ui_helpers.js') }}?v=4"></script>
+    <script src="{{ url_for('static', filename='js/ui_helpers.js') }}?v=6"></script>
     <!-- Chart.js is VENDORED LOCALLY (static/js/chart.umd.min.js, v4.4.1, MIT).
      It must never point at a CDN: the demo machine has no reliable
      internet, and a missing library would leave the analytics blank. -->
     <script src="{{ url_for('static', filename='js/chart.umd.min.js') }}?v=1"></script>
-    <!-- Chart data bridge. Kept out of an inline script block so
+     <!-- Chart data bridge. Kept out of an inline script block so
          dashboard_charts.js is the only place chart logic lives; that same file
          draws the Staff dashboard from the SAME payload shape.
-         stockStatus -> donut (three real states, never "other");
-         flow        -> grouped bars, positive units in vs negative units out;
-         category    -> horizontal bars of units ON HAND per category. -->
+         stockStatus -> doughnut (three real states, never "other");
+         flow        -> grouped bars, positive units in vs negative units out. -->
     <script type="application/json" id="dash-chart-data">{{ {
         'stockStatus': {
             'labels': ['In Stock', 'Low Stock', 'Out of Stock'],
@@ -564,18 +533,14 @@
                 {'name': 'Stock In',  'data': flow_in | default([])},
                 {'name': 'Stock Out', 'data': flow_out | default([])}
             ]
-        },
-        'category': {
-            'labels': category_rows | map(attribute='category') | list,
-            'values': category_rows | map(attribute='units') | list
         }
     } | tojson }}</script>
-{{ filter_panel('sf', sf_scope, act_scope.params, year_options) }}
-{{ activity_filter_panel(act_scope, sf_scope.params) }}
+{{ activity_filter_panel(act_scope, panel_extra_params) }}
 
 
-    <script src="{{ url_for('static', filename='js/dashboard_charts.js') }}?v=8"></script>
+    <script src="{{ url_for('static', filename='js/dashboard_charts.js') }}?v=10"></script>
     <script src="{{ url_for('static', filename='js/filter-panel.js') }}?v=5"></script>
+    <script src="{{ url_for('static', filename='js/dashboard_kpi.js') }}?v=1"></script>
 
 
 

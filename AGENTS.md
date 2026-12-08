@@ -38,7 +38,609 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 
 ---
 
-> **START HERE (2026-12-08, latest — the STRENGTH METER IS BACK, the RESET
+> **START HERE (2026-12-08, latest — RETURN NOW CONNECTS TO INVENTORY:
+> Equipment only, always Pending, and an approved BROKEN slip prepares the
+> write-off).** Instructor rule relayed by the owner: a delivered printer is
+> USED directly (not withdrawn) and, when broken, RETURNED to the supply
+> office — so the RIS link and Tools are gone, and the Return module feeds the
+> Inventory ledger instead of Withdraw. Implemented on owner approval ("nice
+> now implement it"), including his caution "there are also changes in return
+> edit so keep an eye on the related functions". Nothing committed or pushed.
+> - **The new stock maths, direct slips only (`withdraw_id IS NULL`):**
+>   create + Pending (always — the auto-approve of Unserviceable is GONE) →
+>   Admin approve: **Serviceable = no stock change** ("the equipment was
+>   never withdrawn"; the flash says "Serviceable items recorded; inventory
+>   unchanged."), **Unserviceable = deduct the quantity**, one
+>   `stock_movements` row `reference_type='Return-WriteOff'` with a NEGATIVE
+>   change. Approval re-reads the product `FOR UPDATE`, refuses
+>   "Only N of '…' are in inventory…" ("Reject or edit the slip first."), then
+>   `UPDATE products SET current_stock = current_stock - qty`. **Legacy
+>   RIS-linked slips keep the old restock** (+qty, `Return` /
+>   `Return-Unserviceable`) — history stays readable, no data rewritten.
+> - **Only Equipment is returnable.** `get_return_products()` joins products
+>   to a positive `'IAR'` movement (`sm.reference_type = 'IAR' AND
+>   sm.quantity_change > 0`), filters `WHERE p.is_active = 1 AND
+>   p.category = 'Equipment'`, and emits `pending_qty` (other Pending DIRECT
+>   slips) plus `max_returnable = current_stock − pending_qty`, skipping rows
+>   at ≤ 0. The picker can therefore never offer what is not in the building,
+>   and two Pending slips cannot promise the same unit twice.
+> - **The create modal's header is an "Item Name" picker, not a Withdraw
+>   Number.** `#return-item-search` + `#return-item-dropdown-list` replace the
+>   RIS dropdown (no `name="withdraw_id"` is posted any more); options come
+>   from the server-rendered bridge `<select id="return-product-select">`
+>   carrying `data-name/-unit/-cat/-specs/-stock`, and picking one adds the
+>   line with `qty.max = max_returnable`. Typing filters; already-picked items
+>   leave the list. The edit sheet keeps a **"Ref RIS (legacy)"** read-only box
+>   so an old slip still shows which RIS it came from.
+> - **Edit respects the claim.** `update_return` stays Pending-only, refuses
+>   adding/removing lines, and re-checks each quantity against
+>   `current_stock − SUM(other Pending direct slips)` with
+>   `r.return_id != %s` (the slip's own claim excluded). Over-cap create/edit
+>   refuses with the same "… available in inventory." wording; the crafted
+>   non-Equipment product is refused server-side.
+> - **Every count of "returned" now means APPROVED return DOCUMENTS, not
+>   movement sums.** The Inventory Returned column, the Product History
+>   Returned tab and `GET /inventory/product-history/<id>` all read approved
+>   `return_items`; `dev/maintenance/VERIFY_Product_History.py` FLOW_SQL was
+>   rewritten to the same document-based join so the verifier, the ledger and
+>   the window agree.
+> - **Print** states the new semantics: a direct slip prints "are written
+>   off" (broken) or "no inventory quantity changed." (serviceable), a linked
+>   slip keeps its RIS line; `class="cond-note"` sits under the condition.
+> - **Files:** `CRUD_Operations/User_Authentication_and_Management/
+>   crud_returns.py` (picker, create/update caps, approve rewrite),
+>   `App.py` (both dashboards pass `available_products`, print branches),
+>   both return sheets, `admin_return_logic.js` / `staff_return_logic.js`
+>   (**`?v=2`**), `return_print.html`.
+> - **Guards:** NEW `dev/tests/test_returns.py` (**44**): the picker SQL
+>   (Equipment + IAR + Pending subtraction), no auto-approve, the approval
+>   ORDER (lock → check → deduct → write-off row), the legacy restock slice,
+>   the edit cap excluding its own claim, route wiring, the sheet's Item Name
+>   picker (and the absent Withdraw Number), the ES5-free scripts' payload
+>   names, and the print notes. **Suite is 858 tests.**
+> - **Verified 2026-12-08:** `python -m unittest discover -s dev/tests` →
+>   **858 OK**; a self-cleaning live probe (throwaway slips, baseline
+>   counts/stock restored in `finally`) proved: rooms 40 → 38 → 37 as Pending
+>   slips claim stock, Serviceable approval changes nothing, Unserviceable
+>   approval deducts exactly qty with ONE negative `Return-WriteOff`
+>   movement, over-cap create/edit + crafted non-Equipment refused, replayed
+>   approval refused, delete is Pending-only; final state `return` 0,
+>   `return_items` 0, `Return-WriteOff` 0, Laptop stock 40 — the live
+>   database is exactly as found. A saved-page **headless-Edge** walk of the
+>   modal scored 10/10: 3 options all `Equipment`, Laptop max 40, picking adds
+>   one typed row with `max="40"`, an over-cap quantity trips
+>   "Exceeds available stock 40", and the picked item leaves the header list.
+> - **Status: NOT committed or pushed.**
+
+---
+
+> **START HERE (2026-12-08, latest — THE THREE INVENTORY ANALYTICS ARE
+> REVERTED at the owner's request, and the demo SEED stays planted).** The
+> Runs Out Soon / Slow-idle / ABC round was built and then CANCELLED: "ive
+> stopped the development because i already see what it is … revert back the
+> change, make sure nothing is left, i guess i have to resort to the Stock in
+> and out and top 10 and recent activity". Fully removed from BOTH sheets —
+> no dead helper, no orphan markup/CSS, no leftover bridge key, no JS drawer,
+> no stale test. Nothing committed or pushed.
+> - **Layout, both roles:** three KPI rows of two labelled trios (18 peek
+>   cards) → **Low Stock Watchlist + Stock Status ring** →
+>   **Stock In vs Out (its own `sf` Start/End date boxes) + Top 10 Items
+>   Used** → **Recent Activity (Admin, full width)** / **My Recent Activity
+>   (Staff)**. That is the whole page.
+> - **Removed, and must NOT come back:** the `ia` scope and its
+>   `ia_start`/`ia_end` args, `IA_DEFAULT_DAYS`, `ia_keep_params`,
+>   `_ia_date_range`, `_withdrawal_usage`, `_stock_coverage_items`,
+>   `_slow_moving_items`, `_abc_value_split`, `drawAbc()`, the
+>   `.card-footnote` / `.idle-never` CSS, the `abc` bridge key, and
+>   `dev/tests/test_inventory_analytics.py` (45 tests, deleted).
+> - **Bridge is back to TWO keys:** `#dash-chart-data` carries only
+>   `stockStatus` and `flow`. `transparent-section` is **3 source occurrences**
+>   per sheet (watchlist/ring, sf/top10, activity) — a fourth means an
+>   analytics row crept back.
+> - **Scopes:** Admin merges `panel_extra_params = dict(sf_scope["params"])`
+>   and `sf_keep_params = dict(act_scope["params"])`; Staff has ONE chart
+>   scope and passes `sf_keep_params = {}`. Jinja allows one `**` per
+>   `url_for`.
+> - **Chrome:** `dashboard_charts.js` **`?v=10`** on both sheets,
+>   `admin_dashboard.css` **`?v=12`**, `staff_dashboard.css` **`?v=10`**. Page
+>   sheets pure LF, templates pure CRLF.
+> - **Suite is 812 tests.**
+> - **THE SEED IS STILL PLANTED (2026-12-08, owner-authorized) and the SEED
+>   also had to be repaired to walk the DR → IAR chain** (Option B made the
+>   old one illegal). `dev/maintenance/SEED_Dashboard_Demo_Data.py` now, per
+>   fully approved PR: `create_delivery_receipt(...)` first (full ordered
+>   qty), `create_delivery(..., delivery_id=dr_id)` second, then
+>   `mark_delivery_receipt_received(dr_id)` — an IAR without a DR is refused
+>   server-side. `dr_year_seq` is seeded from the live `delivery_number`s so
+>   backdated labels stay date-consistent; every 3rd IAR accepts 100%
+>   (Complete) and the rest 90% (a Partial verdict), every 4th IAR stays
+>   Pending — so the DR and IAR KPI cards show multiple colours. The return
+>   block uses a tolerant `res[0]`/`res[1]` unpack (`create_return` returns
+>   THREE values on success, TWO on refusal). ⚠ `delivery_items` and
+>   `delivery` are in the SEED `PK` watermark map AND in the UNSEED
+>   `PK`/`ORDER` (`delivery_items` first; `iar` before `delivery` because
+>   `fk_iar_delivery` is ON DELETE RESTRICT). A seed without those watermarks
+>   cannot be rolled back. Seeded: 84 PRs · 24 delivery receipts · 24 IARs ·
+>   48 withdrawals · 24 returns · 133 backdated movements across 24 months
+>   (Jan 2025 → Dec 2026), no demo users. Backup:
+>   `dev/maintenance/backups/pre_demo_seed_2026-12-08.sql`.
+> - **⚠ UNSEED BEFORE THE REAL DEMO/DEFENSE:**
+>   `python dev/maintenance/UNSEED_Dashboard_Demo_Data.py`. The live database
+>   is the owner's final-submission data; the demo history is planted on top
+>   and must come back off.
+> - **Verified 2026-12-08 (after the revert):** suite **812 OK**; a signed-in
+>   HTTP probe over BOTH roles **0 failures** — 3 `<section>`, 3
+>   `transparent-section`, none of the analytics identifiers present, bridge
+>   keys exactly `["flow","stockStatus"]`, watchlist + Stock In vs Out +
+>   Top 10 + `sf_start`/`sf_end` + the activity card all still there, and the
+>   served assets read `admin_dashboard.css?v=12`, `staff_dashboard.css?v=10`,
+>   `dashboard_charts.js?v=10`. ⚠ The first probe run showed the OLD Admin
+>   page (52,932 bytes, `abc` present) because a stale `python App.py` from
+>   20:10 — started before the template edits — still owned port 5000 and
+>   served its cached Jinja template. It was killed by PID and ONE fresh
+>   server (20:46) was started before the probe passed. A stale listener
+>   looks exactly like a failed revert; check process CreationDate against
+>   the file mtime first.
+> - **Status: NOT committed or pushed.** `/login` answers 200 on the fresh
+>   detached server.
+
+---
+
+> **START HERE (2026-12-08, latest — EVERY KPI CARD IS THE SAME SIZE AT EVERY
+> LAPTOP WIDTH, and the cards are back on the OWNER'S `.metric-card` anatomy
+> (the "team mate" label/number/caption + icon grid is REVERTED).** Owner
+> screenshot at 100% zoom: "the sizes are not the same even i reduce it to 90 …
+> revert it chat maybe my design will make the KPI same size width and length
+> to all screen sizes for laptop". Shipped on BOTH dashboards; nothing
+> committed or pushed.
+> - **Anatomy reverted to the original, dashboard-scoped only.** The
+>   `grid-template-areas: "title icon" "value icon" "sub sub"` block, the
+>   `display: contents` pair and every `grid-area`/`justify-self` rule are
+>   DELETED from both page sheets. A KPI card is again: `.metric-main` flex row
+>   (icon badge beside title+value, centred) + `.metric-sub` caption, with the
+>   base `.metric-card` look (white, 12px radius, column flex,
+>   `justify-content: space-between`). Nothing else that reuses `.metric-card`
+>   (inventory, report registers) was touched.
+> - **The equal-size mechanism is ONE shared grid, not a height guess.** Both
+>   templates wrap the KPI loop in a single
+>   `<div class="kpi-rows">` (exactly one per document, opening before
+>   `{% for row in kpi_rows %}` and closing after its `{% endfor %}`), and both
+>   page sheets carry `.kpi-rows { display: grid; grid-auto-rows: 1fr;
+>   gap: 18px 0; }`. Every one of the three lines therefore takes the height of
+>   the tallest line. Inside a line: `.kpi-group` is a flex column,
+>   `.kpi-group .cards-grid { flex: 1 1 auto; }` and
+>   `button.metric-card.kpi-card-btn { height: 100%; }` stretch every card.
+>   A `min-height` guess was rejected — at narrower 3-column widths a card
+>   grows past it and the rows drift apart again.
+> - **Within a row the NUMBER cannot shift.** `.metric-title` is
+>   `display: flex; align-items: center; justify-content: center;
+>   min-height: 3.15em` (≈36.2px at 11.5px = the measured TWO wrapped title
+>   lines), so "OUT OF STOCK" / "AWAITING PROCUREMENT" cannot push their
+>   value/caption down relative to a one-line neighbour. The old 2.7em reserve
+>   was shorter than two real lines — that was the internal-misalignment bug.
+> - **The caption reserve was DELETED, not kept.** The earlier
+>   `button.metric-card.kpi-card-btn .metric-sub { min-height: 2.9em; }` block
+>   added dead space and equalised nothing (captions are bottom-anchored by
+>   `space-between`, which is the owner's design). Caption tops may differ
+>   within a row when a caption wraps; their BOTTOM edges align.
+> - **Chrome:** `admin_dashboard.css` **`?v=12`**, `staff_dashboard.css`
+>   **`?v=10`** (page sheets only; layout-only rules, token-free colours, so
+>   `dark-theme.css` needed no edit).
+> - **Guards:** `dev/tests/test_dashboard_kpis.py` pins the single
+>   `<div class="kpi-rows">` per sheet, `grid-auto-rows: 1fr`, the flex/stretch
+>   trio, `min-height: 3.15em`, the ABSENCE of the caption reserve, and the
+>   anatomy-absent strings (`grid-template-areas`,
+>   `grid-template-columns: minmax(0, 1fr) auto`, `display: contents`,
+>   `grid-area:`); `SHEETS` now expects `?v=12` / `?v=10`.
+>   **Suite is 812 tests.**
+> - **Verified 2026-12-08:** suite **812 OK**; a signed-in HTTP probe (Admin
+>   and Staff) confirmed both sheets serve their new CSS versions, exactly one
+>   `.kpi-rows`, 3 `.kpi-row`, 6 `.kpi-group`, 18 `kpi-card-btn`, the six trio
+>   titles, and the new CSS rules with no anatomy strings; headless Edge at
+>   **1280 / 1440 / 1920** on BOTH sheets measured ONE height for all 18 cards
+>   per width (**184.2 / 172.2 / 160.2 px**), every row's value tops identical,
+>   `gridTemplateAreas: none`, `display: flex`, zero page overflow.
+> - **Status: NOT committed or pushed.** The server was restarted after the
+>   template edits (`/login` answers 200); the suite's startup-script tests
+>   stop the listener, so start it again after any suite run.
+
+---
+
+> **START HERE (2026-12-08 — THE DASHBOARD KPI STRIP IS THREE ROWS OF
+> TWO TRIOS, each trio under its own small spanning label; the six labelled
+> sections are retired).** Owner review of the sectioned build ("the KPI is too
+> big, sometimes 4 sometimes 5"): instead of six stacked sections, each LINE
+> carries six cards — a module trio beside a module trio — with "a small label
+> above them that spans through the 3 KPI". Approved ("good implement it") and
+> shipped on BOTH dashboards.
+> - **The layout, verbatim:** row 1 INVENTORY [In Stock · Low Stock · Out of
+>   Stock] | PURCHASE REQUESTS [Pending PR · Awaiting Procurement · Fully
+>   Approved] · row 2 DELIVERIES (DR) [Pending · Received · Cancelled] |
+>   ACCEPTANCE (IAR) [Pending · Complete · Partial] · row 3 WITHDRAWALS (RIS)
+>   [Pending · Approved · Rejected] | RETURNS [Pending · Approved · Rejected].
+>   18 cards, six labels, all of them button cards opening the
+>   `#kpi-peek-overlay` record pop-up with a pre-filtered module link.
+> - **`_DASH_KPI_ROWS` + `_dashboard_kpi_sections(stock_kpis)` now return a
+>   LIST OF ROWS** (`[[{key,title,cards}, {…}], …]`), the inventory trio is the
+>   `_stock_kpi_cards` output minus the retired Tracked/Asset cards
+>   (`in_stock`/`low`/`out`, captions "Above the reorder level" etc.), and each
+>   route passes `kpi_rows=kpi_rows` to its sheet.
+> - **One nested loop on both sheets** (`admin_dashboard.html`,
+>   `staff_dashboard.html`): `{% for row in kpi_rows %}<div class="kpi-row">`
+>   → `{% for sec in row %}<div class="kpi-group">` →
+>   `<h2 class="kpi-group-title">{{ sec.title }}</h2>` → the button loop.
+>   The KPI rows are direct flex children of `.dashboard-container` and carry
+>   NO `transparent-section` (that class belongs to the analytics only — both
+>   sheets hold exactly 3 source occurrences).
+> - **CSS:** `.kpi-row` = `repeat(2, minmax(0,1fr))`, `.kpi-group .cards-grid`
+>   = `repeat(3, minmax(0,1fr))`, one full-col each at ≤1100px, one card per
+>   row ≤640px; `.kpi-group-title` is the small token-first label
+>   (`var(--dk-border-soft)`, `var(--dk-muted)`). All in
+>   `admin_dashboard.css` **`?v=10`** / `staff_dashboard.css` **`?v=8`**.
+>   The card anatomy (`button.metric-card.kpi-card-btn` grid) and the peek
+>   modal are unchanged from the previous rounds.
+> - **Retired, do not rebuild:** `kpi_sections`, `.kpi-section-title`,
+>   `kpi-cols-5`, `_DASH_KPI_TITLES` and the "six labelled sections" reading.
+>   The peek allowlist `_KPI_PEEK_KINDS` was trimmed so every kind's buckets
+>   equal its rendered trio; `pr/awaiting` still maps to
+>   `status_filter=Approved&po_status_filter=Pending`, and inventory buckets
+>   keep `received_only=True` (the 9th call site).
+> - **Tests aligned (suite 811 OK):** `dev/tests/test_dashboard_kpis.py` was
+>   rewritten to 54 tests (row keys `[["inventory","pr"],["dr","iar"],
+>   ["withdraw","return"]]`, the six titles, trio vocabularies and peek
+>   payloads, endpoint guards, both sheets' loop/label/button wiring, the CSS
+>   grids, the ES5 script rules); `test_stock_dashboard` now pins the 3-card
+>   inventory trio, the nested loop and the 3 `transparent-section`; the
+>   `test_inventory_visibility` caption check follows the surviving In Stock
+>   caption.
+> - **Verified 2026-12-08 (signed-in HTTP, Admin AND Staff sessions):** both
+>   sheets render 3 `.kpi-row`, 6 `.kpi-group`, the six titles in order, 18
+>   `kpi-card-btn` cards, 3 analytics `transparent-section`, the new CSS
+>   versions and `dashboard_kpi.js?v=1`; every probed bucket's card number
+>   equals its peek `total` (inventory 6/6, IAR partial 2/2, others 0/0 on the
+>   live data), the `awaiting` URL carries both PR filters, inventory links to
+>   each role's own ledger, anonymous peek answers 401 and an unknown bucket
+>   400.
+> - **Status: NOT committed or pushed** (owner had not asked). The server was
+>   restarted after the template edits; `/login` answers 200.
+
+---
+
+> **START HERE (2026-12-08, latest — THE KPI CARD WEARS THE REFERENCE ANATOMY,
+> Top 10 counts APPROVED withdrawals only, Users Edit carries Email, pages
+> REMEMBER their scroll position, and the dark ring legend is readable).**
+> Five owner items in one round: restructure the dashboard KPI cards to the
+> reference arrangement (label / number / caption left, icon top-right), make
+> the Top 10 Items Used analytics truthful, add Email to the Users Edit form,
+> restore the scroll position after a refresh, and fix the invisible dark-mode
+> legend. All shipped; nothing committed or pushed.
+> - **⚠ SUPERSEDED on 2026-12-08 — the grid anatomy described in the next
+>   bullet was REVERTED at the owner's request (see the top START HERE
+>   block). Do not rebuild it.**
+> - **Card anatomy is a CSS-only rework scoped to the dashboard buttons.**
+>   `button.metric-card.kpi-card-btn` is now a grid:
+>   `grid-template-areas: "title icon" "value icon" "sub sub"` with
+>   `grid-template-columns: minmax(0,1fr) auto` and
+>   `grid-template-rows: auto auto 1fr`; `.metric-main` / `.metric-text`
+>   become `display: contents` so title/value/sub are the grid items, the icon
+>   box is `justify-self: end` at area `icon`, title/sub `text-align: left`,
+>   padding `16px 16px 14px` and gap `2px 12px`. The 1fr last row keeps every
+>   caption on one baseline across a row of differently-tall cards. The block
+>   sits in `admin_dashboard.css` AND `staff_dashboard.css` and is scoped to
+>   the button class on purpose — module pages, registers and the audit strip
+>   reuse `.metric-card` and keep their centred layout. Measured at 1280/1440/
+>   1920 on both sheets: label/value/caption share one left edge, icon left >
+>   title right, uniform row heights, zero page overflow.
+> - **Top 10 Items Used must count only APPROVED withdrawals.** The ranking
+>   read every `withdraw_items` row, so a Pending RIS put its items on the
+>   board ("it shows ballpen when in fact the withdrawal ... is still
+>   pending"). `_admin_top_items()` gained trailing
+>   `parent_status_col=None, parent_status_value=None` kwargs that add
+>   ``AND p.<col> = %s`` (the column name is a module constant, the value a
+>   bound parameter — never request input); BOTH dashboards pass
+>   `parent_status_col="status", parent_status_value="Approved"`. A pending or
+>   rejected withdrawal now moves no stock and ranks nothing.
+> - **Users Edit shows and saves Email.** The Edit form in
+>   `user_management.html` gained the Email field (placed like the sign-up
+>   sheet — after Contact Number), `openEditUser` fills it, the POST route
+>   validates it with the same `_valid_email` policy, and `crud_users`
+>   writes the column. `user_logic.js` **`?v=5`**.
+> - **Cards open the record peek** — that wiring is from the previous round
+>   and unchanged; the six sections, their order and every `data-kpi-bucket`
+>   are untouched.
+> - **Scroll memory lives in `ui_helpers.js` (now `?v=6` on all 28
+>   templates).** The app scrolls `.main-wrapper`, never the window, so
+>   `cpscScrollHost()` resolves that element (falling back to
+>   `document.scrollingElement`), `cpscScrollKey()` is
+>   `'cpsc.pageScroll:' + location.pathname`, `cpscSaveScroll()` writes
+>   `scrollTop` on `pagehide` + `beforeunload`, and `cpscMarkScrollRestore()`
+>   plants `'cpscScrollRestore'` before any filter/search GET submit and before
+>   every refresh click. On the next parse end the flag is consumed and
+>   `cpscScrollHost().scrollTop = wantY` is applied instantly — cancelled the
+>   moment the reader wheels/touches/presses a key, exactly like the search-box
+>   refocus (`preventScroll: true`). A browser reload restores too, via
+>   `performance.getEntriesByType('navigation')[0].type === 'reload'`.
+>   Sidebar navigation never plants the flag, so a nav click still opens at
+>   the top. ⚠ **The refresh match is a PREFIX** — `a[title^="Refresh"]`
+>   — because the module pages say `title="Refresh"` while the Audit Log says
+>   `title="Refresh List"`; an exact match silently skipped the audit page
+>   (caught in verification). Do not narrow it back.
+> - **The dark ring legend was invisible because custom legend items had no
+>   ink.** `dashboard_charts.js` (**`?v=10`**) `drawStockStatus`'s
+>   `generateLabels` now returns `fontColor: pal.ink` and the label `color` on
+>   every item; `themePalette()` pins `ink` dark `#F2F7FB` / light `#0D233A`
+>   and `ringEdge` dark `#12222F` / light `#FFFFFF` (the 2px doughnut
+>   separators — dark pixels there are structural, never a defect).
+>   `Chart.getChart(canvas).legend.legendItems[].fontColor` is the assertion
+>   surface; it reads the light ink in dark mode for all three items.
+> - **Chrome moved:** `ui_helpers.js` **`?v=6`** on 28 templates,
+>   `dashboard_charts.js` **`?v=10`**, `admin_dashboard.css` **`?v=9`**,
+>   `staff_dashboard.css` **`?v=7`**, `user_logic.js` **`?v=5`**.
+> - **Guards:** `dev/tests/test_scroll_memory.py` (**8**) pins the host/key/
+>   save/flag/restore shape, the reload path, the no-scrollTo rules, the
+>   search refocus and — added this round — the `a[title^="Refresh"]` prefix
+>   (`assertNotIn` the exact spelling) plus the Audit Log's
+>   `title="Refresh List"`, and the `?v=6` wiring on all 28 templates.
+>   `dev/tests/test_stock_dashboard.py` carries `TopItemsStatusTests` (both
+>   dashboards pass the Approved pair, the kwargs add the bound clause);
+>   `dev/tests/test_dashboard_kpis.py` carries
+>   `test_the_card_anatomy_is_label_value_caption_icon` (the areas/grid/
+>   padding contract on both sheets);
+>   `dev/tests/test_user_profile_modal.py` carries `EditEmailTests`;
+>   `test_dark_mode.py` pins the `?v=10` chart module and
+>   `test_ring_legend_text_takes_the_theme_ink` pins the `fontColor`/ink
+>   tokens. **Suite is 811 tests.**
+> - **Verified 2026-12-08:** suite **811 OK**; the headless-Edge CDP scenario
+>   `%TEMP%\cpsc_e2e\d20_round.js` **29/29** (six sections in order and 26
+>   cards on both sheets, anatomy geometry equal on all three left edges,
+>   icon gap 10–25px, uniform row heights, exact `gridTemplateAreas`, zero
+>   overflow, legend ink via `Chart.getChart` in both themes, `ui_helpers.js
+>   ?v=6` served, Refresh List from 900px restores >600, F5 restores >350,
+>   plain navigation opens at 0) and `d20_widths.js` **12/12** at 1280×720 /
+>   1440×900 / Staff 1280. A signed-in render of `/admin_dashboard`
+>   serves `ui_helpers.js?v=6`, `dashboard_charts.js?v=10`,
+>   `admin_dashboard.css?v=9`, `dashboard_kpi.js?v=1`, six
+>   `.kpi-section-title` headings and the `kpi-card-btn` buttons.
+> - **Status: NOT committed or pushed.** The local server was restarted after
+>   the template edits (Jinja caches them, and the suite's startup-script
+>   tests stop it) and `/login` answers 200.
+
+---
+
+> **START HERE (2026-12-08, latest — PENDING LEADS EVERY KPI ROW, the Stock
+> Flow header is ONE line, and the Top 10 header reflows by the CARD's width).**
+> Owner feedback on the sectioned dashboards ("it looks a mess"): the queue
+> that needs a decision must come first, the Stock In vs Out filter must sit
+> inline with its title instead of under it, and the Top 10 header collapsed
+> into a tower at smaller widths. All three fixed on BOTH sheets.
+> - **Pending is the first card in all five module sections** (owner call):
+>   PR `pending/all/director/dual/rejected`, DR `pending/all/received/
+>   cancelled`, IAR `pending/all/complete/partial/injected`, Withdraw and
+>   Return `pending/all/approved/rejected`. Only the CARD order moved in
+>   `_pr_dashboard_kpis` / `_dr_dashboard_kpis` / `_iar_dashboard_kpis` /
+>   `_withdraw_dashboard_kpis` / `_return_dashboard_kpis` — the section order
+>   (Inventory first) and the Inventory strip are untouched, and every
+>   `data-kpi-bucket` went with its card. The five builders carry the comment
+>   "Pending leads the row (owner call 2026-12-08)…"; do not re-sort them back
+>   into the module pages' order.
+> - **The Stock Flow form now lives INSIDE `.card-header flow-card-header`.**
+>   Before, the form was a sibling under the header, which forced a second row
+>   below the label. One flex row now reads: `Stock In vs Out · pill
+>   (period label) · Start date · End date · Apply` (plus `Clear` only while
+>   a custom range is active), right-aligned, so nothing adds space under the
+>   title. The h3 carries `padding-bottom: 7px` and the pill
+>   `margin-bottom: 5px` so both sit optically centred on the 32px date
+>   boxes; the form is `flex: 1 1 auto; justify-content: flex-end`. The pill
+>   moved INSIDE the form (it is the value the form produced). ≤640px the
+>   fields drop to their own full-width row. Measured one row, 57px tall.
+> - **The Top 10 header reflows on the CARD's width, not the viewport.**
+>   `.chart-box.top10-box` is `container-type: inline-size` and
+>   `@container (max-width: 400px)` switches `.top10-header` to a two-column
+>   `grid` — row 1 = title + `View Withdrawals →` (title `minmax(0,1fr)`,
+>   link `auto`, so the link never gets pushed under the title), row 2 = the
+>   period pill at the LEFT (`grid-column: 1 / -1; justify-self: start`).
+>   `display: contents` on `.card-header-side` lets the pill and link sit in
+>   the grid while the markup keeps the wrapper for the wide case. ⚠ A
+>   flex-wrap + `order` attempt was tried FIRST and failed: `flex: 1 1 auto`
+>   lets the title eat the whole row, so the link wrapped underneath it and
+>   the pill joined the link — exactly the wrong tower. The grid is the
+>   settled shape; do not "simplify" it back to flex-wrap.
+> - **Versions:** `admin_dashboard.css` **`?v=8`**, `staff_dashboard.css`
+>   **`?v=6`** (page sheets only; `dark-theme.css` untouched — the new rules
+>   are layout-only and every colour already resolves token-first). No
+>   template script versions moved.
+> - **Guards:** `dev/tests/test_stock_dashboard.py` gains
+>   `test_the_flow_header_keeps_title_pill_and_dates_on_one_line` and
+>   `test_the_top10_header_adapts_to_the_card_width` (the grid pins replaced
+>   the retired `order:` pins). `dev/tests/test_dashboard_kpis.py`
+>   `BuilderVocabularyTests` order tuples follow the pending-first rows and
+>   `TemplateTests.SHEETS` follows `?v=8` / `?v=6`. **Suite is 794 tests.**
+> - **Verified 2026-12-08:** suite **794 OK**; signed-in HTTP probe **84
+>   checks, 0 failed**; a NEW headless-Edge layout sweep (`%TEMP%\
+>   cpsc_dash_layout.py`) ran BOTH sheets at 1280, 1440 and 1920 — **56/56**:
+>   Start/End/Apply on one row, pill centred with the boxes, title level with
+>   them, left-to-right order title < pill < start < end < apply, header
+>   57px (= one row), Apply inside the card's padding, Top 10 stacked at
+>   1280/1440 (cards 255–308px) and one line at 1920 (cards 447–452px), zero
+>   page overflow; a dark spot check (`%TEMP%\cpsc_dark_header.py`) measured
+>   card `rgba(19,33,48,.78)`, pill dark with `rgb(159,180,196)` text, date
+>   boxes `rgb(15,32,48)` / `rgb(219,230,239)` / `color-scheme: dark`,
+>   green Apply — **6/6**. Templates remain pure CRLF (541/541, 475/475);
+>   the two CSS sheets remain pure LF as before.
+> - **Status: NOT committed or pushed** (owner had not asked). Open with the
+>   owner: his aside "maybe you are right about small labels on the section"
+>   was NOT acted on — the `.kpi-section-title` headings are unchanged and
+>   await his explicit decision.
+
+---
+
+> **START HERE (2026-12-08, latest — BOTH DASHBOARDS GAIN SIX LABELLED KPI
+> SECTIONS, and every card OPENS A RECORD PEEK with a pre-filtered module
+> link).** Owner request: bring the module pages' KPI cards onto the
+> dashboards, sectionised Inventory first then PR/DR/IAR/Withdraw/Return, with
+> the analytics rows kept BELOW them; cards pop up the records for their
+> bucket and offer "Go to <module>" already filtered.
+> - **Six sections, one loop template.** `_DASH_KPI_TITLES` in `App.py` orders
+>   `inventory · pr · dr · iar · withdraw · return` and
+>   `_dashboard_kpi_sections(stock_kpis)` builds `[{key,title,cards}]`; the
+>   inventory section carries the SAME four stock cards (Tracked · In Stock ·
+>   Low Stock · Out of Stock) so the strip above the analytics is unchanged.
+>   Both sheets render ONE
+>   `{% for sec in kpi_sections %}` — `<section
+>   class="dashboard-card-container transparent-section">` +
+>   `<h2 class="kpi-section-title">{{ sec.title }}</h2>` (a VISIBLE heading,
+>   owner call, not a caption) + a `.cards-grid` holding the card loop. A
+>   5-card section adds `kpi-cols-5`. The three analytics rows stay exactly
+>   where they were, below.
+> - **Card vocabulary is the module pages' own, verbatim.** PR
+>   `all/pending/director/dual/rejected`, DR `all/pending/received/cancelled`,
+>   IAR `all/complete/partial/pending/injected`, Withdraw/Return
+>   `all/pending/approved/rejected`, each with the module page's icon, tone
+>   and sub text. Sources: inline PR SQL, `get_dr_status_counts()`,
+>   `get_iar_status_counts()` (+ the inline pending/injected pair),
+>   `_withdraw_kpi()` / `_return_kpi()`. A failed read prints
+>   `[dashboard_kpis] … error:` and renders `"0"` — a dashboard must never
+>   crash over a KPI.
+> - **Every card is a `<button class="metric-card kpi-card-btn">`.** The
+>   frozen `.metric-card` look is untouched (the button reset lives in
+>   `button.metric-card.kpi-card-btn`); each carries `data-kpi-kind`,
+>   `data-kpi-bucket`, `data-kpi-title`.
+> - **The peek is one body-level pop-up, not a modal reuse.**
+>   `#kpi-peek-overlay` (fixed, z 9999, `.is-open`) holds `.kpi-peek-box` —
+>   its OWN `.kpi-peek-*` vocabulary on both sheets, because the Staff shell
+>   defines no `.modal-overlay`/`.modal-box`/`.hidden` base. Footer =
+>   `.btn-modal-cancel` Close + a green `#kpi-peek-go` link; the green is
+>   painted in the page sheets because `.btn-confirm-go`'s gradient hover in
+>   `modals.css` is scoped to `.modal-overlay`.
+> - **`GET /dashboard/kpi-peek?kind=&bucket=&title=`** (JSON): 401 anonymous,
+>   403 non-Admin/Staff, 400 unknown kind/bucket or missing pair, 500 on a
+>   read failure; 200 payload `{ok,kind,bucket,title,module_label,module_url,
+>   columns,rows,total,shown,truncated,limit}` with `_KPI_PEEK_LIMIT = 50`
+>   rows shown and the true total reported. The title arg is trimmed to 80;
+>   blank falls back to the spec label. Row reads reuse the module readers
+>   (`get_delivery_receipts`, IAR, withdraw, return, PR) and the inventory
+>   branch calls `get_inventory_items(stock_status=…, received_only=True)` —
+>   the NINTH `received_only=True` site, because the pop-up must list exactly
+>   what the cards count (`test_inventory_visibility` now pins 9).
+> - **Module links are already filtered**: PR `status_filter` (+
+>   `po_status_filter` for dual), DR `tab=dr&dr_status=`, IAR
+>   `tab=iar` (+`partial_filter` / `status_filter=Received` for injected),
+>   withdraw/return `status_filter`, inventory `stock_status`. `all` omits
+>   the filter.
+> - **`static/js/dashboard_kpi.js` (`?v=1`)** binds `[data-kpi-kind]`, fetches
+>   with `credentials:"same-origin"`, renders the table with
+>   `createElement`/`textContent` (the only `innerHTML` is `""` clearing),
+>   shows "N records" + "showing the first M" when truncated, a 401
+>   "session expired" message, Escape/backdrop/Close, and a request sequence
+>   guard against stale responses. ES5 only.
+> - **Chrome:** `admin_dashboard.css?v=7`, `staff_dashboard.css?v=5` (only the
+>   page sheets; token-first `var(--dk-…, <light>)` so `dark-theme.css` needed
+>   no edit and no bump).
+> - **Guards:** NEW `dev/tests/test_dashboard_kpis.py` (53) — section order and
+>   titles, exact per-module card vocabulary, bucket↔allowlist coherence,
+>   per-bucket filter kwargs and URLs, endpoint guards + the 50-row cap, both
+>   templates' loop/heading/button/modal wiring, the CSS contracts, and the
+>   script's ES5/textContent/401 rules. Updated: `test_stock_dashboard`
+>   (the strip loop pin, `transparent-section` = 4 SOURCE occurrences — the
+>   KPI loop's one wrapper renders six rows — and the retired-token guard now
+>   matches `class="kpi-section"` so `.kpi-section-title` is legal) and
+>   `test_inventory_visibility` (8 → 9 `received_only=True`).
+>   **Suite is 792 tests.**
+> - **Verified 2026-12-08:** suite **792 OK**; an 84-check signed-in HTTP
+>   probe (both roles, all 26 kind/bucket pairs, 400/401 guards, the 80-char
+>   title cap) plus a 52-URL smoke pass showing every `module_url` answers
+>   200; headless Edge 1440×900 on BOTH sheets, light AND dark: six visible
+>   headings in six rows, grids 4/5/4/5/4/4, every row on one line and
+>   edge-aligned, zero page overflow, the pop-up `fixed` at z-index 9999
+>   centred ≤980px, overlay dark `rgb(18,34,47)` / cell text
+>   `rgb(219,230,239)`, Escape and backdrop close, Go link reading
+>   "Go to Stock Inventory".
+> - **Status: NOT committed or pushed** (owner had not asked). Queued from
+>   the previous round still stands: dashboard KPI cards should open the
+>   related records (now done — this round), re-categorising the KPI strip,
+>   a supplier-refusal note on deliveries.
+
+---
+
+> **START HERE (2026-12-08, last — BOTH DASHBOARDS DROP TWO CARDS, the Stock
+> In vs Out funnel becomes Start/End DATE BOXES, and the Stock Status ring
+> PRINTS its counts in the legend).** First dashboard step of the final
+> revision: remove the Category Breakdown analytics card and the Asset Value
+> KPI, replace the Stock In vs Out funnel with always-visible start/end dates,
+> and print how many items sit in each stock state so no one has to hover a
+> colour to read its number. Shipped in one round on BOTH dashboards; the
+> owner's "start on these first" implies more dashboard steps may follow.
+> - **Category Breakdown is GONE from both sheets.** The per-category chart
+>   card, its CSS, the `category` key in the chart bridge and
+>   `_product_category_breakdown()` were all deleted; Recent Activity now takes
+>   the whole last row. Both analytics rows are `.analytics-70-30` and
+>   `.analytics-50-50` is retired. Tests assert the literal phrase "Category
+>   Breakdown" does not appear in either dashboard, so template comments say
+>   "per-category chart card" — do not reintroduce the old wording.
+> - **Asset Value is GONE; the KPI strip is FOUR cards** (Tracked · In Stock ·
+>   Low Stock · Out of Stock), one row, no empty slot, skeleton grid follows
+>   (`.cards-grid` is `repeat(4, 1fr)`; `.metric-value.asset-value` deleted
+>   from both dashboard sheets). ⚠ The **Stock Inventory ledger keeps its own
+>   Asset Value KPI** — that is a different page and was NOT touched.
+> - **The funnel is replaced by two date boxes in the card header.** The
+>   Stock In vs Out card carries `<form class="flow-range">` with `Start date`
+>   (`name="sf_start"`, `id="sf_start_input"`) and `End date` (`name="sf_end"`,
+>   `id="sf_end_input"`), both `max="{{ sf_scope.max_date }}"`, plus an Apply
+>   button and a Clear link rendered only while `sf_scope.is_custom`.
+>   `_sf_date_range(args, scope, today, default_period=…)` (App.py, above
+>   `_stock_flow_series`) is the one resolver: a valid pair becomes the window
+>   (day grain ≤31 days, month ≤731, year beyond), its label comes from
+>   `report_specs._span` (e.g. `SEP 1 - 30 | 2026`), custom
+>   `params = {sf_start, sf_end}` ride into the activity panel as hidden
+>   fields, and one-sided / backwards / future / unparseable input falls back
+>   to the default window with a flashed error ("Choose both a start and an
+>   end date. Showing the default range instead."). Top 10 rides the same
+>   window and repeats its pill. **Recent Activity keeps its OWN funnel** on
+>   Admin (body-level `activity_filter_panel(act_scope,
+>   sf_scope.params)`), which is why `filter-panel.js?v=5` is still loaded.
+>   `_admin_scope_period` survives (used by `_sf_date_range`, still tested);
+>   `_admin_scope_filter`, `year_options` and `chart_filter_panel` are gone.
+>   ⚠ `chart_filter_panel` / `{{ filter_panel(` must not appear in either
+>   dashboard or a test fails.
+> - **The ring legend prints each count.** `drawStockStatus`'s
+>   `plugins.legend.labels.generateLabels` returns
+>   `text: s.label + ' \u00B7 ' + real[i]`, so the key reads
+>   `In Stock · 8 / Low Stock · 2 / Out of Stock · 0` with no hover; clicking
+>   a legend entry still swaps the centre number. `drawCategory`, `CAT_FILL`
+>   and `CAT_EDGE` are deleted.
+> - **Versions:** `dashboard_charts.js` **`?v=9`** on both sheets,
+>   `admin_dashboard.css` `?v=6`, `staff_dashboard.css` `?v=4`. The
+>   `.flow-range` family and scoped `html[data-theme="dark"]` date-input
+>   rules live in the two page sheets, so `dark-theme.css` needed no edit and
+>   carries no bump. Both sheets still pass `filter-panel.js?v=5` (bell +
+>   Admin activity funnel only).
+> - **Guard:** `dev/tests/test_stock_dashboard.py` and
+>   `dev/tests/test_analytics_filters.py` were rewritten in this round —
+>   `SfDateRangeTests` (default window, Staff All-Time default, valid pair,
+>   grain thresholds, the three refusals), the 4-card KPI asserts, the
+>   absence pins (category card, `asset-value`, `analytics-50-50`,
+>   `chart_filter_panel`), the date-box markup pins per sheet and the legend
+>   count string. `dev/tests/test_dark_mode.py` expects `?v=9`.
+>   **Suite is 739 tests.**
+> - **Verified 2026-12-08:** suite **739 OK**; signed-in HTTP 200 on
+>   `/admin_dashboard` and `/staff_dashboard` (4 `metric-card`s, 4
+>   `transparent-section`s, one `sf_start`/`sf_end` pair each, Staff has no
+>   activity panel); `?sf_start=2026-09-01&sf_end=2026-09-30` rendered the
+>   `SEP 1 - 30 | 2026` pill, refilled inputs and the Clear link; a one-sided
+>   range flashed the refusal and fell back to This Year; headless Edge at
+>   1440×900 light **and** dark measured 4 equal KPI columns in one row, no
+>   page overflow, both canvases drawn, the dark date input resolving
+>   `rgb(15,32,48)` / `color-scheme: dark`, and a real Chart.js render whose
+>   legend read `In Stock · 8 / Low Stock · 2 / Out of Stock · 0`.
+> - **Status at this round's end: NOT committed or pushed** (owner had not
+>   asked). The local server was relaunched detached via
+>   `Start-Process python App.py` because a harness-timed-out
+>   `start_local.py` takes the server down with it. **Queued, do not start
+>   unprompted:** dashboard KPI cards should open the related records instead
+>   of navigating; re-categorising the KPI strip; a supplier-refusal note on
+>   deliveries.
+
+> **START HERE (2026-12-08, last — the STRENGTH METER IS BACK, the RESET
 > redemands EMAIL + REASON and deactivates by design, and a USR code opens a
 > PROFILE + HISTORY pop-up with a one-time TEMP PASSWORD).** Owner review of
 > the sign-up round: the checklist alone is not enough — he wants the old
@@ -2378,12 +2980,20 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 - **Stock truth:** `products.current_stock` is the ledger; approval paths
   carry `FOR UPDATE` + double-injection guards (`status`, `approved_by`,
   `stock_movements`). `reference_type='IAR'` for IAR movements.
-- **Return policy:** BOTH conditions restock (2026-11-14 — "back to the
-  inventory no matter the status"). Serviceable needs admin approval →
-  restock; Unserviceable auto-approves on save and restocks in the same
-  transaction. The movement label differs (`Return` / `Return-Unserviceable`)
-  and the Inventory Returned column shows the total plus `(N unserv.)`.
-  Only Tools/Equipment returnable.
+- **Return policy (rewritten 2026-12-08 — Return feeds Inventory, Equipment
+  only).** A direct return slip (`withdraw_id IS NULL`) is Equipment coming
+  back to the supply office, filed Pending and approved by an Admin:
+  **Serviceable = no stock change** (the unit was never withdrawn);
+  **Unserviceable/Broken = −qty at approval**, one `stock_movements` row
+  `Return-WriteOff` with a negative change, refused if the stock no longer
+  covers it ("Reject or edit the slip first."). Quantity caps (create + edit)
+  are `current_stock − SUM(other Pending direct slips)` and an edit excludes
+  its own claim. The picker lists only Equipment with a positive IAR movement.
+  **Legacy RIS-linked slips keep the old restock** (+qty,
+  `Return`/`Return-Unserviceable`) so history is never rewritten, and an edit
+  of one shows "Ref RIS (legacy)". No path auto-approves any more.
+  Only Equipment is returnable (Tools removed). The Inventory Returned column
+  and the Product History Returned tab count APPROVED return documents.
 - **User account status = one action per intent (2026-11-13).** The owner
   reversed the old approve/reject pair doing double duty; the Users page now
   names what each click does.
@@ -2802,12 +3412,42 @@ tutorial — for that, read `README.md` (how to run and use the system) and
   - `dev/maintenance/backups/`, `*.sql` and the manifest are gitignored. Never commit a
     dump or the manifest.
 - **Dashboard analytics — STOCK-FIRST SINCE 2026-11-14 (authoritative; see the
-  top START HERE block).** Both dashboards are five stock KPIs → **Low Stock
-  Watchlist (70) + Stock Status ring (30)** → **Stock In vs Out (70) + Top 10
-  Items Used (30)** → **Category Breakdown (50) + Recent Activity (50)**. The
-  PR-stage chart, the Withdrawn-only cards, the Inventory Snapshot table and
-  the account-state donut were removed; the `pr` / `wd` scopes became one `sf`
-  (Stock Flow) scope, and Admin keeps a second `act` (activity) scope.
+  top START HERE block).** ⚠ The layout line below was updated 2026-12-08:
+  both dashboards now open with **THREE KPI ROWS OF TWO TRIOS** — the owner's
+  "each line contains 6 KPI cards … a small label above them that spans the 3":
+  row 1 INVENTORY [In Stock · Low Stock · Out of Stock] | PURCHASE REQUESTS
+  [Pending PR · Awaiting Procurement · Fully Approved]; row 2 DELIVERIES (DR)
+  [Pending · Received · Cancelled] | ACCEPTANCE (IAR) [Pending · Complete ·
+  Partial]; row 3 WITHDRAWALS (RIS) [Pending · Approved · Rejected] | RETURNS
+  [Pending · Approved · Rejected]. One nested loop
+  `{% for row in kpi_rows %}{% for sec in row %}` wrapped in ONE
+  `<div class="kpi-rows">`, with `.kpi-row` /
+  `.kpi-group` / an `<h2 class="kpi-group-title">` label per trio, and every
+  card a button opening the `#kpi-peek-overlay` record pop-up. Only THEN the
+  analytics below. ⚠ `kpi_sections`, `.kpi-section-title` and `kpi-cols-5`
+  are RETIRED — do not rebuild the six labelled sections.
+  ⚠ **Every card is the SAME size at every laptop width (2026-12-08).**
+  `.kpi-rows` is `display: grid; grid-auto-rows: 1fr`, each `.kpi-group` is a
+  flex column whose `.cards-grid` is `flex: 1 1 auto`, and
+  `button.metric-card.kpi-card-btn { height: 100%; }` — so all 18 cards take
+  the tallest line's height. `.metric-title` carries `min-height: 3.15em`
+  (two wrapped title lines) so a long label cannot shift its value. The card
+  keeps the OWNER'S `.metric-card` anatomy (icon badge beside title+value,
+  caption below, centred); the label/number/caption + top-right icon grid
+  ("team mate" design) was reverted 2026-12-08 and must not return. There is
+  no `.metric-sub` height reserve — captions are bottom-anchored by
+  `space-between`. Measured 1280/1440/1920 on both sheets: one height for all
+  18 cards per width (184.2 / 172.2 / 160.2 px), value tops aligned per row,
+  zero overflow. Chrome: `admin_dashboard.css?v=12`,
+  `staff_dashboard.css?v=10`.
+  Category Breakdown was removed, so the analytics are **Low Stock Watchlist
+  (70) + Stock Status ring (30)** → **Stock In vs Out with Start/End date
+  boxes (70) + Top 10 Items Used (30)** → **Recent Activity taking the whole
+  last row** (Admin; Staff reads My Recent Activity). The Runs Out Soon /
+  Slow / Idle / ABC round was built 2026-12-08 and then CANCELLED and fully
+  reverted at the owner's request — do not rebuild it. The `sf` (Stock Flow)
+  scope drives the In/Out chart and Top 10; Admin keeps a second `act`
+  (activity) scope, Staff has `sf` only.
   **The bullets below are the HISTORY of the PR-era dashboard (2026-10-17 →
   2026-11-13).** They are kept because their shared chart/layout contracts
   still bind today (grids, `transparent-section`, the scroll chain, the pinned
@@ -3241,10 +3881,11 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 - **Pending-only edits:** PR/User/Withdraw/Return all edit Pending records
   only (server re-checks status in-transaction). V1 = header + qty/condition
   on the same line set (no add/remove); identity fields frozen (numbers,
-  links). Return revalidation excludes the edited record from the
-  already-returned SUM; withdraw qty can't drop below already-returned.
-  Unserviceable auto-approve preserved on edit. RBAC: only User edit is
-  admin-only. Picker lists returnable-only (issued − already > 0).
+  links). Withdraw qty can't drop below already-returned. **Return (2026-12-08)
+  revalidates each line against `current_stock − other Pending direct slips`
+  with its own slip excluded, and no condition auto-approves on save — every
+  slip waits for Admin approval.** RBAC: only User edit is admin-only. The
+  Return picker lists Equipment with `current_stock − pending > 0`.
 - **Delete = Pending-only + own-admin-password gate:** trash (`i-trash`)
   buttons render Admin-only on Pending rows (PR/IAR/Withdraw/Return/User/
   Product); confirm modal → password modal (`auth-box`, `autocomplete=
@@ -3521,7 +4162,29 @@ tutorial — for that, read `README.md` (how to run and use the system) and
   div open/close balance on every touched template · live render via
   `test_client` (login admin/123) for new routes · `Ctrl+Shift+R` after CSS.
 - **Run `python -m unittest discover -s dev\tests` after ANY change here**
-  (stdlib `unittest`, no pytest — the demo machine is offline). **636 tests.**
+  (stdlib `unittest`, no pytest — the demo machine is offline). **858 tests**
+  (`dev/tests/test_inventory_analytics.py` was deleted when the three
+  inventory analytics were reverted 2026-12-08; the `sf`/`act` filter tests in
+  `dev/tests/test_analytics_filters.py` remain). The 2026-12-08 Return rework
+  added `dev/tests/test_returns.py` (**44** — the Equipment-only picker SQL
+  with its Pending subtraction, the no-auto-approve rule, the approval ORDER
+  lock → check → deduct → write-off, the legacy RIS restock slice, the edit
+  cap excluding its own claim, route wiring, the Item Name picker sheet, the
+  two scripts' payload names and the print notes) and rewrote
+  `test_inventory_flow` / `test_inventory_history` expectations around
+  document-based Returned counts; `VERIFY_Product_History.py`'s FLOW_SQL now
+  joins approved return documents.
+  The 2026-12-08 sectioned-KPI pass added `dev/tests/test_dashboard_kpis.py`
+  (**53** — the six sections and their order, the exact per-module card
+  vocabulary and buckets, the peek endpoint's guards and 50-row cap, the
+  per-bucket module URLs, both sheets' loop/heading/button/modal wiring, the
+  page-sheet CSS contracts and the script's ES5/textContent/401 rules); it
+  also updated `test_stock_dashboard` (the strip is now a section loop; the
+  source holds 4 `transparent-section` wrappers because the KPI loop's one
+  wrapper renders six rows; the retired-token guard matches
+  `class="kpi-section"` so the live `.kpi-section-title` is legal) and
+  `test_inventory_visibility` (8 → 9 `received_only=True`, the peek counting
+  from the same cards as the ledger).
   The 2026-11-29 pass added 11: `dev/tests/test_reports.py`
   `DeliveryRegisterTests` (7 — the spec's `date_field`/status choices, the
   `int_opt` accepted/refused pair, totals summing only verdict rows, the hub
