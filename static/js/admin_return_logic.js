@@ -3,8 +3,9 @@
    WHAT THIS FILE DOES
      The Admin side of the Return Slip pop-ups: pick the EQUIPMENT coming back
      to the supply office (server lists only Equipment that arrived through an
-     IAR and still has stock), set the quantity and condition per line, then
-     submit a Pending slip. Also views, approves, rejects and deletes a return.
+     IAR and still has stock), set the quantity, condition and reason per line,
+     then submit a Pending slip. Also views, approves, rejects and deletes a
+     return.
 
    PAIR FILE
      staff_return_logic.js is the Staff twin. Staff can file and view a
@@ -12,15 +13,16 @@
 
    CHANGE HERE
      * which items may be returned -> get_return_products() in crud_returns.py
-       (direct returns are Equipment-only; legacy RIS-linked slips stay legal)
+       (Equipment only; a Pending slip reduces what a second slip may claim)
      * the quantity rules          -> validateReturnQty()
 
    WATCH OUT
-     * Every slip starts Pending. On Admin approval an Unserviceable (broken)
-       line is WRITTEN OFF (stock leaves inventory); a Serviceable line
-       changes no stock — the equipment was never withdrawn.
-     * `product_id[]` / `returned_quantity[]` / `condition_status[]` are the
-       POST payload names. Frozen.
+     * Every slip starts Pending. On Admin approval EVERY line's quantity is
+       deducted from inventory — the equipment leaves the supply office.
+       Condition is recorded for the record only; it drives no stock.
+     * Every line needs a reason: it is the note kept with that item.
+     * `product_id[]` / `returned_quantity[]` / `condition_status[]` /
+       `reason[]` are the POST payload names. Frozen.
 */
 
         let returnProducts = [];
@@ -69,70 +71,18 @@
                PH time UTC is still yesterday, so the box would pre-fill the
                wrong day. */
             const d=document.querySelector('#return-modal input[name="date_returned"]'); if(d){ if(!d.value) d.value=todayLocal(); d.max=todayLocal(); d.classList.toggle('has-content',!!d.value); }
-            const sInput=document.getElementById('return-item-search'); if(sInput){ sInput.value=''; sInput.classList.remove('has-content'); }
-            const sList=document.getElementById('return-item-dropdown-list'); if(sList){ sList.innerHTML=''; sList.classList.add('hidden'); }
         }
         function closeReturnModal(){ document.getElementById('return-modal').classList.add('hidden'); }
         function escHtml(s){ return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
-        /* Header Equipment picker: click shows the list, typing filters it;
-           an explicit pick adds one line for that item. */
+        /* Ids already chosen on any row, so a picker never offers the same
+           Equipment twice. */
         function returnPickedIds(){
             const used={};
             document.querySelectorAll('#return-items-body input[name="product_id[]"]').forEach(inp=>{
                 if(inp.value) used[String(inp.value)]=true;
             });
             return used;
-        }
-        function filterHeaderItemHits(q){
-            q=(q||'').trim().toLowerCase();
-            const used=returnPickedIds();
-            return returnProducts.filter(p=>!used[String(p.id)] && (!q || (`${p.name||''} ${p.specs||''} ${p.category||''}`).toLowerCase().includes(q))).slice(0,50);
-        }
-        function renderHeaderItemDropdown(hits){
-            const list=document.getElementById('return-item-dropdown-list');
-            if(!list) return;
-            if(hits.length===0){
-                list.innerHTML=`<div class="custom-dropdown-empty">No Equipment with available stock.</div>`;
-            } else {
-                list.innerHTML=hits.map(p=>{
-                    const specLine=[p.specs, p.category].filter(Boolean).join(' | ');
-                    return `<div class="custom-dropdown-item" data-pid="${p.id}" onmousedown="pickHeaderItem(this)">`
-                        +`<span class="cd-text"><span class="cd-name">${escHtml(p.name)}</span>`
-                        +`<span class="cd-specs">${escHtml(specLine) || '&nbsp;'} · max ${p.maxQty}</span></span>`
-                        +`<span class="cd-price">${escHtml(p.unit||'pcs')}</span></div>`;
-                }).join('');
-            }
-            list.classList.remove('hidden');
-        }
-        function filterHeaderItemDropdown(input){ renderHeaderItemDropdown(filterHeaderItemHits(input?input.value:'')); }
-        function showHeaderItemDropdown(input){ renderHeaderItemDropdown(filterHeaderItemHits('')); }
-        function hideHeaderItemDropdown(input){
-            const list=document.getElementById('return-item-dropdown-list');
-            if(list) setTimeout(()=>list.classList.add('hidden'),150);
-        }
-        function pickHeaderItem(el){
-            const list=document.getElementById('return-item-dropdown-list');
-            if(list) list.classList.add('hidden');
-            const src=returnProducts.filter(x=>String(x.id)===String(el.dataset.pid))[0];
-            if(!src) return;
-            const tbody=document.getElementById('return-items-body');
-            const first=tbody.querySelector('tr');
-            if(first && tbody.rows.length===1){
-                const hid=first.querySelector('input[name="product_id[]"]');
-                if(hid && !hid.value) tbody.innerHTML='';
-            }
-            const input=document.getElementById('return-item-search');
-            if(returnPickedIds()[String(src.id)]){
-                if(input){ input.value=''; input.classList.remove('has-content'); }
-                return;
-            }
-            addReturnRowWithProduct(src.id, escHtml(src.name), src.unit, src.maxQty, escHtml(src.specs||''), escHtml(src.category||''));
-            if(input){ input.value=''; input.classList.remove('has-content'); }
-            const rows=tbody.querySelectorAll('tr');
-            const tr=rows[rows.length-1];
-            const q=tr?tr.querySelector('input[name="returned_quantity[]"]'):null;
-            if(q) q.focus();
         }
 
         function returnSourceList(){ return returnProducts; }
@@ -195,24 +145,9 @@
                 <td><span class="r-unit">—</span></td>
                 <td><span class="r-cat">—</span></td>
                 <td><div class="fx21-field"><select name="condition_status[]" id="r-cond-${rowId}" class="effect-21" required style="width:100%;padding:6px;font-size:12px;border:1px solid #ccc;border-radius:4px;background:#ffffff;"><option value="Serviceable">Serviceable / Unused</option><option value="Unserviceable">Unserviceable / Broken</option></select><span class="focus-border"><i></i></span></div></td>
+                <td><div class="fx21-field" style="display:inline-block;"><input type="text" name="reason[]" class="r-reason effect-21" list="reason-options" data-remember="reason-options" maxlength="255" placeholder="Why is this item coming back?" style="width:170px; padding:6px; border:1.5px solid #d0dbe5; border-radius:6px;" required><span class="focus-border"><i></i></span></div></td>
                 <td><span class="stock-info r-issued">—</span></td>
                 <td><div class="fx21-field" style="display:inline-block;"><input type="number" name="returned_quantity[]" id="r-qty-${rowId}" class="effect-21" min="1" placeholder="0" style="width:90px; padding:6px; border:1.5px solid #d0dbe5; border-radius:6px;" oninput="validateReturnQty(${rowId})" required><span class="focus-border"><i></i></span></div></td>
-                <td><button type="button" class="btn-action btn-delete" title="Remove row" onclick="this.closest('tr').remove()"><svg class="act-icon" aria-hidden="true"><use href="#i-x"/></svg></button></td>
-            `;
-            tbody.appendChild(tr);
-        }
-        function addReturnRowWithProduct(productId, itemName, unit, issuedQty, specs, category){
-            const tbody=document.getElementById('return-items-body');
-            const rowId=tbody.rows.length;
-            const tr=document.createElement('tr');
-            tr.innerHTML=`
-                <td><span style="font-weight:600;">${itemName}</span><input type="hidden" name="product_id[]" value="${productId}"></td>
-                <td><span class="readonly-cell">${specs || '—'}</span></td>
-                <td>${unit}</td>
-                <td>${category || '—'}</td>
-                <td><div class="fx21-field"><select name="condition_status[]" class="effect-21" required style="width:100%;padding:6px;font-size:12px;border:1px solid #ccc;border-radius:4px;background:#ffffff;"><option value="Serviceable">Serviceable / Unused</option><option value="Unserviceable">Unserviceable / Broken</option></select><span class="focus-border"><i></i></span></div></td>
-                <td><span class="stock-info">${issuedQty}</span><input type="hidden" id="r-issued-val-${rowId}" value="${issuedQty}"></td>
-                <td><div class="fx21-field" style="display:inline-block;"><input type="number" name="returned_quantity[]" id="r-qty-${rowId}" class="effect-21" min="1" max="${issuedQty}" placeholder="max ${issuedQty}" style="width:90px; padding:6px; border:1.5px solid #d0dbe5; border-radius:6px;" oninput="validateReturnQty(${rowId})" required><span class="focus-border"><i></i></span></div></td>
                 <td><button type="button" class="btn-action btn-delete" title="Remove row" onclick="this.closest('tr').remove()"><svg class="act-icon" aria-hidden="true"><use href="#i-x"/></svg></button></td>
             `;
             tbody.appendChild(tr);
@@ -241,6 +176,15 @@
                 if(qty<=0){ ok=false; msg='Quantity must be >0.'; }
             });
             if(!ok){ alert(msg); return false; }
+            const reasonHits=document.querySelectorAll('#return-items-body .r-reason');
+            for(const inp of reasonHits){
+                if(!inp.value.trim()){
+                    inp.setCustomValidity('A reason is required for this item.');
+                    inp.reportValidity();
+                    return false;
+                }
+                inp.setCustomValidity('');
+            }
             return true;
         }
 
@@ -255,20 +199,19 @@
                 if(data.error){ c.textContent=data.error; return; }
                 document.getElementById('view-return-number').innerText=shortRetNum(data.header.return_number) + ' Details';
                 let html=`<div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; background:#f8fcff; border:1px solid #e2f0fb; border-radius:8px; padding:12px; margin-bottom:12px;">`;
-                html+=`<div><strong>Return Number:</strong> <span title="${data.header.return_number||''}">${shortRetNum(data.header.return_number)}</span></div><div><strong>Ref RIS (legacy):</strong> <span title="${data.header.ris_number||''}">${shortRetNum(data.header.ris_number) || '— Direct'}</span></div>`;
+                html+=`<div><strong>Return Number:</strong> <span title="${data.header.return_number||''}">${shortRetNum(data.header.return_number)}</span></div><div><strong>Status:</strong> <span class="badge badge-${(data.header.status||'').toLowerCase()}">${data.header.status}</span></div>`;
                 html+=`<div><strong>Department:</strong> ${data.header.department}</div><div><strong>Returned By:</strong> ${data.header.Firstname} ${data.header.Lastname}</div>`;
-                html+=`<div><strong>Reason:</strong> ${data.header.reason}</div><div><strong>Date:</strong> ${data.header.date_returned}</div>`;
-                html+=`<div><strong>Status:</strong> <span class="badge badge-${(data.header.status||'').toLowerCase()}">${data.header.status}</span></div>`;
+                html+=`<div><strong>Date:</strong> ${data.header.date_returned}</div>`;
                 if(data.header.approver_first) html+=`<div><strong>Approved By:</strong> ${data.header.approver_first} ${data.header.approver_last}</div>`;
                 html+=`</div>`;
-                html+=`<table class="item-table"><thead><tr><th>Item Name</th><th>Specification</th><th>Unit</th><th>Size</th><th>Category</th><th>Condition</th></tr></thead><tbody>`;
+                html+=`<table class="item-table"><thead><tr><th>Item Name</th><th>Specification</th><th>Unit</th><th>Size</th><th>Category</th><th>Condition</th><th>Reason</th></tr></thead><tbody>`;
                 data.items.forEach(i=>{
                     const condColor = i.condition_status==='Serviceable' ? '#2e7d32' : '#c62828';
-                    html+=`<tr><td>${i.item_name}</td><td>${i.details || i.return_details || '—'}</td><td>${i.unit || '—'}</td><td>${i.size || '—'}</td><td>${i.category || '—'}</td><td style="font-weight:700; color:${condColor}">${i.condition_status}</td></tr>`;
+                    html+=`<tr><td>${i.item_name}</td><td>${i.details || i.return_details || '—'}</td><td>${i.unit || '—'}</td><td>${i.size || '—'}</td><td>${i.category || '—'}</td><td style="font-weight:700; color:${condColor}">${i.condition_status}</td><td>${i.reason || '—'}</td></tr>`;
                 });
                 html+=`</tbody></table>`;
                 if(data.header.status==='Pending'){
-                    html+=`<div style="margin-top:10px; padding:8px; background:#fff3cd; border:1px solid #ffe082; border-radius:6px; font-size:11px; color:#856404;">Pending — on approve, Unserviceable (broken) lines are written off inventory; Serviceable lines change no stock.</div>`;
+                    html+=`<div style="margin-top:10px; padding:8px; background:#fff3cd; border:1px solid #ffe082; border-radius:6px; font-size:11px; color:#856404;">Pending — approving this slip removes every line's quantity from inventory, whether it came back Serviceable or Unserviceable.</div>`;
                     document.getElementById('view-approve-area').innerHTML=`<button type="button" class="btn-modal-save" style="background:#2e7d32;display:inline-flex;align-items:center;justify-content:center;gap:6px;" onclick="openApproveModal(${data.header.return_id}, '${data.header.return_number}')"><svg class="act-icon" aria-hidden="true"><use href="#i-check"/></svg> Approve & Process</button><button type="button" class="btn-modal-cancel" style="display:inline-flex;align-items:center;justify-content:center;gap:6px;" onclick="rejectFromView(${data.header.return_id}, '${data.header.return_number}')"><svg class="act-icon" aria-hidden="true"><use href="#i-disapprove"/></svg> Reject</button>`;
                     document.getElementById('view-approve-area').classList.remove('hidden');
                 } else {
@@ -283,11 +226,11 @@
         function escEditHtml(s){ return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
         function openEditReturnModal(id){
             const tbody=document.getElementById('return-edit-items-body');
-            tbody.innerHTML='<tr><td colspan="5" style="text-align:center;padding:12px;color:#888;">Loading...</td></tr>';
+            tbody.innerHTML='<tr><td colspan="6" style="text-align:center;padding:12px;color:#888;">Loading...</td></tr>';
             document.getElementById('edit-return-modal').classList.remove('hidden');
             document.getElementById('return-edit-form').action='/returns/update/'+id;
             fetch('/returns/details/'+id).then(r=>r.json()).then(data=>{
-                if(data.error){ tbody.innerHTML='<tr><td colspan="5" style="text-align:center;color:#c62828;">'+escHtml(data.error)+'</td></tr>'; return; }
+                if(data.error){ tbody.innerHTML='<tr><td colspan="6" style="text-align:center;color:#c62828;">'+escHtml(data.error)+'</td></tr>'; return; }
                 if(data.header.status!=='Pending'){
                     alert('Return is '+data.header.status+' and locked as an immutable record. Only Pending returns can be edited.');
                     closeEditReturnModal();
@@ -296,9 +239,7 @@
                 const h=data.header;
                 const setVal=(id2,v)=>{ const el=document.getElementById(id2); if(el){ el.value=v||''; el.classList.toggle('has-content',!!(v||'')); } };
                 setVal('edit-return-number', h.return_number);
-                setVal('edit-return-withdraw', h.ris_number || '— Direct');
                 setVal('edit-return-department', h.department);
-                setVal('edit-return-reason', h.reason);
                 setVal('edit-return-date', String(h.date_returned||'').slice(0,10));
                 tbody.innerHTML='';
                 (data.items||[]).forEach(i=>{
@@ -308,10 +249,11 @@
                         +`<td>${escEditHtml(i.return_details||i.details||'—')}</td>`
                         +`<td>${escEditHtml(i.unit||'pcs')}</td>`
                         +`<td><div class="fx21-field"><select name="condition_status[]" class="effect-21" required style="width:100%;padding:6px;font-size:12px;border:1px solid #ccc;border-radius:4px;background:#ffffff;"><option value="Serviceable"${cond==='Serviceable'?' selected':''}>Serviceable</option><option value="Unserviceable"${cond==='Unserviceable'?' selected':''}>Unserviceable</option></select><span class="focus-border"><i></i></span></div></td>`
+                        +`<td><div class="fx21-field" style="display:inline-block;"><input type="text" name="reason[]" class="r-reason effect-21" list="reason-options" data-remember="reason-options" maxlength="255" value="${escEditHtml(i.reason||'')}" style="width:170px; padding:6px; border:1.5px solid #d0dbe5; border-radius:6px;" required><span class="focus-border"><i></i></span></div></td>`
                         +`<td><div class="fx21-field" style="display:inline-block;"><input type="number" name="returned_quantity[]" class="effect-21" min="1" value="${i.returned_quantity}" style="width:90px; padding:6px; border:1.5px solid #d0dbe5; border-radius:6px;" required><span class="focus-border"><i></i></span></div></td>`;
                     tbody.appendChild(tr);
                 });
-            }).catch(()=>{ tbody.innerHTML='<tr><td colspan="5" style="text-align:center;color:#c62828;">Failed to load return.</td></tr>'; });
+            }).catch(()=>{ tbody.innerHTML='<tr><td colspan="6" style="text-align:center;color:#c62828;">Failed to load return.</td></tr>'; });
         }
         function closeEditReturnModal(){ document.getElementById('edit-return-modal').classList.add('hidden'); }
         function validateEditReturnForm(){
@@ -324,6 +266,15 @@
                 const qty=parseInt(qtyInput.value||0);
                 if(!(qty>0)){ alert('Quantity must be >0.'); return false; }
                 if(condSel && condSel.value!=='Serviceable' && condSel.value!=='Unserviceable'){ alert('Invalid condition.'); return false; }
+                const reasonInput=tr.querySelector('input[name="reason[]"]');
+                if(reasonInput){
+                    if(!reasonInput.value.trim()){
+                        reasonInput.setCustomValidity('A reason is required for this item.');
+                        reasonInput.reportValidity();
+                        return false;
+                    }
+                    reasonInput.setCustomValidity('');
+                }
             }
             return true;
         }

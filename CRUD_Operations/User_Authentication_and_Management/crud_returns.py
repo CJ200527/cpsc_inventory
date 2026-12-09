@@ -5,8 +5,7 @@ WHAT THIS FILE DOES
     coming back to the supply office. Equipment is never withdrawn — after a
     delivery is accepted on an IAR the unit is used directly, and when it
     breaks it is returned here. A return therefore points at the INVENTORY
-    (a catalog product), not at a RIS. The condition of each line decides
-    what happens to stock on Admin approval.
+    (a catalog product), not at a RIS.
 
 WHO CALLS IT
     App.py: /returns, /admin/returns and /staff/returns (list), /returns/create,
@@ -19,26 +18,27 @@ FUNCTION MAP
     3. create_return ................ record a return (always Pending)
     4. get_all_returns .............. list screen
     5. get_return_details ........... one slip header + lines (view modal/print)
-    6. approve_return ............... Serviceable: no change. Broken: deduct.
+    6. approve_return ............... every line deducts inventory
     7. reject_return ................ Pending -> Rejected
-    8. update_return ................ edit a Pending slip (qty/condition only)
+    8. update_return ................ edit a Pending slip (qty/condition/reason)
     9. delete_return ................ delete a Pending slip only
 
-THE CONDITION RULE (the one thing to understand here)
-    Every slip starts Pending — nothing is auto-approved any more.
-    On Admin approval:
-      Serviceable   -> NO stock change. The unit is repaired / kept in the
-                       supply office, so inventory is untouched.
-      Unserviceable -> the broken unit leaves the inventory:
-                       current_stock -= qty, stock_movements row with
-                       reference_type='Return-WriteOff' and
-                       quantity_change = -qty (negative).
+THE STOCK RULE (the one thing to understand here)
+    Every slip starts Pending — nothing is auto-approved.
+    On Admin approval EVERY line deducts, whatever its condition:
+      current_stock -= qty, stock_movements row with
+      reference_type='Return-WriteOff' and quantity_change = -qty (negative).
+    The equipment physically left the supply office, so the ledger must lose
+    it. Serviceable / Unserviceable is a descriptive label only — it no
+    longer changes the maths.
     Approval re-checks stock under a row lock and refuses the whole approval
     when a product no longer has enough on hand.
-    LEGACY: a slip linked to a RIS (withdraw_id IS NOT NULL) is historical
-    data from the old Tools flow. It keeps the old restock rule (+qty on
-    approval) so those records stay honest. Only the direct path (no
-    withdraw_id) follows the Equipment write-off rule above.
+
+THE REASON RULE
+    `return_items.reason` is required on every line and doubles as the note
+    for that item. `return.reason` is kept warm as the DISTINCT line reasons
+    joined " | " for search / Reports / CSV only; the screens show the line
+    reasons.
 
 CHANGE HERE (values you are most likely to want to change)
     * STOCK_COL ...................... the products column that holds stock.
@@ -51,14 +51,16 @@ CHANGE HERE (values you are most likely to want to change)
 WATCH OUT
     * Only Pending slips can be edited, rejected or deleted. An approved slip
       has already moved stock, so it is immutable history.
-    * A direct return can never exceed current stock MINUS what other Pending
-      direct slips already claim (own lines excluded when editing), so two
-      waiting slips cannot promise the same unit.
+    * A return can never exceed current stock MINUS what other Pending
+      slips already claim for that product (own lines excluded when editing),
+      so two waiting slips cannot promise the same unit.
     * quantity_change is NEGATIVE (-qty) for 'Return-WriteOff'. The stock
       flow chart and the ledger read the sign. The Inventory "Returned"
       numbers count approved return DOCUMENTS, not movement sums, so a
       write-off can never appear as a restock.
-    * No DDL here: tables are `return` and `return_items`.
+    * `return` is a reserved word — always backtick it.
+    * No DDL here except ensure_return_item_reason_column(); tables are
+      `return` and `return_items`.
 """
 
 from core.db import get_db_connection
@@ -77,6 +79,64 @@ def _return_items_has_details(cur):
         return bool((row.get('c') if isinstance(row, dict) else row[0]) if row else False)
     except Exception:
         return False
+
+
+def _return_items_has_reason(cur):
+    """True when `return_items.reason` exists (installed at startup by
+    ensure_return_item_reason_column)."""
+    try:
+        cur.execute("SELECT COUNT(*) AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'return_items' AND COLUMN_NAME = 'reason'")
+        row = cur.fetchone()
+        return bool((row.get('c') if isinstance(row, dict) else row[0]) if row else False)
+    except Exception:
+        return False
+
+
+def ensure_return_item_reason_column():
+    """Idempotent install of per-line return reasons.
+
+    Adds `return_items.reason VARCHAR(255) NOT NULL DEFAULT ''`, then backfills
+    existing lines from the slip header so old slips still show a reason.
+    Safe to call on every startup.
+    """
+    conn = None
+    cur = None
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor(dictionary=True)
+        if not _return_items_has_reason(cur):
+            cur.execute("ALTER TABLE return_items ADD COLUMN reason VARCHAR(255) NOT NULL DEFAULT ''")
+            conn.commit()
+            print("[db] return_items.reason column installed")
+        cur.execute("""
+            UPDATE return_items ri
+            JOIN `return` r ON r.return_id = ri.return_id
+            SET ri.reason = r.reason
+            WHERE (ri.reason IS NULL OR ri.reason = '') AND r.reason IS NOT NULL AND r.reason <> ''
+        """)
+        if cur.rowcount:
+            conn.commit()
+            print(f"[db] return_items.reason backfilled on {cur.rowcount} line(s)")
+        return True
+    except Exception as e:
+        if conn:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+        print(f"[ensure_return_item_reason_column] {e}")
+        return False
+    finally:
+        if cur:
+            try:
+                cur.close()
+            except Exception:
+                pass
+        if conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
 
 
 def generate_return_number():
@@ -168,41 +228,39 @@ def get_return_products():
 
 def create_return(user_id, return_number, withdraw_id, department, reason, date_returned, items_list):
     """
-    items_list: [{'product_id':1,'returned_quantity':2,'condition_status':'Serviceable'}, ...]
-    withdraw_id: legacy reference to an Approved `withdraw` row. New slips
-    are DIRECT (None) and only Equipment can be returned; a direct quantity
-    is capped by current stock minus what other Pending direct slips claim.
-    Every slip is saved Pending — an Admin approval is what moves stock.
+    items_list: [{'product_id':1,'returned_quantity':2,
+                  'condition_status':'Serviceable','reason':'Screen cracked'}, ...]
+    A slip points at the INVENTORY directly: only Equipment can be returned,
+    every line needs its own reason (it doubles as the note), and a quantity
+    is capped by current stock minus what other Pending slips already claim
+    for that product. `withdraw_id` is accepted for signature compatibility
+    and always stored NULL. Every slip is saved Pending — an Admin approval
+    is what deducts stock.
     """
     conn=None; cur=None
     try:
         conn=get_db_connection()
         cur=conn.cursor(dictionary=True)
-        if not return_number or not department or not reason:
-            return False, "Return Slip Number, Department and Reason are required."
+        if not return_number or not department:
+            return False, "Return Slip Number and Department are required."
         if not items_list:
             return False, "Add at least one item."
         cur.execute("SELECT return_id FROM `return` WHERE return_number=%s", (return_number,))
         if cur.fetchone():
             return False, f"Return Number '{return_number}' already exists."
-        # Legacy RIS link (historical data only) — must reference an Approved
-        # withdraw, and keeps the old issued-minus-returned cap.
-        wid = None
-        if withdraw_id:
-            try:
-                wid=int(withdraw_id)
-                cur.execute("SELECT withdraw_id FROM `withdraw` WHERE withdraw_id=%s AND status='Approved'", (wid,))
-                if not cur.fetchone():
-                    return False, "Referenced RIS must be Approved."
-            except Exception:
-                return False, "Invalid RIS reference."
-        else:
-            wid=None
+        claims = {}
+        line_reasons = []
+        line_payload = []
         for it in items_list:
             try:
                 pid=int(it['product_id']); qty=int(it['returned_quantity']); cond=it.get('condition_status','Serviceable')
             except Exception:
                 return False, "Invalid item data."
+            line_reason = str(it.get('reason') or '').strip()
+            if not line_reason:
+                return False, "A reason is required for every returned item."
+            if len(line_reason) > 255:
+                return False, "Each item reason must be 255 characters or fewer."
             if qty<=0:
                 return False, "Returned quantity must be >0."
             if cond not in ('Serviceable','Unserviceable'):
@@ -211,76 +269,59 @@ def create_return(user_id, return_number, withdraw_id, department, reason, date_
             prod = cur.fetchone()
             if not prod:
                 return False, f"Product {pid} not found."
+            if (prod.get('category') or '') != 'Equipment':
+                return False, f"Only Equipment can be returned ('{prod['product_name']}' is not Equipment)."
+            claims[pid] = claims.get(pid, 0) + qty
+            if line_reason not in line_reasons:
+                line_reasons.append(line_reason)
+            line_payload.append((pid, qty, cond, line_reason))
+        # Two Pending slips must never promise the same unit, so the cap is
+        # stock minus every other Pending slip's claim — summed over all lines
+        # that name the same product.
+        for pid, qty in claims.items():
+            cur.execute("SELECT product_name, COALESCE(current_stock, quantity, 0) AS cur_stock FROM products WHERE product_id=%s", (pid,))
+            prod = cur.fetchone()
             cur_stock = int(prod['cur_stock'] or 0)
-            if wid:
-                cur.execute("SELECT quantity AS issued_quantity FROM withdraw_items WHERE withdraw_id=%s AND product_id=%s LIMIT 1", (wid, pid))
-                wi = cur.fetchone()
-                issued = int(wi['issued_quantity'] or 0) if wi else 0
-                cur.execute("""
-                    SELECT COALESCE(SUM(ri.returned_quantity),0) AS already_ret
-                    FROM return_items ri
-                    JOIN `return` r ON r.return_id = ri.return_id
-                    WHERE r.withdraw_id = %s AND ri.product_id = %s AND r.status IN ('Pending','Approved')
-                """, (wid, pid))
-                already = int(cur.fetchone()['already_ret'] or 0)
-                max_ret = issued - already
-                if qty > max_ret:
-                    return False, f"Insufficient returnable qty for '{prod['product_name']}': issued {issued}, already returned {already}, trying to return {qty}."
-            else:
-                if (prod.get('category') or '') != 'Equipment':
-                    return False, f"Only Equipment can be returned ('{prod['product_name']}' is not Equipment)."
-                # Two Pending slips must never promise the same unit, so the
-                # cap is stock minus every other Pending direct slip's claim.
-                cur.execute("""
-                    SELECT COALESCE(SUM(ri.returned_quantity),0) AS pending_ret
-                    FROM return_items ri
-                    JOIN `return` r ON r.return_id = ri.return_id
-                    WHERE r.withdraw_id IS NULL AND r.status='Pending'
-                      AND ri.product_id = %s
-                """, (pid,))
-                pending = int(cur.fetchone()['pending_ret'] or 0)
-                available = cur_stock - pending
-                if qty > available:
-                    return False, f"Insufficient stock for '{prod['product_name']}': trying to return {qty} but only {available} available in inventory."
+            cur.execute("""
+                SELECT COALESCE(SUM(ri.returned_quantity),0) AS pending_ret
+                FROM return_items ri
+                JOIN `return` r ON r.return_id = ri.return_id
+                WHERE r.withdraw_id IS NULL AND r.status='Pending'
+                  AND ri.product_id = %s
+            """, (pid,))
+            pending = int(cur.fetchone()['pending_ret'] or 0)
+            available = cur_stock - pending
+            if qty > available:
+                return False, f"Insufficient stock for '{prod['product_name']}': trying to return {qty} but only {available} available in inventory."
         if not date_returned:
             date_returned=datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         elif len(date_returned)==10:
             date_returned+=" 00:00:00"
+        # The header keeps every distinct line reason (search / Reports / CSV);
+        # the screens read the per-line reason.
+        header_reason = " | ".join(line_reasons)
         cur.execute("""
             INSERT INTO `return` (return_number, withdraw_id, user_id, department, reason, status, date_returned)
-            VALUES (%s,%s,%s,%s,%s,'Pending',%s)
-        """, (return_number, wid, user_id, department, reason, date_returned))
+            VALUES (%s,NULL,%s,%s,%s,'Pending',%s)
+        """, (return_number, user_id, department, header_reason, date_returned))
         rid=cur.lastrowid
-        # Insert items into return_items (spec snapshot into details:
-        # linked withdraw row first, else live catalog)
         use_details = _return_items_has_details(cur)
-        for it in items_list:
-            pid=int(it['product_id']); qty=int(it['returned_quantity']); cond=it.get('condition_status','Serviceable')
+        use_reason = _return_items_has_reason(cur)
+        for pid, qty, cond, line_reason in line_payload:
             cur.execute("SELECT product_name, unit, price, details FROM products WHERE product_id=%s", (pid,))
             prod=cur.fetchone()
             iname=prod['product_name']; unit=prod['unit'] or 'pcs'; price=float(prod['price'] or 0)
             total=qty*price
-            specs = ''
+            cols = ["return_id","product_id","item_name","returned_quantity","condition_status",
+                    "unit","unit_price","total_price"]
+            vals = [rid, pid, iname, qty, cond, unit, price, total]
             if use_details:
-                if wid:
-                    try:
-                        cur.execute("SELECT details FROM withdraw_items WHERE withdraw_id=%s AND product_id=%s LIMIT 1", (wid, pid))
-                        wrow = cur.fetchone()
-                        specs = (wrow.get('details') or '') if wrow else ''
-                    except Exception:
-                        specs = ''
-                if not specs:
-                    specs = (prod.get('details') or '')
-            if use_details:
-                cur.execute("""
-                    INSERT INTO return_items (return_id, product_id, item_name, returned_quantity, condition_status, unit, unit_price, total_price, details)
-                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                """, (rid, pid, iname, qty, cond, unit, price, total, specs or None))
-            else:
-                cur.execute("""
-                    INSERT INTO return_items (return_id, product_id, item_name, returned_quantity, condition_status, unit, unit_price, total_price)
-                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
-                """, (rid, pid, iname, qty, cond, unit, price, total))
+                cols.append("details"); vals.append((prod.get('details') or None))
+            if use_reason:
+                cols.append("reason"); vals.append(line_reason)
+            cur.execute(
+                f"INSERT INTO return_items ({', '.join(cols)}) VALUES ({', '.join(['%s']*len(cols))})",
+                tuple(vals))
         conn.commit()
         return True, rid
     except Exception as e:
@@ -320,7 +361,10 @@ def get_all_returns(search_query="", status_filter="All", user_id=None,
                    (SELECT COALESCE(SUM(ri.returned_quantity),0) FROM return_items ri WHERE ri.return_id=r.return_id) AS total_qty,
                    (SELECT COALESCE(SUM(ri.total_price),0) FROM return_items ri WHERE ri.return_id=r.return_id) AS total_amount,
                    (SELECT GROUP_CONCAT(DISTINCT ri.condition_status SEPARATOR '/') FROM return_items ri WHERE ri.return_id=r.return_id) AS conditions,
-                   (SELECT GROUP_CONCAT(DISTINCT ri.item_name SEPARATOR ', ') FROM return_items ri WHERE ri.return_id=r.return_id) AS items_summary
+                   (SELECT GROUP_CONCAT(DISTINCT ri.item_name SEPARATOR ', ') FROM return_items ri WHERE ri.return_id=r.return_id) AS items_summary,
+                   (SELECT GROUP_CONCAT(CONCAT(ri.item_name, ': ', ri.reason) SEPARATOR ' | ')
+                      FROM return_items ri
+                     WHERE ri.return_id=r.return_id AND ri.reason <> '') AS reason_notes
             FROM `return` r
             JOIN users u ON r.user_id = u.id
             LEFT JOIN users au ON r.approved_by = au.id
@@ -340,8 +384,9 @@ def get_all_returns(search_query="", status_filter="All", user_id=None,
                 r.return_number LIKE %s OR w.ris_number LIKE %s OR r.department LIKE %s OR r.reason LIKE %s
                 OR u.Firstname LIKE %s OR u.Lastname LIKE %s
                 OR EXISTS (SELECT 1 FROM return_items ri2 WHERE ri2.return_id=r.return_id AND ri2.item_name LIKE %s)
+                OR EXISTS (SELECT 1 FROM return_items ri3 WHERE ri3.return_id=r.return_id AND ri3.reason LIKE %s)
             )"""
-            params.extend([pat]*7)
+            params.extend([pat]*8)
         if date_from and date_to:
             sql+=" AND DATE(r.date_returned) BETWEEN %s AND %s"
             params.extend([date_from, date_to])
@@ -405,16 +450,14 @@ def get_return_details(return_id):
 
 
 def approve_return(return_id, admin_user_id):
-    """Approve a Pending return. What stock does depends on the slip.
+    """Approve a Pending return and deduct its equipment from inventory.
 
-    Direct slip (withdraw_id IS NULL — every new slip):
-      Serviceable   -> no stock change (the unit stays usable).
-      Unserviceable -> current_stock -= qty and a NEGATIVE movement
-                       ('Return-WriteOff') so the broken unit leaves the
-                       inventory. Stock is re-checked under a row lock and
-                       the whole approval is refused when insufficient.
-    Legacy RIS-linked slip: the old restock (+qty, 'Return' /
-    'Return-Unserviceable') so historical records stay honest.
+    EVERY line deducts, whatever its condition: `current_stock -= qty` plus
+    ONE stock_movements row per product with reference_type='Return-WriteOff'
+    and quantity_change = -qty (negative). Serviceable / Unserviceable is a
+    descriptive label only — it no longer changes the maths. Stock is
+    re-checked under a row lock and the whole approval is refused when a
+    product no longer has enough on hand.
     """
     conn=None; cur=None
     try:
@@ -433,41 +476,22 @@ def approve_return(return_id, admin_user_id):
         items=cur.fetchall()
         if not items:
             return False, "No items."
-        if header.get('withdraw_id'):
-            # LEGACY restock path (pre-Equipment RIS-linked slips).
-            for it in items:
-                pid=int(it['product_id']); qty=int(it['returned_quantity']); cond=it['condition_status']
-                cur.execute(f"UPDATE products SET {STOCK_COL} = {STOCK_COL} + %s WHERE product_id=%s", (qty, pid))
-                try:
-                    cur.execute("UPDATE products SET quantity = current_stock WHERE product_id=%s", (pid,))
-                except Exception: pass
-                cur.execute(f"SELECT COALESCE({STOCK_COL},0) AS bal FROM products WHERE product_id=%s", (pid,))
-                bal=int(cur.fetchone()['bal'] or 0)
-                ref_type = 'Return' if cond == 'Serviceable' else 'Return-Unserviceable'
-                cur.execute("""
-                    INSERT INTO stock_movements (product_id, reference_type, reference_id, quantity_change, balance_after, user_id)
-                    VALUES (%s,%s,%s,%s,%s,%s)
-                """, (pid, ref_type, return_id, qty, bal, admin_user_id))
-            cur.execute("UPDATE `return` SET status='Approved', approved_by=%s WHERE return_id=%s AND status='Pending'", (admin_user_id, return_id))
-            conn.commit()
-            return True, f"Return {header['return_number']} approved. All items restocked."
-        # DIRECT slip: validate EVERY broken line against locked stock first,
-        # so an approval either deducts all of it or moves nothing.
-        broken = {}
+        # Aggregate per product so one product on two lines deducts once, in
+        # one movement, and validate ALL of it before touching any stock.
+        deduct = {}
         for it in items:
-            if it['condition_status'] == 'Unserviceable':
-                pid=int(it['product_id'])
-                broken[pid] = broken.get(pid, 0) + int(it['returned_quantity'])
-        for pid, qty in broken.items():
+            pid=int(it['product_id'])
+            deduct[pid] = deduct.get(pid, 0) + int(it['returned_quantity'])
+        for pid, qty in deduct.items():
             cur.execute(f"SELECT product_name, COALESCE({STOCK_COL},0) AS cur_stock FROM products WHERE product_id=%s FOR UPDATE", (pid,))
             prod = cur.fetchone()
             if not prod:
                 return False, f"Product {pid} not found."
             on_hand = int(prod['cur_stock'] or 0)
             if qty > on_hand:
-                return False, (f"Insufficient stock for '{prod['product_name']}': the slip writes off "
+                return False, (f"Insufficient stock for '{prod['product_name']}': this slip returns "
                                f"{qty} but only {on_hand} is in inventory. Reject or edit the slip first.")
-        for pid, qty in broken.items():
+        for pid, qty in deduct.items():
             cur.execute(f"UPDATE products SET {STOCK_COL} = {STOCK_COL} - %s WHERE product_id=%s", (qty, pid))
             try:
                 cur.execute("UPDATE products SET quantity = current_stock WHERE product_id=%s", (pid,))
@@ -483,10 +507,8 @@ def approve_return(return_id, admin_user_id):
             conn.rollback()
             return False, "This return was already processed."
         conn.commit()
-        if broken:
-            total = sum(broken.values())
-            return True, f"Return {header['return_number']} approved. {total} broken unit(s) removed from inventory."
-        return True, f"Return {header['return_number']} approved. Serviceable items recorded; inventory unchanged."
+        total = sum(deduct.values())
+        return True, f"Return {header['return_number']} approved. {total} unit(s) removed from inventory."
     except Exception as e:
         if conn:
             try: conn.rollback()
@@ -533,14 +555,19 @@ def reject_return(return_id, admin_user_id):
 
 
 def update_return(return_id, department, reason, date_returned, items_list, user_id=None):
-    """Edit a Pending return (v1: header fields + per-line qty/condition only).
+    """Edit a Pending return (header fields + per-line qty / condition / reason).
 
-    items_list: [{'product_id':1,'returned_quantity':2,'condition_status':'Serviceable'}, ...]
-    Must cover exactly the existing lines (no add/remove in v1). The linked
-    withdraw_id stays frozen and the slip stays Pending — approval is what
-    moves stock. Validation mirrors create_return, except a direct cap
-    excludes this very record's own claim. Returns (True, return_id) or
-    (False, msg).
+    items_list: [{'product_id':1,'returned_quantity':2,
+                  'condition_status':'Serviceable','reason':'Screen cracked'}, ...]
+    Must cover exactly the existing lines (no add/remove in v1). Every line
+    needs its own reason (it doubles as the note) and the header `reason`
+    column is rewritten as the DISTINCT line reasons joined " | ", so the
+    search feed and the Reports register still match what the slip says. The
+    quantity cap is current stock minus the OTHER Pending direct slips'
+    claims for that product (this slip's own claim is excluded, because its
+    lines are being replaced) — and every slip is Equipment only, like
+    create_return. `reason` is accepted for signature compatibility and is
+    never required. Returns (True, return_id) or (False, msg).
     """
     conn=None; cur=None
     try:
@@ -555,16 +582,17 @@ def update_return(return_id, department, reason, date_returned, items_list, user
             return False, "Return not found."
         if header['status'] != 'Pending':
             return False, f"Only Pending returns can be edited. Current: {header['status']}"
-        if not department or not reason:
-            return False, "Department and Reason are required."
+        if not department:
+            return False, "Department is required."
         if not items_list:
             return False, "Keep at least one item."
-        wid = header.get('withdraw_id')
         cur.execute("SELECT product_id FROM return_items WHERE return_id=%s", (return_id,))
         existing={int(r['product_id']) for r in (cur.fetchall() or [])}
         if not existing:
             return False, "No items to edit."
         seen=set()
+        line_reasons=[]
+        line_payload=[]
         for it in items_list:
             try:
                 pid=int(it['product_id']); qty=int(it['returned_quantity']); cond=it.get('condition_status','Serviceable')
@@ -575,81 +603,66 @@ def update_return(return_id, department, reason, date_returned, items_list, user
             seen.add(pid)
             if pid not in existing:
                 return False, "Adding or removing items is not supported in edit."
+            line_reason = str(it.get('reason') or '').strip()
+            if not line_reason:
+                return False, "A reason is required for every returned item."
+            if len(line_reason) > 255:
+                return False, "Each item reason must be 255 characters or fewer."
             if qty <= 0:
                 return False, "Returned quantity must be >0."
             if cond not in ('Serviceable','Unserviceable'):
                 return False, "Invalid condition."
-            cur.execute("SELECT product_name, COALESCE(current_stock, quantity, 0) AS cur_stock FROM products WHERE product_id=%s", (pid,))
+            cur.execute("SELECT product_name, category, COALESCE(current_stock, quantity, 0) AS cur_stock FROM products WHERE product_id=%s", (pid,))
             prod = cur.fetchone()
             if not prod:
                 return False, f"Product {pid} not found."
+            if (prod.get('category') or '') != 'Equipment':
+                return False, f"Only Equipment can be returned ('{prod['product_name']}' is not Equipment)."
             cur_stock = int(prod['cur_stock'] or 0)
-            if wid:
-                cur.execute("SELECT quantity AS issued_quantity FROM withdraw_items WHERE withdraw_id=%s AND product_id=%s LIMIT 1", (wid, pid))
-                wi = cur.fetchone()
-                issued = int((wi or {}).get('issued_quantity') or 0)
-                cur.execute("""
-                    SELECT COALESCE(SUM(ri.returned_quantity),0) AS already_ret
-                    FROM return_items ri
-                    JOIN `return` r ON r.return_id = ri.return_id
-                    WHERE r.withdraw_id = %s AND ri.product_id = %s AND r.status IN ('Pending','Approved') AND r.return_id != %s
-                """, (wid, pid, return_id))
-                already = int((cur.fetchone() or {}).get('already_ret') or 0)
-                max_ret = issued - already
-                if qty > max_ret:
-                    return False, f"Insufficient returnable qty for '{prod['product_name']}': issued {issued}, already returned {already}, trying to return {qty}."
-            else:
-                # Direct cap: stock minus OTHER Pending direct slips' claims
-                # (this record's own lines are being replaced, so exclude it).
-                cur.execute("""
-                    SELECT COALESCE(SUM(ri.returned_quantity),0) AS pending_ret
-                    FROM return_items ri
-                    JOIN `return` r ON r.return_id = ri.return_id
-                    WHERE r.withdraw_id IS NULL AND r.status='Pending'
-                      AND ri.product_id = %s AND r.return_id != %s
-                """, (pid, return_id))
-                pending = int((cur.fetchone() or {}).get('pending_ret') or 0)
-                available = cur_stock - pending
-                if qty > available:
-                    return False, f"Insufficient stock for '{prod['product_name']}': trying to return {qty} but only {available} available in inventory."
+            # Cap: stock minus OTHER Pending direct slips' claims (this
+            # record's own lines are being replaced, so exclude it).
+            cur.execute("""
+                SELECT COALESCE(SUM(ri.returned_quantity),0) AS pending_ret
+                FROM return_items ri
+                JOIN `return` r ON r.return_id = ri.return_id
+                WHERE r.withdraw_id IS NULL AND r.status='Pending'
+                  AND ri.product_id = %s AND r.return_id != %s
+            """, (pid, return_id))
+            pending = int((cur.fetchone() or {}).get('pending_ret') or 0)
+            available = cur_stock - pending
+            if qty > available:
+                return False, f"Insufficient stock for '{prod['product_name']}': trying to return {qty} but only {available} available in inventory."
+            if line_reason not in line_reasons:
+                line_reasons.append(line_reason)
+            line_payload.append((pid, qty, cond, line_reason))
         if seen != existing:
             return False, "Adding or removing items is not supported in edit."
         if not date_returned:
             date_returned=datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         elif len(str(date_returned))==10:
             date_returned=str(date_returned)+" 00:00:00"
+        header_reason = " | ".join(line_reasons)
         cur.execute("""
             UPDATE `return` SET department=%s, reason=%s, date_returned=%s WHERE return_id=%s
-        """, (department, reason, date_returned, return_id))
+        """, (department, header_reason, date_returned, return_id))
         cur.execute("DELETE FROM return_items WHERE return_id=%s", (return_id,))
         use_details = _return_items_has_details(cur)
-        for it in items_list:
-            pid=int(it['product_id']); qty=int(it['returned_quantity']); cond=it.get('condition_status','Serviceable')
+        use_reason = _return_items_has_reason(cur)
+        for pid, qty, cond, line_reason in line_payload:
             cur.execute("SELECT product_name, unit, price, details FROM products WHERE product_id=%s", (pid,))
             prod=cur.fetchone()
             iname=prod['product_name']; unit=prod['unit'] or 'pcs'; price=float(prod['price'] or 0)
             total=qty*price
-            specs = ''
+            cols = ["return_id","product_id","item_name","returned_quantity","condition_status",
+                    "unit","unit_price","total_price"]
+            vals = [return_id, pid, iname, qty, cond, unit, price, total]
             if use_details:
-                if wid:
-                    try:
-                        cur.execute("SELECT details FROM withdraw_items WHERE withdraw_id=%s AND product_id=%s LIMIT 1", (wid, pid))
-                        wrow = cur.fetchone()
-                        specs = (wrow.get('details') or '') if wrow else ''
-                    except Exception:
-                        specs = ''
-                if not specs:
-                    specs = (prod.get('details') or '')
-            if use_details:
-                cur.execute("""
-                    INSERT INTO return_items (return_id, product_id, item_name, returned_quantity, condition_status, unit, unit_price, total_price, details)
-                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                """, (return_id, pid, iname, qty, cond, unit, price, total, specs or None))
-            else:
-                cur.execute("""
-                    INSERT INTO return_items (return_id, product_id, item_name, returned_quantity, condition_status, unit, unit_price, total_price)
-                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
-                """, (return_id, pid, iname, qty, cond, unit, price, total))
+                cols.append("details"); vals.append((prod.get('details') or None))
+            if use_reason:
+                cols.append("reason"); vals.append(line_reason)
+            cur.execute(
+                f"INSERT INTO return_items ({', '.join(cols)}) VALUES ({', '.join(['%s']*len(cols))})",
+                tuple(vals))
         conn.commit()
         return True, return_id
     except Exception as e:

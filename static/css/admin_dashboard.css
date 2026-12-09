@@ -1689,11 +1689,15 @@
 
     
         /* ==========================================
-           DASHBOARD KPI GRID (owner layout 2026-12-08)
-           Three rows, each holding two labelled trios: Inventory | Purchase
-           Requests, Deliveries (DR) | Acceptance (IAR), Withdrawals (RIS) |
-           Returns. A trio is a small uppercase label plus a 3-column card
-           grid, so one line reads six cards. Every card is a
+           DASHBOARD KPI HOLDER (owner layout 2026-12-10)
+           ONE holder card of two labelled bands, five tiles each:
+           INVENTORY (In Stock / Low Stock / Out of Stock / Tracked Items /
+           Units On Hand) then PENDING WORK (one Pending tile per module:
+           PR / Delivery / IAR / Withdrawal / Return). This REPLACES the
+           2026-12-08 three-rows-of-two-trios build (18 cards) after the
+           owner's review: the strip must be compact, each module queue is
+           read as one Pending figure, and the tiles sit inside a card that
+           holds them together. Every tile is a
            <button class="kpi-card-btn"> that opens the shared #kpi-peek-overlay
            pop-up (GET /dashboard/kpi-peek), which lists that bucket's records
            and offers a pre-filtered link into the module page.
@@ -1702,40 +1706,35 @@
            BOTH page sheets. Colours are token-first, so dark mode needs no
            dark-theme.css edit.
            ========================================== */
-        /* The three KPI lines share ONE grid, so every row takes the
-           height of its tallest line - all 18 cards end up one size,
-           however a long title or caption wraps at a narrower laptop
-           width. Each trio is a flex column whose grid absorbs the
-           leftover height (see below). */
-        .kpi-rows {
+
+        /* The holder is a normal dashboard card, tightened so the two bands
+           read as one instrument panel. It is a FOUR-ROW GRID — label,
+           tiles, label, tiles — with both tile rows on 1fr, so the two bands
+           share ONE tile height (the taller band's) at every width. A flex
+           column only equalises inside a band: a wrapped Pending caption made
+           the second band 13.65px taller at 1280/1440. */
+        .dashboard-card-container.kpi-holder {
             display: grid;
-            grid-auto-rows: 1fr;
-            gap: 18px 0;
+            grid-template-columns: minmax(0, 1fr);
+            grid-template-rows: auto 1fr auto 1fr;
+            row-gap: 12px;
+            column-gap: 0;
+            padding: 16px 18px 18px;
         }
 
-        .kpi-row {
-            display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 18px 24px;
-        }
-        /* Both trios in a line share ONE height: the group is a flex column
-           so the cards grid below its label can absorb the leftover space and
-           the cards stretch with it (owner call 2026-12-08). */
-        .kpi-group {
-            min-width: 0;
-            display: flex;
-            flex-direction: column;
-        }
+        /* display:contents lets the band's label + grid become the holder's
+           own grid items (rows 1-2 for the first band, 3-4 for the second). */
+        .kpi-band { display: contents; }
 
-        /* The trio label spans its three cards: an 11px uppercase caption
+        /* The band label spans its five tiles: an 11px uppercase caption
            closed by a thin rule, with the sky accent bar the headers use.
            ⚠ The bar is 3px here (not the old 4x18 section bar) because the
-           label is a caption over cards, not a page heading. */
-        .kpi-group-title {
+           label is a caption over tiles, not a page heading. */
+        .kpi-band-title {
             display: flex;
             align-items: center;
             gap: 8px;
-            margin: 0 0 8px;
+            margin: 0;
             padding-bottom: 6px;
             border-bottom: 1px solid var(--dk-border-soft, #d3e4ee);
             font-size: 11px;
@@ -1744,7 +1743,7 @@
             text-transform: uppercase;
             color: var(--dk-muted, #56768c);
         }
-        .kpi-group-title::before {
+        .kpi-band-title::before {
             content: "";
             flex: 0 0 auto;
             width: 3px;
@@ -1753,16 +1752,24 @@
             background: #53c5f1;
         }
 
-        /* A trio is always THREE cards: this outranks the shared 4-track
-           .cards-grid rule and its media queries, then collapses on its own
-           breakpoints (rows stack at 1100px, cards at 640px). */
-        .kpi-group .cards-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-        .kpi-group .cards-grid { flex: 1 1 auto; }
-        @media (max-width: 1100px) {
-            .kpi-row { grid-template-columns: 1fr; }
+        /* A band is FIVE tiles: this outranks the shared 4-track .cards-grid
+           rule and its media queries, then falls to 3, 2 and 1. Every tile
+           takes its band line's height (grid-auto-rows: 1fr), so all ten
+           tiles share one size at any laptop width. */
+        .kpi-band .cards-grid {
+            display: grid;
+            grid-template-columns: repeat(5, minmax(0, 1fr));
+            grid-auto-rows: 1fr;
+            gap: 12px;
         }
-        @media (max-width: 640px) {
-            .kpi-group .cards-grid { grid-template-columns: 1fr; }
+        @media (max-width: 1180px) {
+            .kpi-band .cards-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        }
+        @media (max-width: 760px) {
+            .kpi-band .cards-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+        @media (max-width: 460px) {
+            .kpi-band .cards-grid { grid-template-columns: 1fr; }
         }
 
         /* The card IS the button: strip the native chrome, keep the frozen
@@ -1781,23 +1788,37 @@
             outline: 2px solid #53c5f1;
             outline-offset: 2px;
         }
-
-        /* One size on every laptop (owner call 2026-12-08). This REVERTS the
-           reference "label / number / caption / icon-in-corner" anatomy back
-           to the system's own .metric-card design: icon badge beside the
-           title + number, caption underneath, all centred. Every card in a
-           line is then the same size - both trios stretch to the taller one
-           (see .kpi-group above) and each label reserves two lines of space,
-           so a wrapped title ("OUT OF STOCK", "AWAITING PROCUREMENT") no
-           longer pushes its number and caption away from its neighbours.
-           Scoped to the dashboard buttons ONLY: the module pages, registers
-           and the audit strip keep their own .metric-card layout. */
         button.metric-card.kpi-card-btn { height: 100%; }
-        button.metric-card.kpi-card-btn .metric-title {
+
+        /* Compact tiles, scoped to the holder ONLY (the module pages,
+           registers and the audit strip keep their own .metric-card layout).
+           The frozen anatomy stays: icon badge beside title + number, caption
+           underneath, all centred. The holder surface carries the tiles, so
+           each tile gets a soft inner fill and a tighter rhythm; the title
+           keeps a SHORT two-line reserve (2.6em at 11px) so a wrapped label
+           cannot push its number away from its neighbours. */
+        .kpi-holder button.metric-card.kpi-card-btn {
+            padding: 14px 12px 12px;
+            min-height: 0;
+            background-color: var(--dk-surface-2, #f8fbfd);
+            border-color: var(--dk-border-soft, #e3eef6);
+            box-shadow: none;
+        }
+        .kpi-holder .metric-main { gap: 10px; margin-top: 0; }
+        .kpi-holder .metric-badge { width: 38px; height: 38px; }
+        .kpi-holder .metric-badge .kpi-icon { width: 20px; height: 20px; }
+        .kpi-holder .metric-title {
             display: flex;
             align-items: center;
             justify-content: center;
-            min-height: 3.15em;   /* two wrapped title lines */
+            min-height: 2.6em;   /* two compact title lines */
+            font-size: 11px;
+        }
+        .kpi-holder .metric-value { font-size: 23px; }
+        .kpi-holder .metric-sub {
+            font-size: 10.5px;
+            line-height: 1.3;
+            margin-top: 6px;
         }
 
         /* --- Peek pop-up: body-level overlay with its own complete base --- */

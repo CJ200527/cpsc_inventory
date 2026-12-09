@@ -231,10 +231,10 @@
             if(drRef){ drRef.value=''; drRef.classList.remove('has-content'); }
             const tbody=document.getElementById('delivery-items-tbody');
             const ph=document.getElementById('delivery-items-empty');
-            tbody.innerHTML='<tr><td colspan="7" style="text-align:center;padding:12px;color:#888;">Loading PR items…</td></tr>';
+            tbody.innerHTML='<tr><td colspan="8" style="text-align:center;padding:12px;color:#888;">Loading PR items…</td></tr>';
             if(ph) ph.style.display='none';
             fetch('/pr/details/'+prId).then(r=>r.json()).then(data=>{
-                if(data.error){ tbody.innerHTML='<tr><td colspan="7" style="text-align:center;color:#c62828;">'+escHtml(data.error)+'</td></tr>'; if(ph) ph.style.display=''; return; }
+                if(data.error){ tbody.innerHTML='<tr><td colspan="8" style="text-align:center;color:#c62828;">'+escHtml(data.error)+'</td></tr>'; if(ph) ph.style.display=''; return; }
                 tbody.innerHTML='';
                 data.items.forEach(item=>{
                     const orderedQty = parseInt(item.quantity||0);
@@ -246,7 +246,8 @@
                         <td class="readonly-cell" style="text-align:center;">${escHtml(item.unit||'pcs')}</td>
                         <td style="text-align:center;"><div class="fx21-field" style="display:inline-block;"><input type="number" name="unit_price[]" class="form-control delivery-unit-price effect-21" min="0" step="0.01" value="${unitPrice.toFixed(2)}" data-est-price="${unitPrice.toFixed(2)}" title="Actual invoice unit price — pre-filled with PR estimate, override as needed" oninput="recalcDeliveryTbody('delivery-items-tbody','delivery-total-price')" style="width:95px;border:1.5px solid #d0dbe5;background:transparent;text-align:center;"><span class="focus-border"><i></i></span></div></td>
                         <td class="readonly-cell" style="font-weight:700;text-align:center;">${orderedQty}</td>
-                        <td style="text-align:center;"><div class="fx21-field" style="display:inline-block;"><input type="number" name="received_quantity[]" class="effect-21" min="0" max="${orderedQty}" placeholder="0" style="width:75px;padding:6px;border:1.5px solid #d0dbe5;border-radius:6px;background:transparent;text-align:center;" oninput="if(parseInt(this.value||0)>${orderedQty}){this.setCustomValidity('Exceeds ordered '+${orderedQty}); this.reportValidity();}else{this.setCustomValidity('');}recalcDeliveryTbody('delivery-items-tbody','delivery-total-price');"><span class="focus-border"><i></i></span></div></td>
+                        <td style="text-align:center;"><div class="fx21-field" style="display:inline-block;"><input type="number" name="received_quantity[]" class="effect-21" min="0" max="${orderedQty}" placeholder="0" style="width:75px;padding:6px;border:1.5px solid #d0dbe5;border-radius:6px;background:transparent;text-align:center;" oninput="if(parseInt(this.value||0)>${orderedQty}){this.setCustomValidity('Exceeds ordered '+${orderedQty}); this.reportValidity();}else{this.setCustomValidity('');}syncRefusalReason(this);recalcDeliveryTbody('delivery-items-tbody','delivery-total-price');"><span class="focus-border"><i></i></span></div></td>
+                        <td style="text-align:center;"><input type="text" name="refusal_reason[]" class="refusal-reason-input" maxlength="255" placeholder="Why refused?" title="Required when fewer units are accepted than were delivered" style="width:170px;padding:6px;border:1.5px solid #d0dbe5;border-radius:6px;background:transparent;" oninput="this.setCustomValidity('');"></td>
                         <td class="readonly-cell delivery-row-total" style="font-weight:700;">₱ 0.00</td>
                     `;
                     tbody.appendChild(tr);
@@ -254,7 +255,27 @@
                 // Sync footer to live-computed totals (starts at ₱ 0.00 until quantities are entered).
                 recalcDeliveryTbody('delivery-items-tbody','delivery-total-price');
                 if(!tbody.children.length && ph) ph.style.display='';
-            }).catch(()=>{ tbody.innerHTML='<tr><td colspan="7" style="text-align:center;color:#c62828;">Failed to load PR items.</td></tr>'; });
+            }).catch(()=>{ tbody.innerHTML='<tr><td colspan="8" style="text-align:center;color:#c62828;">Failed to load PR items.</td></tr>'; });
+        }
+        /* A line that accepts less than it was delivered must say WHY.
+           readOnly (never disabled) keeps refusal_reason[] aligned with the
+           other positional arrays; a fully accepted line is locked and its
+           stale note cleared, so nothing wrong rides the POST. */
+        function syncRefusalReason(qtyInput){
+            const row=qtyInput.closest('tr');
+            if(!row) return;
+            const reason=row.querySelector('input[name="refusal_reason[]"]');
+            if(!reason) return;
+            const mx=parseInt(qtyInput.getAttribute('max')||0,10);
+            let n=parseInt(qtyInput.value||0,10);
+            if(isNaN(n)) n=0;
+            const refused=n<mx;
+            reason.readOnly=!refused;
+            reason.style.opacity=refused ? '1' : '0.5';
+            if(!refused){
+                reason.value='';
+                reason.setCustomValidity('');
+            }
         }
         /* Fill the IAR form from a DELIVERY (the normal path since 2026-11-14).
            The deliverable PRs already carry the supply-office header, so the
@@ -265,10 +286,10 @@
             const tbody=document.getElementById('delivery-items-tbody');
             const ph=document.getElementById('delivery-items-empty');
             if(!tbody) return;
-            tbody.innerHTML='<tr><td colspan="7" style="text-align:center;padding:12px;color:#888;">Loading delivered items…</td></tr>';
+            tbody.innerHTML='<tr><td colspan="8" style="text-align:center;padding:12px;color:#888;">Loading delivered items…</td></tr>';
             if(ph) ph.style.display='none';
             fetch('/delivery-receipt/details/'+deliveryId).then(r=>r.json()).then(d=>{
-                if(d.error){ tbody.innerHTML='<tr><td colspan="7" style="text-align:center;color:#c62828;">'+escHtml(d.error)+'</td></tr>'; if(ph) ph.style.display=''; iarHeaderLockState('#receive-form', false, 'receive-header-lock-note', ''); return; }
+                if(d.error){ tbody.innerHTML='<tr><td colspan="8" style="text-align:center;color:#c62828;">'+escHtml(d.error)+'</td></tr>'; if(ph) ph.style.display=''; iarHeaderLockState('#receive-form', false, 'receive-header-lock-note', ''); return; }
                 const h=d.header||{};
                 const setVal=(sel,val)=>{
                     const el=document.querySelector('#receive-form '+sel);
@@ -305,14 +326,15 @@
                         <td class="readonly-cell" style="text-align:center;">${escHtml(item.unit||'pcs')}</td>
                         <td style="text-align:center;"><input type="number" name="unit_price[]" class="form-control delivery-unit-price effect-21" min="0" step="0.01" value="${unitPrice.toFixed(2)}" data-est-price="${unitPrice.toFixed(2)}" title="Actual invoice unit price — pre-filled from the delivery" oninput="recalcDeliveryTbody('delivery-items-tbody','delivery-total-price')" style="width:95px;border:1.5px solid #d0dbe5;background:transparent;text-align:center;"></td>
                         <td class="readonly-cell" style="font-weight:700;text-align:center;">${deliveredQty}</td>
-                        <td style="text-align:center;"><input type="number" name="received_quantity[]" class="effect-21" min="0" max="${deliveredQty}" placeholder="0" style="width:75px;padding:6px;border:1.5px solid #d0dbe5;border-radius:6px;background:transparent;text-align:center;" oninput="if(parseInt(this.value||0)>${deliveredQty}){this.setCustomValidity('Exceeds delivered ${deliveredQty}'); this.reportValidity();}else{this.setCustomValidity('');}recalcDeliveryTbody('delivery-items-tbody','delivery-total-price');"></td>
+                        <td style="text-align:center;"><input type="number" name="received_quantity[]" class="effect-21" min="0" max="${deliveredQty}" placeholder="0" style="width:75px;padding:6px;border:1.5px solid #d0dbe5;border-radius:6px;background:transparent;text-align:center;" oninput="if(parseInt(this.value||0)>${deliveredQty}){this.setCustomValidity('Exceeds delivered ${deliveredQty}'); this.reportValidity();}else{this.setCustomValidity('');}syncRefusalReason(this);recalcDeliveryTbody('delivery-items-tbody','delivery-total-price');"></td>
+                        <td style="text-align:center;"><input type="text" name="refusal_reason[]" class="refusal-reason-input" maxlength="255" placeholder="Why refused?" title="Required when fewer units are accepted than were delivered" style="width:170px;padding:6px;border:1.5px solid #d0dbe5;border-radius:6px;background:transparent;" oninput="this.setCustomValidity('');"></td>
                         <td class="readonly-cell delivery-row-total" style="font-weight:700;">₱ 0.00</td>
                     `;
                     tbody.appendChild(tr);
                 });
                 recalcDeliveryTbody('delivery-items-tbody','delivery-total-price');
                 if(!tbody.children.length && ph) ph.style.display='';
-            }).catch(()=>{ tbody.innerHTML='<tr><td colspan="7" style="text-align:center;color:#c62828;">Failed to load the delivery.</td></tr>'; iarHeaderLockState('#receive-form', false, 'receive-header-lock-note', ''); });
+            }).catch(()=>{ tbody.innerHTML='<tr><td colspan="8" style="text-align:center;color:#c62828;">Failed to load the delivery.</td></tr>'; iarHeaderLockState('#receive-form', false, 'receive-header-lock-note', ''); });
         }
         /* Receive rules. CHANGE HERE: these messages are what the user sees.
            Blank or 0 units is allowed on a row (a partial shipment); at least
@@ -334,6 +356,22 @@
                 else if(n>mx){ err=`Received ${n} exceeds ordered ${mx}.`; badInput=badInput||inp; }
                 if(n>0) hasPositive=true;
             });
+            // A refused line (received < delivered) must say WHY — one reason per row.
+            let badReason=null;
+            inputs.forEach(inp=>{
+                const row=inp.closest('tr');
+                if(!row) return;
+                const reason=row.querySelector('input[name="refusal_reason[]"]');
+                if(!reason) return;
+                reason.setCustomValidity('');
+                const n=parseInt(inp.value||0), mx=parseInt(inp.getAttribute('max')||0);
+                if(n<mx && !String(reason.value||'').trim()){
+                    const nameEl=row.querySelector('td strong');
+                    const nm=nameEl ? nameEl.textContent.trim() : 'this item';
+                    err=`A reason is required: ${mx-n} of ${mx} unit(s) of "${nm}" were refused.`;
+                    badReason=badReason||reason;
+                }
+            });
             // Actual invoice prices: blank falls back to the PR estimate server-side.
             document.querySelectorAll('#delivery-items-tbody input.delivery-unit-price').forEach(inp=>{
                 inp.setCustomValidity('');
@@ -341,7 +379,7 @@
                 if(raw!=='' && (isNaN(parseFloat(raw))||parseFloat(raw)<0)){ err='Unit price must be 0 or more (or blank to keep the PR estimate).'; badPrice=badPrice||inp; }
             });
             // Field-anchored bubble (never trapped behind the modal, unlike toasts).
-            if(err){ const target=badInput||badPrice; if(target){ target.setCustomValidity(err); target.reportValidity(); target.focus(); } else { notifyErr(err); } return false; }
+            if(err){ const target=badInput||badPrice||badReason; if(target){ target.setCustomValidity(err); target.reportValidity(); target.focus(); } else { notifyErr(err); } return false; }
             if(!hasPositive){
                 const first=inputs[0];
                 if(first){ first.setCustomValidity('Enter a quantity greater than 0 for at least one item.'); first.reportValidity(); first.focus(); }
@@ -392,15 +430,31 @@
                 html+=`<div><strong>PO Ref No.:</strong> ${data.header.po_reference_number||'-'}</div><div><strong>IAR Date:</strong> ${fmtViewDate(data.header.iar_date||data.header.delivery_date)}</div><div><strong>Inspected By:</strong> ${data.header.inspected_by||'-'}</div>`;
                 html+=`<div><strong>P.O. Date:</strong> ${fmtViewDate(data.header.po_date)}</div><div><strong>Partial:</strong> ${data.header.is_partial? 'Yes':'No'}</div><div><strong>Status:</strong> <span class="badge badge-${(data.header.status||'').toLowerCase()}">${data.header.status}</span></div>`;
                 html+=`</div>`;
-                html+=`<table class="item-table"><thead><tr><th>Item</th><th>Ordered</th><th>Received</th><th>Price</th><th>Total</th></tr></thead><tbody>`;
+                // Delivered = the DR line this IAR inspected, so Refused =
+                // Delivered - Received with the stored refusal reason (blank
+                // on a fully accepted line).
+                html+=`<table class="item-table"><thead><tr><th>Item</th><th>Ordered</th><th>Delivered</th><th>Received</th><th>Refused</th><th>Price</th><th>Total</th></tr></thead><tbody>`;
+                let refusedTotal=0;
                 data.items.forEach(i=>{
-                    const clr = i.received_quantity >= i.ordered_quantity ? '#2e7d32' : '#c62828';
-                    html+=`<tr><td><strong>${i.item_name}</strong></td><td>${i.ordered_quantity}</td><td style="font-weight:700;color:${clr}">${i.received_quantity} / ${i.ordered_quantity}</td><td>₱ ${Number(i.price).toLocaleString('en-US',{minimumFractionDigits:2, maximumFractionDigits:2})}</td><td>₱ ${Number(i.total_price).toLocaleString('en-US',{minimumFractionDigits:2, maximumFractionDigits:2})}</td></tr>`;
+                    const delivered=Number(i.delivered_qty||0);
+                    const received=Number(i.received_quantity||0);
+                    const refused=Math.max(delivered-received,0);
+                    refusedTotal+=refused;
+                    const clr = refused === 0 ? '#2e7d32' : '#c62828';
+                    const reason=(i.refusal_reason||'').trim();
+                    const refusedCell = refused > 0
+                        ? `<span style="font-weight:700;color:#c62828;">${refused}</span>` + (reason ? `<div style="font-size:10.5px;color:#8a1c1c;margin-top:2px;">&ldquo;${escHtml(reason)}&rdquo;</div>` : '')
+                        : `<span style="color:#8a949c;">&mdash;</span>`;
+                    html+=`<tr><td><strong>${i.item_name}</strong></td><td>${i.ordered_quantity}</td><td>${delivered}</td><td style="font-weight:700;color:${clr}">${received} / ${delivered}</td><td>${refusedCell}</td><td>₱ ${Number(i.price).toLocaleString('en-US',{minimumFractionDigits:2, maximumFractionDigits:2})}</td><td>₱ ${Number(i.total_price).toLocaleString('en-US',{minimumFractionDigits:2, maximumFractionDigits:2})}</td></tr>`;
                 });
                 // Footer Grand Total (left side) sums actually-delivered lines
                 // (received qty x delivery price).
                 const grandTotal=(data.items||[]).reduce((a,i)=>a+(Number(i.received_quantity||0)*Number(i.price||0)),0);
-                html+=`</tbody></table>`;
+                html+=`</tbody>`;
+                if(refusedTotal > 0){
+                    html+=`<tfoot><tr><td colspan="4" style="text-align:right;font-weight:700;">Refused total</td><td style="font-weight:700;color:#c62828;">${refusedTotal} unit(s)</td><td colspan="2"></td></tr></tfoot>`;
+                }
+                html+=`</table>`;
                 const gtot2=document.getElementById('view-modal-grand-total');
                 if(gtot2) gtot2.innerHTML=`Grand Total: <span>₱ ${grandTotal.toLocaleString('en-US',{minimumFractionDigits:2, maximumFractionDigits:2})}</span>`;
                 if(data.header.status==='Pending'){

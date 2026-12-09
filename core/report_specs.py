@@ -292,6 +292,7 @@ REPORT_SPECS = {
             {"key": "total_qty", "label": "Received Qty", "fmt": "int", "align": "right"},
             {"key": "is_partial", "label": "Delivery", "fmt": "partial"},
             {"key": "status", "label": "Status", "fmt": "status"},
+            {"key": "refusal_notes", "label": "Refusal Notes", "fmt": "text"},
         ],
         "totals": [
             {"key": "total_qty", "label": "TOTAL QTY", "fmt": "int"},
@@ -371,6 +372,7 @@ REPORT_SPECS = {
             {"key": "department", "label": "Department", "fmt": "text"},
             {"key": "requester", "label": "Returned By", "fmt": "text"},
             {"key": "conditions", "label": "Condition", "fmt": "text"},
+            {"key": "reason_notes", "label": "Reasons", "fmt": "text"},
             {"key": "total_qty", "label": "Qty", "fmt": "int", "align": "right"},
             {"key": "total_amount", "label": "Amount", "fmt": "money", "align": "right"},
             {"key": "status", "label": "Status", "fmt": "status"},

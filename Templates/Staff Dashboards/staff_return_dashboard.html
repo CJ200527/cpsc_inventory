@@ -7,8 +7,9 @@
      The picker lists only Equipment that is in inventory (arrived through an
      IAR) and still has stock — Return connects DIRECTLY to inventory, not to
      a withdrawal. Every slip starts Pending; Admin decides.
-     On approval: Unserviceable (broken) lines are written off inventory,
-     Serviceable lines change no stock (the equipment was never withdrawn).
+     On approval: EVERY line's quantity is deducted from inventory, whether it
+     came back Serviceable or Unserviceable — the equipment leaves the supply
+     office. Condition is recorded for the record only; it drives no stock.
      Old withdrawals can no longer be reversed — Equipment is not withdrawable.
    
    LOADS: css/staff_return.css  ·  js/staff_return_logic.js
@@ -295,17 +296,7 @@
                                 <span class="focus-border"><i></i></span>
                                 </div>
                             </div>
-                            <div class="fx21-field fx21-inline">
-                                <label for="return-item-search">Item Name:</label>
-                                <div class="fx21-box">
-                                <div class="custom-dropdown-wrap">
-                                <input type="text" id="return-item-search" class="effect-21" placeholder="Select Equipment..." autocomplete="off" oninput="filterHeaderItemDropdown(this);this.classList.toggle('has-content',this.value.trim()!=='')" onfocus="showHeaderItemDropdown(this)" onblur="hideHeaderItemDropdown(this)" style="width:100%;padding:8px 28px 8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
-                                <span class="focus-border"><i></i></span>
-                                <span class="dd-caret">▾</span>
-                                <div class="custom-dropdown-list hidden" id="return-item-dropdown-list"></div>
-                                </div>
-                                </div>
-                            </div>
+                                <!-- Equipment whitelist bridge for the per-row pickers (never shown). -->
                                 <select id="return-product-select" style="display:none;" aria-hidden="true" tabindex="-1">
                                     <option value="" disabled selected>— Select Equipment —</option>
                                     {% for p in available_products %}
@@ -318,13 +309,6 @@
                                 <label for="return-department">Department:</label>
                                 <div class="fx21-box">
                                 <input type="text" name="department" id="return-department" list="dept-options" data-remember="dept-options" class="effect-21" placeholder="e.g. Registrar" required autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
-                                <span class="focus-border"><i></i></span>
-                                </div>
-                            </div>
-                            <div class="fx21-field fx21-inline">
-                                <label for="return-reason">Reason:</label>
-                                <div class="fx21-box">
-                                <input type="text" name="reason" id="return-reason" list="reason-options" data-remember="reason-options" class="effect-21" placeholder="Reason..." required autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
                                 <span class="focus-border"><i></i></span>
                                 </div>
                             </div>
@@ -347,7 +331,7 @@
                 <div class="form-section-card section-2" style="margin-bottom:0;">
                     <h4>Section 2: Return Items</h4>
                     <table class="item-table">
-                        <thead><tr><th>Item Name</th><th>Specification</th><th>Unit</th><th>Category</th><th>Condition</th><th>Max Returnable</th><th>Return Qty</th><th>Action</th></tr></thead>
+                        <thead><tr><th>Item Name</th><th>Specification</th><th>Unit</th><th>Category</th><th>Condition</th><th>Reason *</th><th>Max Returnable</th><th>Return Qty</th><th>Action</th></tr></thead>
                         <tbody id="return-items-body"></tbody>
                     </table>
 
@@ -384,26 +368,12 @@
                                 <span class="focus-border"><i></i></span>
                                 </div>
                             </div>
-                            <div class="fx21-field fx21-inline">
-                                <label for="edit-return-withdraw">Ref RIS (legacy):</label>
-                                <div class="fx21-box">
-                                <input type="text" id="edit-return-withdraw" class="effect-21 has-content" readonly tabindex="-1" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background-color:#e9ecef;cursor:not-allowed;">
-                                <span class="focus-border"><i></i></span>
-                                </div>
-                            </div>
                         </div>
                         <div style="display:flex;flex-direction:column;gap:14px;">
                             <div class="fx21-field fx21-inline">
                                 <label for="edit-return-department">Department / Office:</label>
                                 <div class="fx21-box">
                                 <input type="text" name="department" id="edit-return-department" list="dept-options" data-remember="dept-options" class="effect-21" required autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
-                                <span class="focus-border"><i></i></span>
-                                </div>
-                            </div>
-                            <div class="fx21-field fx21-inline">
-                                <label for="edit-return-reason">Reason for Return:</label>
-                                <div class="fx21-box">
-                                <input type="text" name="reason" id="edit-return-reason" list="reason-options" data-remember="reason-options" class="effect-21" required autocomplete="off" oninput="this.classList.toggle('has-content',this.value.trim()!=='')" style="width:100%;padding:8px 10px;border:1.5px solid #d0dbe5;border-radius:6px;font-size:12px;background:#f8fcff;">
                                 <span class="focus-border"><i></i></span>
                                 </div>
                             </div>
@@ -422,9 +392,9 @@
                 </div>
                 <div class="modal-body">
                 <div class="form-section-card section-2" style="margin-bottom:0;">
-                    <h4>Section 2: Return Items (qty + condition only)</h4>
+                    <h4>Section 2: Return Items (qty, condition + reason)</h4>
                     <table class="item-table">
-                        <thead><tr><th>Item Name</th><th>Specification</th><th>Unit</th><th>Condition</th><th>Return Qty *</th></tr></thead>
+                        <thead><tr><th>Item Name</th><th>Specification</th><th>Unit</th><th>Condition</th><th>Reason *</th><th>Return Qty *</th></tr></thead>
                         <tbody id="return-edit-items-body"></tbody>
                     </table>
                 </div>
@@ -460,7 +430,7 @@
     
     <script src="{{ url_for('static', filename='js/ui_helpers.js') }}?v=6"></script>
     <script src="{{ url_for('static', filename='js/filter-panel.js') }}?v=5"></script>
-    <script src="{{ url_for('static', filename='js/staff_return_logic.js') }}?v=2"></script>
+    <script src="{{ url_for('static', filename='js/staff_return_logic.js') }}?v=3"></script>
 
     <script src="{{ url_for('static', filename='js/theme.js') }}?v=1"></script>
     <script src="{{ url_for('static', filename='js/table_sticky_scroll.js') }}?v=1"></script>

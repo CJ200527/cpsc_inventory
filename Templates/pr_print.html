@@ -1,11 +1,11 @@
 {# =========================================================================
    FILE: pr_print.html  (standalone print sheet)
-   ROUTE: GET /pr/print/<id>  and  GET /pr/print_merged?ids=...
+   ROUTE: GET /pr/print/<id>
    
    WHAT THIS PAGE DOES
-     The official Purchase Request paper form (and the merged multi-fund
-     variant). It is a paper sheet: no sidebar, no sprite scripts, no glass
-     theme, and print is always ink on white even in a dark session.
+     The official Purchase Request paper form. It is a paper sheet: no
+     sidebar, no sprite scripts, no glass theme, and print is always ink on
+     white even in a dark session.
    
    CHANGE HERE
      - Signatory names/positions -> the fixed block near the bottom.
@@ -73,11 +73,9 @@
         .recv-line .fill { flex: 1; border-bottom: 1px solid #000; min-height: 18px; max-width: 70mm; }
         .recv-line.indent { margin-left: 10mm; }
         .recv-line.indent .fill { flex: none; width: 55mm; }
-        .merged-strip { max-width: 210mm; margin: 0 auto 8px auto; font-size: 11px; color: #333; background: #e8f4fd; border: 1px solid #b6dcf5; border-radius: 6px; padding: 7px 12px; }
         @media print {
             body { background: #fff; padding: 0; }
             .screen-bar { display: none !important; }
-            .merged-strip { display: none !important; }
             .sheet { max-width: none; margin: 0; padding: 0; }
         }
     </style>
@@ -87,9 +85,6 @@
         <button type="button" onclick="if (history.length > 1) { history.back(); } else { location.href='/pr'; }">✕ Close</button>
         <button type="button" class="do-print" onclick="window.print()">🖨 Print</button>
     </div>
-    {% if merged %}
-    <div class="merged-strip">Merged from: ({{ merged_numbers | join('), (') }}) ({{ merged_numbers | length }} record{{ 's' if merged_numbers | length != 1 else '' }})</div>
-    {% endif %}
     <div class="sheet">
         <div class="doc-head">
             <div class="college">CAMIGUIN POLYTECHNIC STATE COLLEGE</div>
@@ -116,7 +111,7 @@
                 {% for it in items %}
                 <tr>
                     <td class="num">{{ loop.index }}</td>
-                    <td>{{ it.row_fund if merged else (it.fund_source or header.fund_source or '') }}</td>
+                    <td>{{ it.fund_source or header.fund_source or '' }}</td>
                     <td class="item">{{ it.item_name }}{% if it.details %} {{ it.details }}{% endif %}{% if it.size and it.size != 'N/A' %} ({{ it.size }}){% endif %}</td>
                     <td class="ctr">{{ it.quantity }}</td>
                     <td class="ctr">{{ it.unit or '' }}</td>

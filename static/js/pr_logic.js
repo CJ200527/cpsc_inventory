@@ -673,16 +673,16 @@
            Approve explains the two-stage chain; Confirm posts the hidden form. */
         var PR_CONFIRM = {
             approve: { title: 'Approve PR?', sub: 'Director decision',
-                msg: 'Approving this only approves the PR so that you can merge-print it. It will require another approval once the PR is cleared in Procurement before it can proceed to IAR.',
+                msg: 'Approving this only approves the PR at the director stage. It will require another approval once the PR is cleared in Procurement before it can proceed to IAR.',
                 btn: 'Confirm', color: '', icon: 'i-check', url: function (id) { return '/admin/pr/approve/' + id; } },
             reject: { title: 'Are you sure you want to reject this PR?', sub: 'Director decision',
-                msg: 'Rejecting locks this PR as rejected history. It can never be approved, printed for transmittal, or received afterwards.',
+                msg: 'Rejecting locks this PR as rejected history. It can never be approved or received afterwards.',
                 btn: 'Confirm', color: '', icon: 'i-disapprove', url: function (id) { return '/admin/pr/reject/' + id; } },
             po_approve: { title: 'Clear PR in Procurement?', sub: 'Procurement-office decision',
                 msg: 'This records that the procurement office approved the PR. It becomes eligible for IAR creation (Receive IAR).',
                 btn: 'Confirm', color: '', icon: 'i-check', url: function (id) { return '/admin/pr/po_approve/' + id; } },
             po_reject: { title: 'Are you sure you want to reject this PR in Procurement?', sub: 'Procurement-office decision',
-                msg: 'The PR keeps its director approval as history but is locked out of merge-print and can never enter IAR creation.',
+                msg: 'The PR keeps its director approval as history but can never enter IAR creation.',
                 btn: 'Confirm', color: '', icon: 'i-disapprove', url: function (id) { return '/admin/pr/po_reject/' + id; } }
         };
         var pendingPrAction = null, pendingPrId = null;
@@ -724,35 +724,6 @@
             form.action = cfg.url(pendingPrId);
             form.submit();
         }
-
-        /* Merged-print selection: mergeable-only checkboxes + counter button. */
-        function refreshMergeBtn() {
-            var btn = document.getElementById('merge-print-btn');
-            if (!btn) return;
-            var ids = Array.prototype.map.call(
-                document.querySelectorAll('.merge-check:checked'),
-                function (c) { return c.value; });
-            btn.innerHTML = '<svg class="act-icon" aria-hidden="true"><use href="#i-print"/></svg> Print Merged (' + ids.length + ')';
-            if (ids.length >= 2) {
-                btn.href = '/pr/print_merged?ids=' + ids.join(',');
-                btn.classList.remove('is-disabled');
-            } else {
-                btn.href = '#';
-                btn.classList.add('is-disabled');
-            }
-        }
-        document.addEventListener('change', function (e) {
-            if (e.target && e.target.id === 'merge-check-all') {
-                document.querySelectorAll('.merge-check').forEach(function (c) { c.checked = e.target.checked; });
-                refreshMergeBtn();
-            } else if (e.target && e.target.classList && e.target.classList.contains('merge-check')) {
-                var all = document.querySelectorAll('.merge-check');
-                var checked = document.querySelectorAll('.merge-check:checked');
-                var head = document.getElementById('merge-check-all');
-                if (head) head.checked = all.length > 0 && checked.length === all.length;
-                refreshMergeBtn();
-            }
-        });
 
         /* ===== PR DELETE — confirm modal, then admin-password gate (native POST) ===== */
         let deletePrId = null;

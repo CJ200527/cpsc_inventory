@@ -160,6 +160,7 @@ from crud_delivery import (
     delete_delivery,
     search_deliverable_prs,
     generate_iar_number,
+    ensure_iar_refusal_column,
 )
 
 # --- IMPORTS FOR DELIVERY RECEIPT (DR) MODULE ---
@@ -222,6 +223,7 @@ from crud_returns import (
     approve_return,
     reject_return,
     generate_return_number,
+    ensure_return_item_reason_column,
 )
 from crud_settings import get_all_settings, save_settings, ensure_settings_table, init_default_settings
 
@@ -287,6 +289,8 @@ with app.app_context():
     ensure_user_profile_columns()
     ensure_user_email_column()
     ensure_user_reset_columns()
+    ensure_return_item_reason_column()
+    ensure_iar_refusal_column()
     ensure_audit_table()
     # Hash migration is gated on the column really being wide enough: writing a
     # 162-char hash into VARCHAR(50) would truncate it and lock everyone out.
@@ -1210,27 +1214,37 @@ def _stock_watchlist(items, limit=8):
     return rows[:limit], len(rows)
 
 
-def _stock_kpi_cards(summary):
-    """The three Stock KPI cards, in display order.
+def _stock_kpi_cards(summary, units_on_hand=0):
+    """The five Stock KPI cards, in display order.
 
     Presentation (label, value, icon, tone, caption) lives here so the Admin
     and Staff sheets render the SAME strip from one definition; only each
     card's link differs per role. `stock_status` is the Inventory filter
     bucket the card drills into.
 
-    The Asset Value card was REMOVED on 2026-12-08 at the owner's request, and
-    the Tracked Items card left on the same day's layout pass: In + Low + Out
-    already partition the tracked set (see get_inventory_summary), so the trio
-    is the whole stock picture without repeating its own total.
+    The Asset Value card was REMOVED on 2026-12-08 at the owner's request and
+    must NOT return (the Inventory ledger keeps its own Asset Value KPI —
+    a different page). The band is five tiles again since 2026-12-10 so it
+    balances the five Pending Work tiles beside it: In + Low + Out partition
+    the tracked set (see get_inventory_summary), and Tracked Items plus Units
+    On Hand restate that set's size and depth in one glance. Units On Hand is
+    the SUM of `current_stock` over the SAME received-items list both
+    dashboard routes already fetch for the watchlist — computed by the
+    caller, so this builder adds no query.
 
-    `bucket` names the pop-up slice (GET /dashboard/kpi-peek); it is the card
-    `key`, because the Inventory buckets are the inventory card keys.
+    `bucket` names the pop-up slice (GET /dashboard/kpi-peek). In/Low/Out are
+    their own keys; Tracked and Units share the `tracked` slice (the full
+    received-items list), because both describe that same set.
     """
     def count(key):
         try:
             return int(summary.get(key, 0) or 0)
         except (TypeError, ValueError):
             return 0
+    try:
+        units = int(units_on_hand or 0)
+    except (TypeError, ValueError):
+        units = 0
     return [
         {"key": "in_stock", "bucket": "in_stock", "label": "In Stock",
          "value": f"{count('in_stock_count'):,}",
@@ -1244,6 +1258,14 @@ def _stock_kpi_cards(summary):
          "value": f"{count('out_of_stock_count'):,}",
          "icon": "k-reject", "tone": "red",
          "sub": "Nothing on hand", "stock_status": "Out of Stock"},
+        {"key": "tracked", "bucket": "tracked", "label": "Tracked Items",
+         "value": f"{count('total_unique'):,}",
+         "icon": "k-products", "tone": "purple",
+         "sub": "Items received on an IAR"},
+        {"key": "units", "bucket": "tracked", "label": "Units On Hand",
+         "value": f"{units:,}",
+         "icon": "n-inventory", "tone": "blue",
+         "sub": "Total units in stock"},
     ]
 
 
@@ -1395,37 +1417,61 @@ def _return_dashboard_kpis():
     ]
 
 
-# The three rows both dashboards render, each pairing two labelled trios:
-#   Row 1   Inventory            | Purchase Requests
-#   Row 2   Deliveries (DR)      | Acceptance (IAR)
-#   Row 3   Withdrawals (RIS)    | Returns
-# Owner layout call 2026-12-08: six cards per line, a SMALL label spanning
-# each trio, no large section headings. Three cards per group keeps a group
-# exactly half a row.
-_DASH_KPI_ROWS = (
-    (("inventory", "Inventory"), ("pr", "Purchase Requests")),
-    (("dr", "Deliveries (DR)"), ("iar", "Acceptance (IAR)")),
-    (("withdraw", "Withdrawals (RIS)"), ("return", "Returns")),
+# The two labelled bands both dashboards render INSIDE one holder card
+# (owner layout 2026-12-10):
+#   Inventory     In Stock · Low Stock · Out of Stock · Tracked Items · Units On Hand
+#   Pending Work  Pending PR · Pending Delivery · Pending IAR · Pending Withdrawal ·
+#                 Pending Return
+# Five tiles per band keeps the two rows equal, so the holder reads as one
+# compact block instead of the retired 18-card grid.
+_DASH_KPI_GROUPS = (
+    ("inventory", "Inventory"),
+    ("pending", "Pending Work"),
+)
+
+# Every module builder returns its Pending card FIRST (owner call 2026-12-08),
+# so the Pending Work band takes index 0 instead of re-deriving five counts.
+# Labels here are the zero fallback only — a healthy builder supplies its own.
+_PENDING_KPI_SOURCES = (
+    ("pr", "Pending PR", _pr_dashboard_kpis),
+    ("dr", "Pending Delivery", _dr_dashboard_kpis),
+    ("iar", "Pending IAR", _iar_dashboard_kpis),
+    ("withdraw", "Pending Withdrawal", _withdraw_dashboard_kpis),
+    ("return", "Pending Return", _return_dashboard_kpis),
 )
 
 
-def _dashboard_kpi_sections(stock_kpis):
-    """Three rows of two labelled KPI trios, in display order.
+def _pending_kpi_tile(kind, label, builder):
+    """The builder's Pending card, stamped with its module kind.
 
-    Returns [[{key,title,cards}, {key,title,cards}], ...] — one inner list
-    per dashboard line. Both templates render a `.kpi-row` per inner list
-    and a `.kpi-group` per trio, so the two roles cannot drift.
+    A builder swallows its own read failure and returns an empty list, so fall
+    back to a zero card rather than raising IndexError — a dashboard must never
+    crash over a KPI. The `kind` stamp is what lets one band mix modules: every
+    tile's pop-up and module link resolve through its OWN module kind.
     """
-    cards_by_kind = {
-        "inventory": stock_kpis,
-        "pr": _pr_dashboard_kpis(),
-        "dr": _dr_dashboard_kpis(),
-        "iar": _iar_dashboard_kpis(),
-        "withdraw": _withdraw_dashboard_kpis(),
-        "return": _return_dashboard_kpis(),
-    }
-    return [[{"key": key, "title": title, "cards": cards_by_kind[key]}
-             for key, title in row] for row in _DASH_KPI_ROWS]
+    cards = builder() or []
+    if cards:
+        return dict(cards[0], kind=kind)
+    return {"kind": kind, "key": "pending", "bucket": "pending",
+            "label": label, "value": "0", "icon": "k-pending",
+            "tone": "amber", "sub": "Records awaiting action"}
+
+
+def _dashboard_kpi_groups(stock_kpis):
+    """Two labelled bands of five tiles, in display order.
+
+    Returns [{key,title,cards}, {key,title,cards}] — both templates render one
+    `.kpi-band` per entry and a `.kpi-band-grid` of cards inside it, so the two
+    roles cannot drift. Every card carries a `kind`; the templates fall back to
+    the band key only for cards that never got one.
+    """
+    return [
+        {"key": "inventory", "title": "Inventory",
+         "cards": [dict(c, kind="inventory") for c in stock_kpis]},
+        {"key": "pending", "title": "Pending Work",
+         "cards": [_pending_kpi_tile(kind, label, builder)
+                   for kind, label, builder in _PENDING_KPI_SOURCES]},
+    ]
 
 
 def _admin_top_items(cur, items_table, parent_table, parent_pk, fk_col, qty_col,
@@ -1590,6 +1636,7 @@ def admin_dashboard():
                "out_of_stock_count": 0, "in_stock_count": 0}
     stock_kpis = _stock_kpi_cards(summary)
     watchlist, watchlist_total = [], 0
+    items = []
     flow_labels, flow_in, flow_out = [], [], []
     top_items = []
     system_activity = []
@@ -1602,7 +1649,6 @@ def admin_dashboard():
             summary = get_inventory_summary(received_only=True) or summary
         except Exception as err:
             print(f"[admin_dashboard] summary error: {err}")
-        stock_kpis = _stock_kpi_cards(summary)
 
         conn = get_db_connection()
         cur = conn.cursor(dictionary=True)
@@ -1681,9 +1727,19 @@ def admin_dashboard():
         # Never crash the dashboard — cleared defaults above still render.
         print(f"[admin_dashboard] backend error: {err}")
 
-    # The three dashboard KPI rows (two labelled trios each). Builders swallow
-    # their own DB errors and return zero cards, so this never crashes.
-    kpi_rows = _dashboard_kpi_sections(stock_kpis)
+    # The held KPI bands: In Stock / Low Stock / Out of Stock / Tracked /
+    # Units On Hand, then one Pending tile per module. Units On Hand sums the
+    # SAME received-items list the watchlist just used, so it adds no query.
+    # This runs AFTER the try: `items` is a safe [] on any failure, and the
+    # module builders swallow their own DB errors and return zero cards.
+    units_on_hand = 0
+    for it in items:
+        try:
+            units_on_hand += int(it.get("current_stock") or 0)
+        except (TypeError, ValueError):
+            continue
+    stock_kpis = _stock_kpi_cards(summary, units_on_hand)
+    kpi_groups = _dashboard_kpi_groups(stock_kpis)
 
     # Each GET form keeps the OTHER scopes' custom params as hidden fields, and
     # every Clear link keeps them too. Jinja allows only ONE ** expansion per
@@ -1699,8 +1755,7 @@ def admin_dashboard():
         full_name=session.get("full_name"),
         show_skeleton=(request.args.get("welcome", "") == "1"),
         summary=summary,
-        stock_kpis=stock_kpis,
-        kpi_rows=kpi_rows,
+        kpi_groups=kpi_groups,
         watchlist=watchlist, watchlist_total=watchlist_total,
         flow_labels=flow_labels, flow_in=flow_in, flow_out=flow_out,
         top_items=top_items,
@@ -1739,8 +1794,8 @@ def staff_dashboard():
     # --- Safe defaults: a DB hiccup must never blank the page ---------------
     summary = {"total_unique": 0, "total_asset_value": 0, "low_stock_count": 0,
                "out_of_stock_count": 0, "in_stock_count": 0}
-    stock_kpis = _stock_kpi_cards(summary)
     watchlist, watchlist_total = [], 0
+    items = []
     flow_labels, flow_in, flow_out = [], [], []
     top_items = []
     recent_activity = []
@@ -1752,7 +1807,6 @@ def staff_dashboard():
             summary = get_inventory_summary(received_only=True) or summary
         except Exception as err:
             print(f"[staff_dashboard] summary error: {err}")
-        stock_kpis = _stock_kpi_cards(summary)
 
         conn = get_db_connection()
         cur = conn.cursor(dictionary=True)
@@ -1845,9 +1899,19 @@ def staff_dashboard():
         # Never crash the dashboard — the cleared defaults above still render.
         print(f"[staff_dashboard] backend error: {err}")
 
-    # Same KPI rows as Admin; every read is shared-workspace (user_id=None),
-    # except My Recent Activity above, which is deliberately personal.
-    kpi_rows = _dashboard_kpi_sections(stock_kpis)
+    # The held KPI bands, identical to Admin: In Stock / Low Stock / Out of
+    # Stock / Tracked / Units On Hand, then one Pending tile per module. Every
+    # read is shared-workspace (user_id=None) except My Recent Activity above,
+    # which is deliberately personal. This runs AFTER the try: `items` is a
+    # safe [] on any failure and the module builders swallow their own errors.
+    units_on_hand = 0
+    for it in items:
+        try:
+            units_on_hand += int(it.get("current_stock") or 0)
+        except (TypeError, ValueError):
+            continue
+    stock_kpis = _stock_kpi_cards(summary, units_on_hand)
+    kpi_groups = _dashboard_kpi_groups(stock_kpis)
 
     # This page has ONE chart scope, so the Stock Flow Clear link simply
     # returns to the defaults.
@@ -1858,8 +1922,7 @@ def staff_dashboard():
         username=session.get("username"), role=session.get("role"), full_name=session.get("full_name"),
         show_skeleton=(request.args.get("welcome", "") == "1"),
         summary=summary,
-        stock_kpis=stock_kpis,
-        kpi_rows=kpi_rows,
+        kpi_groups=kpi_groups,
         watchlist=watchlist, watchlist_total=watchlist_total,
         flow_labels=flow_labels, flow_in=flow_in, flow_out=flow_out,
         top_items=top_items,
@@ -1874,15 +1937,14 @@ def staff_dashboard():
 # sheet, then offers "Go to <module>" already filtered to the same bucket. The
 # list comes from the SAME read the module page makes, so a card, its pop-up
 # and the page it links to can never tell three different stories.
-# `bucket` names below are the ones _dashboard_kpi_sections emits; anything
-# else answers 400, so a hand-written URL can only reach a real slice. The
-# lists were trimmed to exactly the rendered cards on 2026-12-08 when the
-# dashboards moved to three-card trios — a retired bucket is not kept "just
-# in case", because an unreachable slice is dead weight.
+# `bucket` names below are the ones _dashboard_kpi_groups emits (one Pending
+# tile per module plus the two inventory summary tiles); anything else answers
+# 400, so a hand-written URL can only reach a real slice. A retired bucket is
+# not kept "just in case", because an unreachable slice is dead weight.
 _KPI_PEEK_LIMIT = 50
 _KPI_PEEK_KINDS = {
     "inventory": {"label": "Stock Inventory",
-                  "buckets": ("in_stock", "low", "out")},
+                  "buckets": ("in_stock", "low", "out", "tracked")},
     "pr": {"label": "Purchase Requests",
            "buckets": ("pending", "awaiting", "dual")},
     "dr": {"label": "Deliveries (DR)",
@@ -1911,9 +1973,15 @@ def _peek_party(row):
 def _kpi_peek_rows(kind, bucket, role):
     """(columns, rows, module_url) for one KPI bucket, shared workspace."""
     if kind == "inventory":
+        endpoint = "admin_inventory_dashboard" if role == "Admin" else "staff_inventory_dashboard"
+        # "tracked" is the whole received ledger behind Tracked Items and
+        # Units On Hand, so it takes no stock_status narrowing.
         status_map = {"in_stock": "In Stock", "low": "Low Stock", "out": "Out of Stock"}
-        stock_status = status_map[bucket]
-        items = get_inventory_items(stock_status=stock_status, received_only=True) or []
+        stock_status = status_map.get(bucket)
+        if stock_status:
+            items = get_inventory_items(stock_status=stock_status, received_only=True) or []
+        else:
+            items = get_inventory_items(received_only=True) or []
         columns = ["Code", "Item Name", "Category", "On Hand", "Reorder", "Status"]
         rows = []
         for it in items:
@@ -1924,8 +1992,9 @@ def _kpi_peek_rows(kind, bucket, role):
                          _peek_cell(it.get("product_name")),
                          _peek_cell(it.get("category")),
                          str(stock), str(reorder), state])
-        endpoint = "admin_inventory_dashboard" if role == "Admin" else "staff_inventory_dashboard"
-        return columns, rows, url_for(endpoint, stock_status=stock_status)
+        if stock_status:
+            return columns, rows, url_for(endpoint, stock_status=stock_status)
+        return columns, rows, url_for(endpoint)
 
     if kind == "pr":
         filters = {"pending": {"status_filter": "Pending"},
@@ -3769,72 +3838,7 @@ def pr_print_view(pr_id):
             it["total_price"] = float(it.get("total_price") or it["price"] * it["quantity"] or 0)
         except Exception:
             it["total_price"] = 0.0
-    return render_template("pr_print.html", header=header, items=items, merged=False, merged_numbers=[])
-
-# --- PRINT ROUTE: Merged Approved-PRs sheet (multi-fund official transmittal) ---
-@app.route("/pr/print_merged")
-def pr_print_merged_view():
-    """One official sheet combining items from multiple Approved PRs.
-
-    ?ids=3,7,12 — each item row keeps its own parent fund_source (the
-    whole point: mixed funds on one paper, like the real office form).
-    Only existing + Approved PRs merge; others are skipped with a flash.
-    Admin + Staff. No DDL — presentation-layer merge only.
-    """
-    if "user_id" not in session:
-        flash("Please log in to print Purchase Requests.", "error")
-        return redirect(url_for("login"))
-    raw_ids = (request.args.get("ids", "") or "").strip()
-    seen, pr_ids = set(), []
-    for part in raw_ids.split(","):
-        part = part.strip()
-        if part.isdigit():
-            pid = int(part)
-            if pid not in seen:
-                seen.add(pid)
-                pr_ids.append(pid)
-    if not pr_ids:
-        flash("Select at least one Purchase Request to merge.", "error")
-        return redirect(url_for("pr_management"))
-    merged_items, merged_numbers, skipped = [], [], []
-    for pid in pr_ids:
-        header, items = get_pr_details(pid)
-        if not header:
-            skipped.append(f"PR-{pid:03d} (not found)")
-            continue
-        if str(header.get("status", "")) != "Approved":
-            skipped.append(str(header.get("pr_number") or f"PR-{pid:03d}"))
-            continue
-        if str(header.get("po_status") or "Pending") == "Rejected":
-            skipped.append(f"{header.get('pr_number') or f'PR-{pid:03d}'} (Procurement-rejected)")
-            continue
-        fund = (header.get("fund_source") or "").strip()
-        for it in items:
-            try:
-                it["price"] = float(it.get("price") or 0)
-            except Exception:
-                it["price"] = 0.0
-            try:
-                it["quantity"] = int(it.get("quantity") or 0)
-            except Exception:
-                it["quantity"] = 0
-            try:
-                it["total_price"] = float(it.get("total_price") or it["price"] * it["quantity"] or 0)
-            except Exception:
-                it["total_price"] = 0.0
-            it["row_fund"] = (it.get("fund_source") or fund)
-            merged_items.append(it)
-        try:
-            merged_numbers.append(short_pr(header.get("pr_number") or f"PR-{pid:03d}"))
-        except Exception:
-            merged_numbers.append(str(header.get("pr_number") or f"PR-{pid:03d}"))
-    if skipped:
-        flash(f"Only Approved PRs can be merged. Skipped: {', '.join(skipped)}.", "error")
-    if not merged_items:
-        flash("No Approved PRs to merge.", "error")
-        return redirect(url_for("pr_management"))
-    return render_template("pr_print.html", header={"fund_source": ""},
-                           items=merged_items, merged=True, merged_numbers=merged_numbers)
+    return render_template("pr_print.html", header=header, items=items)
 
 # --- PRINT ROUTE: Single Delivery IAR sheet (Inspection & Acceptance Report) ---
 @app.route("/delivery/print/<int:delivery_id>")
@@ -3864,9 +3868,9 @@ def delivery_print_view(delivery_id):
 def delivery_print_merged_view():
     """Stacked IAR blocks for multiple Received IARs (?ids=1,2,3).
 
-    Mirrors pr_print_merged_view: only existing + Received IARs merge;
-    others are skipped with a flash. Each block keeps its own supplier /
-    numbers. Admin + Staff. No DDL — presentation-layer merge only.
+    Only existing + Received IARs merge; others are skipped with a flash.
+    Each block keeps its own supplier / numbers. Admin + Staff. No DDL —
+    presentation-layer merge only.
     """
     if "user_id" not in session:
         flash("Please log in to print IARs.", "error")
@@ -3919,7 +3923,9 @@ def _normalize_delivery_for_print(header, items):
     Paper rule: lines with zero received quantity are NOT printed — an
     official IAR may only list actually inspected units (even a partial
     delivery prints its received lines; untouched lines wait for their own
-    completion IAR). Numbering re-flows via loop.index; grand_total sums
+    completion IAR). EXCEPTION: a line refused in full (received 0,
+    refused > 0) DID get inspected, so it prints with Qty 0 and its
+    refusal note. Numbering re-flows via loop.index; grand_total sums
     printed rows only. Stored data is untouched (completion math still
     needs the zero rows).
     """
@@ -3933,6 +3939,7 @@ def _normalize_delivery_for_print(header, items):
         header["date_str"] = str(header.get("delivery_date", ""))
     norm_items = []
     grand = 0.0
+    refused_total = 0
     for it in (items or []):
         try:
             row = dict(it)
@@ -3947,6 +3954,12 @@ def _normalize_delivery_for_print(header, items):
         except Exception:
             row["received_quantity"] = 0
         try:
+            row["delivered_quantity"] = int(row.get("delivered_qty") or row["received_quantity"])
+        except Exception:
+            row["delivered_quantity"] = row["received_quantity"]
+        row["refused_quantity"] = max(row["delivered_quantity"] - row["received_quantity"], 0)
+        row["refusal_reason"] = str(row.get("refusal_reason") or "").strip()
+        try:
             row["price"] = float(row.get("price") or 0)
         except Exception:
             row["price"] = 0.0
@@ -3954,11 +3967,13 @@ def _normalize_delivery_for_print(header, items):
             row["total_price"] = float(row.get("total_price") or row["received_quantity"] * row["price"] or 0)
         except Exception:
             row["total_price"] = 0.0
-        if row["received_quantity"] <= 0:
-            continue  # paper rule: zero-delivered lines never print
+        if row["received_quantity"] <= 0 and row["refused_quantity"] <= 0:
+            continue  # paper rule: untouched lines never print
+        refused_total += row["refused_quantity"]
         grand += float(row["total_price"] or 0)
         norm_items.append(row)
     header["grand_total"] = round(grand, 2)
+    header["refused_total"] = refused_total
     try:
         header["is_partial"] = int(header.get("is_partial") or 0)
     except Exception:
@@ -4370,9 +4385,16 @@ def create_delivery_action():
     product_ids = request.form.getlist("product_id[]")
     received_qtys = request.form.getlist("received_quantity[]")
     unit_prices = request.form.getlist("unit_price[]")
+    refusal_reasons = request.form.getlist("refusal_reason[]")
 
     if not product_ids:
         flash("No items. Please select a Delivery and enter accepted quantities.", "error")
+        return redirect(url_for("delivery_dashboard", tab="iar"))
+
+    # The acceptance form posts its line arrays positionally; a mismatch means
+    # the rows cannot be trusted to pair up, so nothing is written.
+    if refusal_reasons and len(refusal_reasons) != len(product_ids):
+        flash("The item rows could not be read.", "error")
         return redirect(url_for("delivery_dashboard", tab="iar"))
 
     received_items = []
@@ -4393,7 +4415,9 @@ def create_delivery_action():
                 price_val = float(price_raw)
                 if price_val < 0:
                     raise ValueError
-            received_items.append({"product_id": pid, "received_quantity": qty, "unit_price": price_val})
+            reason_val = refusal_reasons[i].strip() if i < len(refusal_reasons) and refusal_reasons[i] is not None else ""
+            received_items.append({"product_id": pid, "received_quantity": qty,
+                                   "unit_price": price_val, "refusal_reason": reason_val})
         except (ValueError, IndexError, AttributeError):
             flash(f"Invalid accepted quantity or unit price for item row {i+1}. Qty must be integer 0..delivered; price 0 or more.", "error")
             return redirect(url_for("delivery_dashboard", tab="iar"))
@@ -4471,6 +4495,9 @@ def get_delivery_details_api(delivery_id):
         except Exception: it["ordered_quantity"] = 0
         try: it["received_quantity"] = int(it.get("received_quantity") or 0)
         except Exception: it["received_quantity"] = 0
+        try: it["delivered_qty"] = int(it.get("delivered_qty") or 0)
+        except Exception: it["delivered_qty"] = it["received_quantity"]
+        it["refusal_reason"] = str(it.get("refusal_reason") or "")
 
     return {"header": header, "items": items}
 
@@ -5486,15 +5513,14 @@ def create_return_action():
         return redirect(url_for("login"))
     user_id=session.get("user_id")
     return_number=request.form.get("return_number","").strip()
-    withdrawal_id=request.form.get("withdraw_id","").strip()
     department=request.form.get("department","").strip()
-    reason=request.form.get("reason","").strip()
     date_returned=request.form.get("date_returned","").strip()
     product_ids=request.form.getlist("product_id[]")
     quantities=request.form.getlist("returned_quantity[]")
     conditions=request.form.getlist("condition_status[]")
-    if not all([return_number, department, reason]):
-        flash("Return Number, Department and Reason are required.", "error")
+    reasons=request.form.getlist("reason[]")
+    if not all([return_number, department]):
+        flash("Return Number and Department are required.", "error")
         return _back((url_for("staff_return_dashboard") if session.get("role")=="Staff" else url_for("admin_return_dashboard")))
     # Return Date guard: past/present only — future dates are rejected.
     if date_returned and len(date_returned) >= 10 and date_returned[:10] > datetime.now().strftime("%Y-%m-%d"):
@@ -5516,11 +5542,15 @@ def create_return_action():
             cond=conditions[i].strip() if i < len(conditions) and conditions[i] else "Serviceable"
             if cond not in ("Serviceable","Unserviceable"):
                 cond="Serviceable"
-            items.append({"product_id":pid,"returned_quantity":qty,"condition_status":cond})
+            line_reason=(reasons[i] or "").strip() if i < len(reasons) else ""
+            if not line_reason:
+                flash(f"A reason is required for item row {i+1}.", "error")
+                return _back((url_for("staff_return_dashboard") if session.get("role")=="Staff" else url_for("admin_return_dashboard")))
+            items.append({"product_id":pid,"returned_quantity":qty,"condition_status":cond,"reason":line_reason})
         except (ValueError, IndexError, AttributeError):
             flash(f"Invalid row {i+1}.", "error")
             return _back((url_for("staff_return_dashboard") if session.get("role")=="Staff" else url_for("admin_return_dashboard")))
-    ret = create_return(user_id, return_number, withdrawal_id or None, department, reason, date_returned, items)
+    ret = create_return(user_id, return_number, None, department, "", date_returned, items)
     success = ret[0]; result = ret[1]
     if success:
         flash(f"Return {return_number} saved. Waiting for admin approval.", "success")
@@ -5532,7 +5562,7 @@ def create_return_action():
 
 @app.route("/returns/update/<int:return_id>", methods=["POST"])
 def update_return_action(return_id):
-    """Edit a Pending return (v1: header fields + per-line qty/condition)."""
+    """Edit a Pending return (header fields + per-line qty / condition / reason)."""
     if "user_id" not in session:
         flash("Please log in.", "error")
         return redirect(url_for("login"))
@@ -5541,13 +5571,13 @@ def update_return_action(return_id):
         return redirect(url_for("login"))
     _dash = "staff_return_dashboard" if session.get("role") == "Staff" else "admin_return_dashboard"
     department = request.form.get("department", "").strip()
-    reason = request.form.get("reason", "").strip()
     date_returned = request.form.get("date_returned", "").strip()
     product_ids = request.form.getlist("product_id[]")
     quantities = request.form.getlist("returned_quantity[]")
     conditions = request.form.getlist("condition_status[]")
-    if not all([department, reason]):
-        flash("Department and Reason are required.", "error")
+    reasons = request.form.getlist("reason[]")
+    if not department:
+        flash("Department is required.", "error")
         return _back(url_for(_dash))
     if not product_ids:
         flash("Keep at least one item.", "error")
@@ -5564,11 +5594,19 @@ def update_return_action(return_id):
         except (IndexError, AttributeError):
             cond = "Serviceable"
         try:
-            items.append({"product_id": int(pid), "returned_quantity": qty, "condition_status": cond})
+            line_reason = (reasons[i] or "").strip() if i < len(reasons) else ""
+        except (IndexError, AttributeError):
+            line_reason = ""
+        if not line_reason:
+            flash(f"A reason is required for item row {i+1}.", "error")
+            return _back(url_for(_dash))
+        try:
+            items.append({"product_id": int(pid), "returned_quantity": qty,
+                          "condition_status": cond, "reason": line_reason})
         except (ValueError, TypeError):
             flash(f"Invalid item row {i+1}.", "error")
             return _back(url_for(_dash))
-    ret = update_return(return_id, department, reason, date_returned or None, items,
+    ret = update_return(return_id, department, "", date_returned or None, items,
                         user_id=session.get("user_id"))
     if ret[0]:
         header, _ = get_return_details(return_id)
@@ -5612,7 +5650,7 @@ def get_return_details_api(return_id):
 
 @app.route("/returns/approve/<int:return_id>", methods=["POST"])
 def approve_return_action(return_id):
-    """Approve a return: Serviceable lines move no stock, Unserviceable lines write off stock."""
+    """Approve a return: every line deducts inventory (the equipment leaves the supply office)."""
     if session.get("role") != "Admin":
         flash("Admin required.", "error")
         return redirect(url_for("admin_return_dashboard"))
@@ -5656,9 +5694,9 @@ def return_print_view(return_id):
     """Server-rendered Return Slip for one record (Admin + Staff).
 
     IAR-sheet skeleton with our own Return identity (no office form
-    exists): college header, Return No./Date/Department/Ref RIS (legacy
-    links only) + full-width Reason, 7-column grid padded to 20 ruled rows,
-    TOTAL RETURNED. Costs print the stored snapshots. No status gate.
+    exists): college header, Return No./Date/Department, 7-column grid
+    padded to 20 ruled rows, TOTAL RETURNED, and each line's reason under
+    its description. Costs print the stored snapshots. No status gate.
     """
     if "user_id" not in session:
         flash("Please log in to print Returns.", "error")
@@ -5676,7 +5714,6 @@ def return_print_view(return_id):
         header["date_str"] = str(header.get("date_returned", ""))
     header["requester"] = f"{header.get('Firstname') or ''} {header.get('Lastname') or ''}".strip()
     norm_items, grand = [], 0.0
-    has_broken = False
     for it in items or []:
         try:
             qty = int(it.get("returned_quantity") or it.get("quantity") or 0)
@@ -5691,8 +5728,6 @@ def return_print_view(return_id):
         except Exception:
             total = 0.0
         cond = it.get("condition_status") or ""
-        if cond == "Unserviceable":
-            has_broken = True
         grand += total
         norm_items.append({
             "item_name": it.get("item_name") or "",
@@ -5701,20 +5736,14 @@ def return_print_view(return_id):
             "unit": it.get("unit") or "",
             "returned_quantity": qty,
             "condition_status": cond,
+            "reason": it.get("reason") or "",
             "price": price,
             "total_price": total,
         })
-    # Direct-slip rule (2026-12-08): broken units leave inventory at approval,
-    # Serviceable ones move no stock; only legacy RIS-linked slips restocked.
-    if header.get("withdraw_id"):
-        slip_note = ("Note: this slip is linked to a withdrawal (RIS); its lines were "
-                     "restocked to inventory when the return was approved.")
-    elif has_broken:
-        slip_note = ("Note: broken units on this slip are written off — they leave the "
-                     "inventory once the Admin approves this return.")
-    else:
-        slip_note = ("Note: the equipment on this slip was recorded as Serviceable; "
-                     "no inventory quantity changed.")
+    # Every approved return deducts stock (2026-12-09): the equipment leaves the
+    # supply office whether it came back Serviceable or Unserviceable.
+    slip_note = ("Note: approving this slip removes the returned equipment from "
+                 "inventory.")
     pad_rows = max(0, 20 - len(norm_items))
     return render_template("return_print.html", header=header,
                            items=norm_items, pad_rows=pad_rows,

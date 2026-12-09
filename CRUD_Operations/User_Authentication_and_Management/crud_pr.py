@@ -8,8 +8,8 @@ WHAT THIS FILE DOES
 WHO CALLS IT
     App.py routes: /pr (list), /pr/add, /pr/update/<id>, /pr/details/<id>,
     /admin/pr/approve/<id>, /admin/pr/reject/<id>, /admin/pr/po_approve/<id>,
-    /admin/pr/po_reject/<id>, /admin/pr/delete/<id>, /pr/print/<id> and
-    /pr/print_merged, plus /delivery (the IAR receiver reads its PR dropdown
+    /admin/pr/po_reject/<id>, /admin/pr/delete/<id> and /pr/print/<id>,
+    plus /delivery (the IAR receiver reads its PR dropdown
     from here), and CRUD_Operations/.../crud_pr_import.py for imported PRs.
 
 FUNCTION MAP (read in this order)

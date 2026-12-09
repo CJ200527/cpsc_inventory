@@ -274,7 +274,6 @@
 
                     <button type="button" class="btn-add-primary" onclick="openAddModal()">+ Create PR</button>
                     <button type="button" class="btn-add-primary" onclick="openImportModal()" title="Import a PR from Excel">Import</button>
-                    <a id="merge-print-btn" href="#" class="btn-add-primary is-disabled" style="text-decoration:none;" title="Select 2+ Approved PRs to merge"><svg class="act-icon" aria-hidden="true"><use href="#i-print"/></svg> Print Merged (0)</a>
                 </div>
             </div>
 
@@ -288,7 +287,6 @@
                 <table>
                     <thead>
                         <tr>
-                            <th class="merge-col" style="width:34px;text-align:center;"><input type="checkbox" id="merge-check-all" title="Select all mergeable"></th>
                             <th>PR Number</th>
                             <th>Requested By</th>
                             <th>Date Requested</th>
@@ -301,7 +299,6 @@
                         {% if requests %}
                             {% for r in requests %}
                             <tr>
-                                <td style="text-align:center;">{% if r.status == 'Approved' and (r.po_status or 'Pending') != 'Rejected' %}<input type="checkbox" class="merge-check" value="{{ r.pr_id }}" title="Include in merged print">{% endif %}</td>
                                 <td><strong>{{ r.pr_number | short_pr }}</strong>{% if (r.source or 'Encoded') == 'Imported' %}<br><span class="badge badge-imported" title="Created by Excel import" style="margin-top:4px;">Imported</span>{% endif %}</td>
                                 <td>{{ r.Lastname }} ({{ r.Role|lower }})</td>
                                 <td>{{ r.date_requested | ph_datetime }}</td>

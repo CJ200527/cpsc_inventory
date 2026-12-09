@@ -38,6 +38,135 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 
 ---
 
+> **START HERE (2026-12-10 — COMPACT KPI HOLDER: two 5-tile bands in one card,
+> Units On Hand replaces nothing, Asset Value stays out; plus the Staff PC
+> launcher exe and the two-machine runbook).** The owner's reviewer said the
+> dashboard missed UI/UX basics, so the 18-card KPI wall became **ONE holder
+> card with TWO labelled bands of five tiles** on BOTH dashboards. Nothing
+> committed or pushed; the live database was never touched.
+> - **The whole strip is 10 buttons now.** `INVENTORY` = In Stock · Low Stock ·
+>   Out of Stock · **Tracked Items** · **Units On Hand**; `PENDING WORK` =
+>   Pending PR · Pending Delivery · Pending IAR · Pending Withdrawal · Pending
+>   Return. The owner's own words: "all dashboard KPI we will take Pendings KPI
+>   only … add a card behind them that looks like a holder", then "Asset Value
+>   … change it to Unit on hand". ⚠ **Asset Value must NOT return to either
+>   dashboard** (removed 2026-12-08); the Stock Inventory ledger keeps its own
+>   separate Asset Value KPI untouched.
+> - **`_DASH_KPI_GROUPS` replaces `_DASH_KPI_ROWS` and `_DASH_KPI_TITLES`.**
+>   `_PENDING_KPI_SOURCES` maps each module to its Pending card builder (the
+>   module builders' `[0]` tile), `_pending_kpi_tile(kind, label, builder)`
+>   renders a zero-card fallback so a dashboard never crashes over a count,
+>   and `_dashboard_kpi_groups(stock_kpis)` returns
+>   `[{key,title,cards}, {key,title,cards}]`. Routes pass `kpi_groups`.
+>   Each card carries its own `kind` (`pr/dr/iar/withdraw/return`, or
+>   `"inventory"`), rendered `data-kpi-kind="{{ c.kind|default(band.key) }}"`,
+>   so the shared peek pop-up and `dashboard_kpi.js` are unchanged.
+> - **`_stock_kpi_cards(summary, units_on_hand=0)` appends the two new tiles.**
+>   Tracked Items = `summary["total_unique"]` (`k-products`, purple, caption
+>   "Items received on an IAR"); Units On Hand = the PYTHON sum of
+>   `current_stock` over the SAME `get_inventory_items(received_only=True)`
+>   list both routes already fetch (TypeError/ValueError rows skipped), icon
+>   `n-inventory`, tone blue, caption "Total units in stock". Both open the
+>   peek under bucket **`tracked`** — the inventory allowlist is now
+>   `("in_stock","low","out","tracked")`.
+> - **Equal-size is one grid, no height guessing.** Both sheets wrap the
+>   band loop in ONE `<div class="dashboard-card-container kpi-holder">`; the
+>   holder is a 4-row grid (`auto 1fr auto 1fr`), `.kpi-band` is
+>   `display: contents`, `.kpi-band .cards-grid` is `repeat(5, minmax(0,1fr))`
+>   with `grid-auto-rows: 1fr`, and tiles fill with
+>   `var(--dk-surface-2, #f8fbfd)` inside a bordered holder. Breakpoints:
+>   1180px → 3 columns, 760px → 2, 460px → 1. The card keeps the OWNER'S
+>   `.metric-card` anatomy; the "team mate" grid stays reverted. Chrome:
+>   `admin_dashboard.css?v=14`, `staff_dashboard.css?v=12` (page sheets only;
+>   settings sheets keep their own versions).
+> - **Verified 2026-12-10:** 62/62 signed-in HTTP checks (both roles: the two
+>   band titles, 10 tiles in order, `tracked` buckets, peek 200s, version
+>   strings) and 12/12 CDP headless-Edge geometry cases (1280/1440/1920 ×
+>   both roles × light/dark): one height per case (130.9 px at 1280/1440,
+>   117.2 px at 1920), 5+5 columns, aligned value tops per band, zero overflow.
+> - **Staff PC launcher (same round).** `CPSC Staff Launcher\` holds
+>   `CPSC Staff Inventory.exe` (C# WinForms, 81,408 B, real CPSC icon embedded,
+>   built with the in-box csc), `server-address.txt` (one `#`-comment header +
+>   one line `host:port`, default `192.168.1.11:5000`) and `README.txt`. It
+>   reads the address file, probes TCP 2.5 s, warns but STILL opens
+>   `http://<host:port>/login` in the default browser. Test switches:
+>   `probe host:port` (exit 0/1) and `url` (writes `resolved-url.txt`); the
+>   switch name is `TrimStart('/', '-')`-ed because MSYS rewrites `/probe`.
+>   ⚠ A `.bat` cannot carry a custom Explorer icon — only the `.lnk`. The
+>   staff PC installs NOTHING: no Python, no XAMPP, no start/stop; it is a
+>   pure browser client, and it only works while the admin PC's launcher runs
+>   (firewall inbound TCP 5000 on Private networks; stable IP/reservation).
+> - **Runbook.** `DEPLOYMENT.md` (kit + project tree, identical, pure LF)
+>   gained Step 14 "set up each staff PC", the two-folder §4 note + three
+>   launcher rows, the §5 staff-PC daily line and §8 SmartScreen /
+>   "server could not be reached" rows. The zip is the two-root
+>   `CPSC Production Inventory.zip` (app + Staff Launcher); docs edits require
+>   ONE final zip rebuild.
+> - **Status: NOT committed or pushed.** `dev/` stays deleted.
+
+---
+
+> **START HERE (2026-12-09 — OFFICE DEPLOYMENT KIT: root/no-password DB,
+> one-click LAN launcher, hourly backups, rehearsed restore, UPS runbook).**
+> Owner-approved scope: "implement 1 and 2 only … for safe implement also the
+> 3" (UPS unconfirmed). Nothing committed or pushed; the live database was
+> never modified (counts and RET-2026-12-09-003 verified before and after).
+> - **Credentials (item 1): the app runs on XAMPP's root with NO password and
+>   no `instance/db_config.json` on disk.** The file was renamed to
+>   `instance/db_config.json.disabled-2026-12-09` (gitignored; the whole
+>   `instance/` folder stays). `core/db.py`'s docstring and `DEFAULT_DB`
+>   comment now state this is deliberate for the offline office LAN; the
+>   `cpsc_app` path (step 2 of the credential chain) still works if anyone
+>   runs `tools/db/SETUP_APP_DB_USER.py`. ⚠ **Root does NOT prevent the Aria
+>   grant-table corruption** — that comes from unclean shutdowns. Prevention
+>   is: MySQL as a Windows service, `tools/xampp/stop_mysql.py` (never
+>   `taskkill` mysqld, never bare `mysqld.exe`), and the hourly dumps below.
+> - **Launcher (item 2), all ASCII + CRLF:** `CPSC Inventory.bat` (double-click
+>   → `scripts/start_system.py`) and `Stop CPSC Inventory.bat`
+>   (`scripts/stop_system.py --all` → app then MySQL, cleanly).
+>   `start_system.py`: ensures MySQL (Windows service first, else
+>   `tools/xampp/start_mysql.py`) → takes a startup dump → starts
+>   `scripts/run_production.py` (Waitress, `0.0.0.0:5000`, LAN-reachable) →
+>   waits for `/login` 200 → hourly `scripts/backup_db.py` thread → opens the
+>   browser → prints the LAN URL. It **adopts an already-answering port 5000**
+>   instead of double-binding (Windows SO_REUSEADDR). Ctrl+C stops the app
+>   server ONLY; MySQL keeps running by design.
+> - **Backups:** `scripts/backup_db.py` dumps via `mysqldump.exe` with
+>   `MYSQL_PWD` (never `-p…`) into `backups/db/` (gitignored), optional second
+>   drive mirror. `scripts/restore_backup.py` refuses while port 5000
+>   answers, takes a safety dump of current data, requires typing `RESTORE`
+>   (or `--yes`), validates the file (`CREATE TABLE` in first 4 MB), and
+>   feeds it to `mysql.exe` on stdin.
+> - **UPS (item 3):** nothing to code while the hardware is unconfirmed — the
+>   `DEPLOYMENT.md` runbook carries the checklist (UPS on PC + monitor, test
+>   pull, graceful shutdown, battery date) on top of the software safety
+>   (service, clean shutdown, hourly/daily dumps, rehearsed restore).
+> - **`tools/xampp/INSTALL_MYSQL_SERVICE.py` exists but was NOT run on this
+>   laptop** — service install and the `my.ini` `innodb_buffer_pool_size`
+>   bump are OFFICE-PC steps, done from `DEPLOYMENT.md` before first start.
+>   The `.bat` shortcuts assume the project folder path; re-point them if the
+>   office copy lives elsewhere.
+> - **Verified 2026-12-09:** the newest dump was restored into a throwaway
+>   `cpsc_restore_rehearsal` schema (never the live DB) — all 9 key-table
+>   counts matched the baseline and RET-2026-12-09-003 read Pending in the
+>   copy — then the scratch schema was dropped (`SHOW DATABASES LIKE
+>   'cpsc_restore%'` → none). `restore_backup.py` refused while the app
+>   answered on 5000 (exit 1, before any prompt) and listed/validated dumps
+>   correctly. `start_system.py` was exercised from a stopped state (startup
+>   dump written, `/login` 200, `0.0.0.0:5000` LISTENING, LAN banner
+>   `http://192.168.1.11:5000/login`), `stop_system.py` stopped only the app
+>   and left MySQL answering, and the adoption branch printed
+>   "existing server adopted" against an already-running server.
+> - **Final serving state (left running):** supervisor `start_system.py`
+>   (with hourly backups) → child `run_production.py --host 0.0.0.0 --port
+>   5000`. Counts equal the baseline (users 3 · products 8 · PR 7 · delivery
+>   11 · iar 11 · withdraw 1 · return 3 · return_items 3 · stock_movements
+>   18); RET-2026-12-09-003 (`return_id` 55) still Pending.
+> - **Logs/backups are gitignored working artifacts:** `logs/waitress.log`,
+>   `logs/launcher_final.out`, `backups/db/*.sql`. Never commit a dump.
+
+---
+
 > **START HERE (2026-12-08, TURNOVER — the dev tree, the logs and the test
 > suite are GONE; the visible Audit Log is GONE; the rescue tools live in
 > `tools/`).** The project is being handed over after the final defence, so
@@ -3481,34 +3610,40 @@ tutorial — for that, read `README.md` (how to run and use the system) and
   - `dev/maintenance/backups/`, `*.sql` and the manifest are gitignored. Never commit a
     dump or the manifest.
 - **Dashboard analytics — STOCK-FIRST SINCE 2026-11-14 (authoritative; see the
-  top START HERE block).** ⚠ The layout line below was updated 2026-12-08:
-  both dashboards now open with **THREE KPI ROWS OF TWO TRIOS** — the owner's
-  "each line contains 6 KPI cards … a small label above them that spans the 3":
-  row 1 INVENTORY [In Stock · Low Stock · Out of Stock] | PURCHASE REQUESTS
-  [Pending PR · Awaiting Procurement · Fully Approved]; row 2 DELIVERIES (DR)
-  [Pending · Received · Cancelled] | ACCEPTANCE (IAR) [Pending · Complete ·
-  Partial]; row 3 WITHDRAWALS (RIS) [Pending · Approved · Rejected] | RETURNS
-  [Pending · Approved · Rejected]. One nested loop
-  `{% for row in kpi_rows %}{% for sec in row %}` wrapped in ONE
-  `<div class="kpi-rows">`, with `.kpi-row` /
-  `.kpi-group` / an `<h2 class="kpi-group-title">` label per trio, and every
-  card a button opening the `#kpi-peek-overlay` record pop-up. Only THEN the
-  analytics below. ⚠ `kpi_sections`, `.kpi-section-title` and `kpi-cols-5`
-  are RETIRED — do not rebuild the six labelled sections.
-  ⚠ **Every card is the SAME size at every laptop width (2026-12-08).**
-  `.kpi-rows` is `display: grid; grid-auto-rows: 1fr`, each `.kpi-group` is a
-  flex column whose `.cards-grid` is `flex: 1 1 auto`, and
-  `button.metric-card.kpi-card-btn { height: 100%; }` — so all 18 cards take
-  the tallest line's height. `.metric-title` carries `min-height: 3.15em`
-  (two wrapped title lines) so a long label cannot shift its value. The card
-  keeps the OWNER'S `.metric-card` anatomy (icon badge beside title+value,
-  caption below, centred); the label/number/caption + top-right icon grid
-  ("team mate" design) was reverted 2026-12-08 and must not return. There is
-  no `.metric-sub` height reserve — captions are bottom-anchored by
-  `space-between`. Measured 1280/1440/1920 on both sheets: one height for all
-  18 cards per width (184.2 / 172.2 / 160.2 px), value tops aligned per row,
-  zero overflow. Chrome: `admin_dashboard.css?v=12`,
-  `staff_dashboard.css?v=10`.
+  top START HERE block).** ⚠ The layout line below was updated 2026-12-10:
+  both dashboards open with **ONE holder card holding TWO labelled bands of
+  five tiles** (10 buttons, not 18): `INVENTORY` [In Stock · Low Stock · Out of
+  Stock · Tracked Items · Units On Hand] | `PENDING WORK` [Pending PR ·
+  Pending Delivery · Pending IAR · Pending Withdrawal · Pending Return]. One
+  `<div class="dashboard-card-container kpi-holder">` wraps
+  `{% for band in kpi_groups %}` → `<section class="kpi-band">` →
+  `<h2 class="kpi-band-title">` → `.cards-grid kpi-band-grid` → the button
+  loop (`data-kpi-kind` per card, `data-kpi-bucket`, `data-kpi-title`), and
+  every card opens the `#kpi-peek-overlay` record pop-up. Only THEN the
+  analytics below. ⚠ RETIRED — do not rebuild: `kpi_sections`,
+  `.kpi-section-title`, `kpi-cols-5`, `.kpi-rows`/`.kpi-row`/`.kpi-group`,
+  `_DASH_KPI_ROWS`, `_dashboard_kpi_sections`, the 3-row/two-trio layout, and
+  **Asset Value on either dashboard**.
+  **Python:** `_DASH_KPI_GROUPS` (band order + titles), `_PENDING_KPI_SOURCES`
+  (each module's Pending builder), `_pending_kpi_tile(kind, label, builder)`
+  (zero-card fallback), `_dashboard_kpi_groups(stock_kpis)`,
+  `_stock_kpi_cards(summary, units_on_hand=…)`. Units On Hand is a Python sum
+  of `current_stock` over the `received_only=True` item list the route
+  already fetched — never a new query. The inventory peek allowlist includes
+  `tracked` (Tracked Items = `summary["total_unique"]`).
+  ⚠ **Every tile is the SAME size at every laptop width (2026-12-10).** The
+  holder is `grid-template-rows: auto 1fr auto 1fr`, `.kpi-band` is
+  `display: contents`, `.kpi-band .cards-grid` is
+  `repeat(5, minmax(0,1fr))` with `grid-auto-rows: 1fr` — tiles in a band take
+  the band's height, and `.metric-title` keeps a min-height so a long label
+  cannot shift its value. Breakpoints: 1180px → 3 columns, 760px → 2,
+  460px → 1. The card keeps the OWNER'S `.metric-card` anatomy (icon badge
+  beside title+value, caption below, centred); the label/number/caption +
+  top-right icon grid ("team mate" design) was reverted 2026-12-08 and must
+  not return. Measured 1280/1440/1920 on both sheets: one height per width
+  for all 10 tiles (130.9 / 130.9 / 117.2 px), value tops aligned per band,
+  zero overflow. Chrome: `admin_dashboard.css?v=14`,
+  `staff_dashboard.css?v=12`.
   Category Breakdown was removed, so the analytics are **Low Stock Watchlist
   (70) + Stock Status ring (30)** → **Stock In vs Out with Start/End date
   boxes (70) + Top 10 Items Used (30)** → **Recent Activity taking the whole

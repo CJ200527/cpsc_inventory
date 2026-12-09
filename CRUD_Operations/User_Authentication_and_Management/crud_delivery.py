@@ -102,6 +102,49 @@ def generate_iar_number():
         if conn: conn.close()
 
 
+def _iar_items_has_refusal_reason(cur):
+    """True when `iar_items.refusal_reason` exists (installed at startup by
+    ensure_iar_refusal_column)."""
+    try:
+        cur.execute("SELECT COUNT(*) AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'iar_items' AND COLUMN_NAME = 'refusal_reason'")
+        row = cur.fetchone()
+        return bool((row.get('c') if isinstance(row, dict) else row[0]) if row else False)
+    except Exception:
+        return False
+
+
+def ensure_iar_refusal_column():
+    """Idempotent install of the per-line refusal reason.
+
+    Adds `iar_items.refusal_reason VARCHAR(255) NOT NULL DEFAULT ''` so an
+    acceptance can state WHY a line was refused. Existing IARs keep ''. Safe
+    to call on every startup.
+    """
+    conn = None
+    cur = None
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor(dictionary=True)
+        if not _iar_items_has_refusal_reason(cur):
+            cur.execute("ALTER TABLE iar_items ADD COLUMN refusal_reason VARCHAR(255) NOT NULL DEFAULT ''")
+            conn.commit()
+            print("[db] iar_items.refusal_reason column installed")
+        return True
+    except Exception as e:
+        if conn:
+            try: conn.rollback()
+            except Exception: pass
+        print(f"[db] could not ensure iar_items.refusal_reason: {e}")
+        return False
+    finally:
+        if cur:
+            try: cur.close()
+            except Exception: pass
+        if conn:
+            try: conn.close()
+            except Exception: pass
+
+
 def _compute_is_partial(pr_items_map, received_items, delivered_map=None):
     """
     Auto-determine partial: 1 when this IAR accepted LESS than it was handed.
@@ -365,6 +408,14 @@ def create_delivery(pr_id, user_id, iar_number, inspected_by, supply_officer,
                 if recv_qty > delivered_qty:
                     return False, (f"Accepted quantity ({recv_qty}) cannot exceed the delivered "
                                    f"quantity ({delivered_qty}) for '{pr_item['item_name']}'.")
+                # A refused line must say WHY. The reason rides the line row and
+                # is cleared when nothing was refused, so the record never
+                # carries a stale note against a fully accepted item.
+                reason = str(it.get('refusal_reason') or '').strip()[:255]
+                if recv_qty < delivered_qty and not reason:
+                    return False, (f"A reason is required for '{pr_item['item_name']}': "
+                                   f"{delivered_qty - recv_qty} of {delivered_qty} unit(s) were refused.")
+                it['refusal_reason'] = reason if recv_qty < delivered_qty else ''
             try:
                 _resolve_actual_price(it, pr_item)
             except ValueError as verr:
@@ -415,8 +466,9 @@ def create_delivery(pr_id, user_id, iar_number, inspected_by, supply_officer,
         sql_item = """
             INSERT INTO iar_items
             (iar_id, pr_id, user_id, product_id, item_name, ordered_quantity,
-             received_quantity, category, details, unit, size, price, total_price, fund_source)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+             received_quantity, category, details, unit, size, price, total_price,
+             fund_source, refusal_reason)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
         """
         for it in received_items:
             pid = int(it['product_id'])
@@ -431,7 +483,8 @@ def create_delivery(pr_id, user_id, iar_number, inspected_by, supply_officer,
                                       pr_item.get('category'), pr_item.get('details'),
                                       pr_item.get('unit'), pr_item.get('size'),
                                       price, total_price,
-                                      (pr_item.get('fund_source') or '').strip()))
+                                      (pr_item.get('fund_source') or '').strip(),
+                                      (it.get('refusal_reason') or '').strip()))
 
         conn.commit()
         return True, iar_id
@@ -575,7 +628,10 @@ def get_all_deliveries(search_query="", status_filter="All", date_filter="All", 
                    (SELECT COALESCE(SUM(di.received_quantity),0) FROM iar_items di
                      WHERE di.iar_id = d.iar_id) AS total_qty,
                    (SELECT COALESCE(SUM(di.total_price),0) FROM iar_items di
-                     WHERE di.iar_id = d.iar_id) AS total_amount
+                     WHERE di.iar_id = d.iar_id) AS total_amount,
+                   (SELECT GROUP_CONCAT(CONCAT(di.item_name, ': ', di.refusal_reason) SEPARATOR ' | ')
+                      FROM iar_items di
+                     WHERE di.iar_id = d.iar_id AND di.refusal_reason <> '') AS refusal_notes
             FROM iar d
             JOIN purchase_requests pr ON d.pr_id = pr.pr_id
             JOIN users u ON d.user_id = u.id
@@ -687,8 +743,16 @@ def get_delivery_details(delivery_id):
         header = cursor.fetchone()
         if not header:
             return None, []
+        # delivered_qty is the DR line this IAR inspected, so the view can show
+        # Refused = delivered - received with the stored refusal_reason. A
+        # legacy IAR with no DR falls back to the ordered quantity.
         sql_items = """
-            SELECT di.*, p.product_name, p.unit AS p_unit, p.category AS p_category, p.details AS p_details, p.size AS p_size
+            SELECT di.*, p.product_name, p.unit AS p_unit, p.category AS p_category, p.details AS p_details, p.size AS p_size,
+                   COALESCE((SELECT SUM(di2.quantity)
+                             FROM delivery_items di2
+                             JOIN iar i2 ON i2.delivery_id = di2.delivery_id
+                             WHERE i2.iar_id = di.iar_id AND di2.product_id = di.product_id),
+                            di.ordered_quantity) AS delivered_qty
             FROM iar_items di
             LEFT JOIN products p ON di.product_id = p.product_id
             WHERE di.iar_id = %s

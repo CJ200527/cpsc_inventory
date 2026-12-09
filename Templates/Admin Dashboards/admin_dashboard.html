@@ -59,7 +59,7 @@
     <title>CPSC Inventory - Modern Dashboard</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/action-icons.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/modals.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_dashboard.css') }}?v=12">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_dashboard.css') }}?v=14">
     <!-- GLASS PILOT (remove this line to revert to the flat theme) -->
     <link rel="preload" as="image" href="{{ url_for('static', filename='cpsc_bg.jpg') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/glass-theme.css') }}?v=5">
@@ -277,23 +277,20 @@
         {# ---- PAGE BODY: everything below sits in this scroll container ---- #}
         <div class="dashboard-container">
 
-            <!-- ROW 1: three KPI rows, each holding two labelled trios
-                 (owner layout 2026-12-08). Rows, trio labels, icons and
-                 counts come from _dashboard_kpi_sections() in App.py, so
-                 the Admin and Staff sheets render one definition. Every
-                 card is a BUTTON: it opens a pop-up of its bucket's records
-                 (dashboard_kpi.js -> GET /dashboard/kpi-peek) with a footer
-                 link into the module pre-filtered the same way. Analytics
-                 stay below these rows. -->
-            <div class="kpi-rows">
-            {% for row in kpi_rows %}
-            <div class="kpi-row">
-                {% for sec in row %}
-                <div class="kpi-group">
-                    <h2 class="kpi-group-title">{{ sec.title }}</h2>
-                    <div class="cards-grid">
-                        {% for c in sec.cards %}
-                        <button type="button" class="metric-card kpi-card-btn" data-kpi-kind="{{ sec.key }}" data-kpi-bucket="{{ c.bucket }}" data-kpi-title="{{ c.label }}" title="{{ c.sub }}">
+            <!-- ROW 1: one holder card of two labelled bands, five tiles each
+                 (owner layout 2026-12-10). Bands, labels, icons and counts
+                 come from _dashboard_kpi_groups() in App.py, so the Admin and
+                 Staff sheets render one definition. Every tile is a BUTTON:
+                 it opens a pop-up of its bucket's records (dashboard_kpi.js
+                 -> GET /dashboard/kpi-peek) with a footer link into the module
+                 pre-filtered the same way. Analytics stay below the holder. -->
+            <div class="dashboard-card-container kpi-holder">
+                {% for band in kpi_groups %}
+                <div class="kpi-band">
+                    <h2 class="kpi-band-title">{{ band.title }}</h2>
+                    <div class="cards-grid kpi-band-grid">
+                        {% for c in band.cards %}
+                        <button type="button" class="metric-card kpi-card-btn" data-kpi-kind="{{ c.kind|default(band.key) }}" data-kpi-bucket="{{ c.bucket }}" data-kpi-title="{{ c.label }}" title="{{ c.sub }}">
                             <div class="metric-main">
                                 <div class="metric-icon-box"><span class="metric-badge badge-{{ c.tone }}"><svg class="kpi-icon" aria-hidden="true"><use href="#{{ c.icon }}"/></svg></span></div>
                                 <div class="metric-text">
@@ -307,8 +304,6 @@
                     </div>
                 </div>
                 {% endfor %}
-            </div>
-            {% endfor %}
             </div>
 
             <!-- ROW 2: Low Stock Watchlist (70) + Stock Status donut (30) -->

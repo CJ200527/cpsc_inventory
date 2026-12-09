@@ -53,6 +53,8 @@
         col.c-item { width: auto; }
         col.c-unitcost { width: 28mm; }
         col.c-total { width: 30mm; }
+        tr.refused-line td { color: #000; }
+        .refusal-note { font-size: 9.5px; font-style: italic; margin-top: 1mm; }
         .foot-grid { display: flex; gap: 6mm; margin-top: 3mm; font-size: 11px; align-items: flex-start; }
         .foot-grid .col { flex: 1; display: flex; flex-direction: column; }
         .check-zone { min-height: 11mm; }
@@ -112,11 +114,11 @@
             </thead>
             <tbody>
                 {% for it in items %}
-                <tr>
+                <tr{% if it.refused_quantity %} class="refused-line"{% endif %}>
                     <td class="num">{{ loop.index }}</td>
                     <td class="num">{{ it.received_quantity }}</td>
                     <td class="ctr">{{ it.unit or it.p_unit or '' }}</td>
-                    <td>{{ it.item_name }}{% if it.details or it.p_details %} {{ it.details or it.p_details }}{% endif %}{% if (it.size or it.p_size) and (it.size or it.p_size) != 'N/A' %} ({{ it.size or it.p_size }}){% endif %}</td>
+                    <td>{{ it.item_name }}{% if it.details or it.p_details %} {{ it.details or it.p_details }}{% endif %}{% if (it.size or it.p_size) and (it.size or it.p_size) != 'N/A' %} ({{ it.size or it.p_size }}){% endif %}{% if it.refused_quantity %}<div class="refusal-note">Refused {{ it.refused_quantity }} of {{ it.delivered_quantity }} delivered{% if it.refusal_reason %} &mdash; reason: {{ it.refusal_reason }}{% endif %}</div>{% endif %}</td>
                     <td class="right">{{ "{:,.2f}".format(it.price) }}</td>
                     <td class="right">{{ "{:,.2f}".format(it.total_price) }}</td>
                 </tr>
@@ -125,6 +127,12 @@
                     <td colspan="4" style="text-align:right;font-weight:700;">TOTAL =</td>
                     <td colspan="2" class="right" style="font-weight:700;">{{ "{:,.2f}".format(header.grand_total or 0) }}</td>
                 </tr>
+                {% if header.refused_total %}
+                <tr>
+                    <td colspan="4" style="text-align:right;font-weight:700;">REFUSED =</td>
+                    <td colspan="2" class="right" style="font-weight:700;">{{ header.refused_total }} unit{{ 's' if header.refused_total != 1 else '' }}</td>
+                </tr>
+                {% endif %}
             </tbody>
         </table>
         <div class="foot-grid">

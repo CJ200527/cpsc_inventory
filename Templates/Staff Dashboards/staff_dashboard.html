@@ -50,7 +50,7 @@
     <title>CPSC Inventory - Staff Portal</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/action-icons.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/modals.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/staff_dashboard.css') }}?v=10">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/staff_dashboard.css') }}?v=12">
     <!-- GLASS THEME (remove this line to revert to the flat theme) -->
     <link rel="preload" as="image" href="{{ url_for('static', filename='cpsc_bg.jpg') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/glass-theme.css') }}?v=5">
@@ -219,20 +219,18 @@
         {# ---- PAGE BODY: everything below sits in this scroll container ---- #}
         <div class="dashboard-container">
 
-            <!-- ROW 1: three KPI rows, each holding two labelled trios (same
-                 definitions as the Admin sheet - _dashboard_kpi_sections()).
-                 Every card is a BUTTON opening a pop-up of its bucket's
+            <!-- ROW 1: one holder card of two labelled bands, five tiles each
+                 (same definitions as the Admin sheet - _dashboard_kpi_groups()).
+                 Every tile is a BUTTON opening a pop-up of its bucket's
                  records with a footer link into the module already filtered.
                  All counts here are shared-workspace, like the module pages. -->
-            <div class="kpi-rows">
-            {% for row in kpi_rows %}
-            <div class="kpi-row">
-                {% for sec in row %}
-                <div class="kpi-group">
-                    <h2 class="kpi-group-title">{{ sec.title }}</h2>
-                    <div class="cards-grid">
-                        {% for c in sec.cards %}
-                        <button type="button" class="metric-card kpi-card-btn" data-kpi-kind="{{ sec.key }}" data-kpi-bucket="{{ c.bucket }}" data-kpi-title="{{ c.label }}" title="{{ c.sub }}">
+            <div class="dashboard-card-container kpi-holder">
+                {% for band in kpi_groups %}
+                <div class="kpi-band">
+                    <h2 class="kpi-band-title">{{ band.title }}</h2>
+                    <div class="cards-grid kpi-band-grid">
+                        {% for c in band.cards %}
+                        <button type="button" class="metric-card kpi-card-btn" data-kpi-kind="{{ c.kind|default(band.key) }}" data-kpi-bucket="{{ c.bucket }}" data-kpi-title="{{ c.label }}" title="{{ c.sub }}">
                             <div class="metric-main">
                                 <div class="metric-icon-box"><span class="metric-badge badge-{{ c.tone }}"><svg class="kpi-icon" aria-hidden="true"><use href="#{{ c.icon }}"/></svg></span></div>
                                 <div class="metric-text">
@@ -246,8 +244,6 @@
                     </div>
                 </div>
                 {% endfor %}
-            </div>
-            {% endfor %}
             </div>
 
             <!-- ROW 2: Low Stock Watchlist (70) + Stock Status donut (30) -->

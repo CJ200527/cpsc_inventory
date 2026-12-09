@@ -6,8 +6,14 @@ Credentials resolve in this order (first hit wins):
   1. environment variables  DB_HOST / DB_USER / DB_PASSWORD / DB_NAME
   2. instance/db_config.json (written by tools/db/SETUP_APP_DB_USER.py, gitignored)
   3. XAMPP defaults         localhost / root / no password
-The fallback keeps a fresh clone and the offline demo machine working with no
-setup; a deployed install should use the dedicated app user instead of root.
+
+This system runs offline on an office LAN, so it deliberately uses XAMPP's
+default root account (step 3) with NO db_config.json on disk. A lost grant
+row is then a one-command repair; there is no extra account to provision on
+a new PC. The dedicated `cpsc_app` path (step 2) is kept for anyone who wants
+a limited-privilege account - run tools/db/SETUP_APP_DB_USER.py to create it.
+Either way, an unclean shutdown is what damages the Aria grant tables; keep
+MySQL stopped cleanly (tools/xampp/stop_mysql.py) and take regular backups.
 
 Connections come from a lazily-built pool (M4) so every page render no longer
 pays a TCP + auth handshake per query. `conn.close()` still works exactly as
@@ -26,11 +32,11 @@ from mysql.connector import pooling
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG_PATH = os.path.join(PROJECT_ROOT, "instance", "db_config.json")
 
-# CHANGE HERE: the last-resort credentials used only when neither environment
-# variables nor instance/db_config.json provide values. A normal install runs
-# `python tools/db/SETUP_APP_DB_USER.py`, which writes the dedicated cpsc_app
-# account to instance/db_config.json; these XAMPP root defaults keep a fresh
-# clone working but should NOT be used for a real deployment.
+# CHANGE HERE: the credentials used when neither environment variables nor
+# instance/db_config.json provide values. The office deployment runs on these
+# XAMPP defaults (root, no password) on purpose - see the module docstring.
+# To switch to the limited-privilege app account instead, run
+# `python tools/db/SETUP_APP_DB_USER.py` (it writes instance/db_config.json).
 DEFAULT_DB = {
     "host": "localhost",
     "user": "root",
