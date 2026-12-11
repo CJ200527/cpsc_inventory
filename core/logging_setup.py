@@ -27,10 +27,18 @@ import sys
 from logging.handlers import RotatingFileHandler
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Frozen-aware state root, mirroring App.py: a PyInstaller bundle unpacks the
+# code under sys._MEIPASS, so resolving logs/ from __file__ would write into a
+# directory that disappears (or is read-only) and the log would silently
+# vanish. Beside the .exe is the durable location.
+if getattr(sys, "frozen", False):
+    STATE_DIR = os.path.dirname(os.path.abspath(sys.executable))
+else:
+    STATE_DIR = PROJECT_ROOT
 # CHANGE HERE: where log files are written. `logs/` is gitignored, and an
 # unwritable directory does NOT stop the app — the console handler keeps
 # working (see the OSError branch below).
-LOG_DIR = os.path.join(PROJECT_ROOT, "logs")
+LOG_DIR = os.path.join(STATE_DIR, "logs")
 LOG_FILE = os.path.join(LOG_DIR, "app.log")
 # CHANGE HERE: each line's shape. %(asctime)s=when, %(levelname)s=severity,
 # %(name)s=which logger, %(process)d=PID, %(message)s=the text.

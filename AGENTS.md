@@ -38,6 +38,302 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 
 ---
 
+> **START HERE (2026-12-12, LATE NIGHT - SHORTCUT MAKER FIXED, THE APP IS NOW
+> LISTED IN CONTROL PANEL, AND THE FLASH-DRIVE KIT FOLDERS RENAMED TO MATCH
+> C:.** Owner deleted the Desktop icon, ran `Create Desktop Shortcut.bat` from
+> the C: kit and got `Resolve-Path : Illegal characters in path`, then found
+> the app missing from Control Panel; he also asked to rename the flash-drive
+> `System` folder to the C: naming. Nothing committed or pushed; no DB writes.
+> - **Root cause of the crash:** `%~dp0` ends in `\`, so the bat passed
+>   `-ProjectRoot "C:\...\System\"`. PowerShell treats `\"` as an escaped
+>   quote, so the path arrived as `C:\...\System"` (literal quote) and
+>   `Resolve-Path` threw. The bat now does `cd /d "%ROOT%"` then
+>   `set "ROOT=%CD%"` (never ends in `\`) before calling the PS1 — CRLF,
+>   ASCII, 665 B, md5 `0f2ca4fa8229d89992c910be58c5d659`. The PS1 also
+>   defends itself: `Trim().Trim('"')` + trailing-backslash strip before
+>   `Resolve-Path`.
+> - **Control Panel entry (instructor item, lightweight version):**
+>   `CreateDesktopShortcut.ps1` now writes
+>   `HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CPSCProductionOfficeInventory`
+>   (DisplayName "CPSC Production Office Inventory", 1.0, Publisher CPSC,
+>   InstallLocation, DisplayIcon `static\img\cpsc_app.ico,0`,
+>   UninstallString -> the same PS1 with `-Remove`, NoModify/NoRepair).
+>   No admin rights needed; app shows in Programs and Features and Settings >
+>   Apps. `-Remove` now also deletes that key, so the Uninstall button is a
+>   real round trip: icon + listing go, the app folder/data do not. Re-running
+>   the bat restores both. ⚠ HKCU, not HKLM — per-user by design; a machine-
+>   wide installer (Inno Setup) is still the weekend plan.
+> - **Flash-drive kit renamed** to the C: names:
+>   `1. System Set-up`, `2. System Folder (Production Inventory System)`,
+>   `3. Staff Application for Another PC (through IP Address)`; contents
+>   hash-verified unchanged (launcher.py `5addf0df…`, doc `58e6dc81…`).
+> - **Zip moved:** the old `Desktop\CPSC Production Inventory Deployment\`
+>   folder no longer exists (owner cleaned it up). The rebuilt zip now sits at
+>   `C:\CPSC Production Office Inventory System\CPSC Production Inventory.zip`
+>   — 165 files, 2,685,477 B, md5 `d5c1aa41eaf3cb3335dbcf1fdb3c4855`,
+>   excluding `instance/backups/logs/__pycache__`.
+> - **DEPLOYMENT.md** step 12 + the file table now describe the re-runnable
+>   `.bat`, the harmless Control Panel Uninstall button and the restore rule;
+>   synced to both kits (md5 `58e6dc81697098ec60f780055c733a1e`).
+> - **Verified 2026-12-12 late:** ran the kit bat exactly as the owner did —
+>   no error, `.lnk` -> `pythonw "…\scripts\launcher.py"` with the blue icon
+>   from the kit, registry values present; executed the registered
+>   UninstallString -> both removed; re-ran the bat -> both restored; the
+>   Guides-and-Launchers copy root-detects correctly. Desktop shortcut now
+>   points at the C: kit copy.
+> - **Status: NOT committed or pushed.**
+
+---
+
+> **START HERE (2026-12-12, NIGHT - DARK/LIGHT TOGGLE ON BOTH LAUNCHERS, THE
+> ICON NOW MATCHES EVERYWHERE, NO COMMAND WINDOWS, AND THE STAFF WINDOW IS
+> PIXEL-IDENTICAL TO THE ADMIN.** Owner sent five screenshots + a screen
+> recording: the admin icon was still the Tk feather in the taskbar while the
+> Desktop shortcut showed the old design; the admin status line collided with
+> the STOPPING chip; command windows flashed at startup; the window went
+> black-and-white after the splash; staff spacing/button lengths/divider still
+> differed; and he asked for a DARK/LIGHT toggle (dark default, matching the
+> splash) that also carries into the browser and switches the splash. Nothing
+> committed or pushed; the live DB was never written (baseline re-verified
+> 2026-12-12 night by the running server).
+> - **Theme is now a launcher setting.** `scripts/launcher.py` keeps
+>   `instance/launcher_theme.txt` (default `dark`), `_Window` has a
+>   DARK/LIGHT toggle at the top-right, `_Splash(theme)` has a blue-dark and
+>   a blue-light variant, `set_theme()` rebuilds the window and re-applies
+>   the ready state (URLs, enabled Stop, card cursors) without clobbering the
+>   last status. Opening the browser goes to `/login?theme=dark|light`.
+> - **The staff exe got the same everything** (`CPSC Staff Inventory.exe`,
+>   478,208 B, md5 `89a81fd2f919682c31f7ffc79a8022ea`): `Palette` class with
+>   `%LOCALAPPDATA%\CPSC Inventory\launcher-theme.txt` (shared default dark),
+>   dark-splash and light-splash variants, DARK/LIGHT toggle, red Close &
+>   Exit, and the window rebuilt to the admin's measured geometry (x 36,
+>   eyebrow 28, title 55, status 105, divider 148 at 1 physical px,
+>   cards 167 / 280.5 h 101.5, footer 180x46 at client-28). Card borders and
+>   the divider are drawn with `SmoothingMode.None` + `FillRectangle`, or GDI+
+>   anti-aliasing spreads them over 2-3 rows (pixel-scanned equal to admin).
+> - **Web follows the launcher.** `templates/LogIn and Registration/Loginpage.html`'s
+>   head bootstrap now also reads `?theme=dark|light` (read-only); that
+>   `theme.js?v=2` bind persists the query value into `localStorage` as
+>   usual — the file stays the only writer.
+> - **Icons:** `static/img/cpsc_app.ico` / `cpsc_app_256.png` are the CPSC
+>   seal only on a navy rounded tile (gradient #0A2A53 -> #0D47A1, ring
+>   #53C5F1, radius 22%, seal inset 15.5%). The running window calls
+>   `iconphoto(True, cpsc_app_256.png)` (no AppUserModelID) so the taskbar
+>   matches; the Desktop `.lnk` uses the same `.ico`. Staff keeps its green
+>   seal-only tile.
+> - **No console windows, no black frame:** `_hide_console()` runs right
+>   after stdio setup, the window paints itself (`update()`) before the boot
+>   thread starts, and `CreateDesktopShortcut.ps1` prefers
+>   `pythonw.exe "scripts\launcher.py"` (windowStyle 1) so nothing can flash.
+> - **Status bug:** the admin chip packs right first and the status label is
+>   ellipsized, so the long "STOPPING" message can never collide with it.
+> - **Kits + zip:** all changed admin files identical in the C:/D:/Desktop
+>   kit system roots; staff exe/source/icon/splash identical in all three
+>   staff roots. `CPSC Production Inventory.zip` rebuilt from the clean C:
+>   kit (two roots, `instance/backups/logs/__pycache__` excluded), 165 files,
+>   2,684,240 B, md5 `92aec47067767a6ea941401e7c669c22`, sitting in
+>   `Desktop\CPSC Production Inventory Deployment\`.
+> - **Verified 2026-12-12 night:** `/login` 200 on 5027 with the query
+>   bootstrap and served `theme.js` md5 `d0a1fbd0…`; DB baseline
+>   3/8/7/11/11/1/3/3/18 and RET-2026-12-09-003 (return_id 55) Pending; zip
+>   entries hash-match the live kit; Desktop shortcut target
+>   `C:\Python314\pythonw.exe` with args `"…\scripts\launcher.py"` and icon
+>   `static\img\cpsc_app.ico,0`; `launcher.py` still ASCII + LF.
+> - **Status: NOT committed or pushed.** Server left running for the
+>   owner's test (launcher window + Waitress 5027 + MySQL pid 15272).
+
+---
+
+> **START HERE (2026-12-12, EVENING - SPLASH SCREENS ON BOTH LAUNCHERS, THE
+> STAFF WINDOW SIZED AND STYLED LIKE THE ADMIN, AND THE STAFF ICON IS NOW THE
+> SEAL ONLY.** Owner's review of a side-by-side screenshot: staff hover was
+> invisible, the window size differed, Close & Exit was blue instead of red,
+> the two info cards were rounded instead of square, the admin status chip was
+> smaller than the staff one, he wanted a distinct staff icon, and he asked
+> for a professional animated splash on BOTH launchers that hides the admin
+> console, reveals the CPSC logo with a Netflix-style chime, then shows the
+> system name - blue for admin, green for staff, same duration. Nothing
+> committed or pushed; the live DB was never written (baseline re-verified by
+> the running server).
+> - **Staff window v4 (`CPSC Staff Inventory.exe`, 389,120 B, md5
+>   `b1a59245c394ce469130544482fa894a`, AssemblyVersion 4.0.0.0):**
+>   `source/CPSC Staff Inventory.cs` now mirrors the admin window one-for-one
+>   at 720x478 logical (901x598 client, 906x633 outer at 125% DPI, admin is
+>   919x645 outer - the difference is only window decorations). Info cards are
+>   SQUARE-cornered `DrawCard` fills + 1 px `DrawRectangle`; hover raises the
+>   accent border (`#6FC6EB`), tint `#EFF8FF`, underlines the URL and swaps the
+>   badge tones. **Close & Exit is red** (`#B3261E` text, `#E7B4B2` border,
+>   hover fill `#FDEEEE`, press `#F8DEDB`), exactly like admin Stop & Exit.
+> - **Admin chip/dot matched to staff:** `_make_chip_images` now renders every
+>   status capsule at a fixed staff-height 23 logical px (`pad_x` 10) and the
+>   dot is a 4x-supersampled `ImageTk.PhotoImage` (`_make_dot_images`) instead
+>   of a raw canvas oval, so ONLINE/OFFLINE is the same size and smoothness on
+>   both windows.
+> - **Staff icon v3:** `staff_app.ico` (86,368 B, sizes 16-256, transparent
+>   corners) = the CPSC seal on a pale circle inside a deep-green rounded tile
+>   (gradient `#0D3A24` -> `#156032`, ring `#348C58`) - the lettered STAFF band
+>   is gone, the seal inside has no white square. The admin/Desktop icon stays
+>   the navy `cpsc_app.ico`.
+> - **Splash screens (both launchers, identical 3.2 s timeline):** deep
+>   vertical gradient + radial glow, 10 drifting particles, 3 rotating arcs
+>   that contract, a flare ring, then the white medallion with the CPSC seal
+>   (EaseOutBack scale) at 1.2 s, **chime at 1.23 s**, system name fade
+>   `CPSC PRODUCTION OFFICE INVENTORY` + role line (`ADMIN LAUNCHER` /
+>   `STAFF PC LAUNCHER`), a sheen pass, then a fade to black at 3.2 s before
+>   the real window appears. Admin palette blue/sky, staff green/mint
+>   (`#6EE7A8`). Admin: pure Pillow `_Splash` in `scripts/launcher.py`
+>   (`_radial_glow()`, pre-rendered char-spaced text layers, `winsound` async
+>   WAV); staff: `SplashForm` in the C# exe with `SoundPlayer` from an embedded
+>   `splash_chime.wav` and `splash_logo.png` (`/resource:` on the in-box csc
+>   build). Splash sits at working-area height/3 on both, so it dissolves
+>   right where the window appears (staff was /4, now /3).
+> - **The admin console never shows:** `_hide_console()`
+>   (GetConsoleWindow + ShowWindow SW_HIDE) runs right after stdio setup, and
+>   the Desktop shortcut is created with `WindowStyle 7` (minimized) so the
+>   cmd host is never visible. `tools/shortcut/CreateDesktopShortcut.ps1` and
+>   the kit copies carry the same 7.
+> - ⚠ **`Image.radial_gradient` corners are not transparent** - building the
+>   splash glow/halo with it produced a visible dark square behind the
+>   medallion. Both are now concentric-ellipse `_radial_glow()` images that
+>   fade to alpha 0 at the border. Do not go back.
+> - **Assets:** `static/img/splash_logo.png` (white disc + seal, shared),
+>   `static/audio/splash_chime.wav` (C5+C5 shimmer, 119,114 B), copies under
+>   `3. Staff.../source/` (`splash_logo.png`, `splash_chime.wav`,
+>   `staff_app.ico`, `staff_app_256.png`).
+> - **Docs:** `DEPLOYMENT.md` splash paragraph (all four copies identical,
+>   md5 `23541ce53e7167c317ca51fb39ffca3f`, LF) and this block.
+> - **Verified 2026-12-12:** admin splash frames captured (loader arcs,
+>   reveal, final logo+name; no square glow); staff v4 exe captured splash
+>   (green) + all window states - square cards, red Close & Exit, clear card
+>   hover, pink Close hover - and WM_CLOSE exits; a real `launcher.py
+>   --no-browser` start brought MySQL up by itself (`mysqld` pid 3100), served
+>   `/login` 200 on 0.0.0.0:5027 and drew the admin window (919x645, ONLINE
+>   chip, red Stop & Exit); Desktop shortcut re-created with WindowStyle 7
+>   verified via WScript.Shell; staff exe + .cs md5 identical in the C: kit,
+>   D: kit and Desktop deployment kit; `launcher.py` stays LF/ASCII and
+>   compiles.
+> - **Status: NOT committed or pushed.** Server left running (launcher GUI
+>   window + Waitress on 5027 + MySQL started by `tools/xampp/start_mysql.py`).
+
+---
+
+> **START HERE (2026-12-12, LATER SAME DAY - THE STAFF LAUNCHER NOW COPIES THE
+> ADMIN WINDOW, GETS ITS OWN GREEN ICON, AND THE KIT FOLDERS GREW THE SETUP
+> BAT, STARTER SQL AND SHORTCUT MAKER AT THE ROOT.** Owner: "take a look at
+> the staff its nothing compared to the admin the design is a joke changee
+> that again make it look like the admin", plus four folder moves and a
+> different staff icon ("i will let you decide and i will see if i like it").
+> Nothing committed or pushed; no database work at all this round.
+> - **Staff window v3 (`CPSC Staff Inventory.exe`, 133,632 B, md5
+>   `3de98f7ff539675c40721e615eef560c`, AssemblyVersion 3.0.0.0):** a full
+>   custom GDI+ repaint of `source/CPSC Staff Inventory.cs` that mirrors
+>   `scripts/launcher.py` one-for-one - bg `#f4f9fc`, eyebrow "STAFF ACCESS"
+>   Segoe UI 8 bold navy, Georgia 21 bold `#12314d` title, 12 px status dot +
+>   Segoe UI 11 status line + capsule chip (ONLINE `#e7f5ec`/`#1e7b3c`,
+>   OFFLINE `#fbe9e7`/`#b3261e`, CHECKING amber), 1 px `#e2ecf3` divider,
+>   two rounded white cards (radius 12, border `#dbe7ef` -> `#9fd9f1` on
+>   hover, tint `#f5fbff`), 50 px icon circles (`#eaf6fd` monitor / document
+>   glyphs, navy strokes), Consolas 13 bold URLs (underline + `#0b63b8` on
+>   hover), Segoe UI 9 gray help, `Open Inventory >` / `Edit >` pills
+>   (`#e1f3fe`, hover `#cdebfb`), centered `Close & Exit` pill (180x46,
+>   navy on white, hover `#eef7fd`). Card 1 opens `http://<address>/login`
+>   (always - the browser can retry), card 2 opens `server-address.txt` in
+>   Notepad, the pill closes the window (no confirmation - it stops nothing).
+> - **DPI:** `SetProcessDPIAware()` + `AutoScaleMode.None` + one `s =
+>   DpiX/96` factor applied to every pixel (fonts stay in points). Layout
+>   numbers are logical 720x428. The old WinForms trap holds: never
+>   AutoScaleMode.Font.
+> - ⚠ **Badge text must be drawn with TextRenderer, not Graphics.DrawString:**
+>   DrawString renders wider than the `TextRenderer.MeasureText` width used
+>   to size the pill, so "Open Inventory" clipped to "Open Inventor".
+> - **Staff icon (owner asked for a distinct one):** `staff_app.ico`
+>   (multi-size 16-256, transparent rounded corners) = the same CPSC seal on
+>   a pale-mint tile with a deep-green `#1b5e20` band reading **STAFF**, vs
+>   the admin's navy "CPSC PRODUCTION OFFICE INVENTORY" band. Generated with
+>   the admin icon as the style reference. Embedded with `/win32icon`;
+>   `README.txt` rewritten for the two-card window.
+> - **Sync:** exe/source/icon/README/server-address identical (md5) in
+>   `C:\CPSC Production Office Inventory System. Staff...`,
+>   `D:\.... Staff` and the Desktop `CPSC Production Inventory
+>   Deployment. Staff PC Launcher`.
+> - **Kit folder moves:** (1) `Setup CPSC Inventory.bat` now also ships in
+>   `1. System Set-up` / `1. Setup` - the bat gained a `for /d %%D in
+>   ("%~dp0...*")` App.py scan and a `Guides and Launchersequirements.txt`
+>   fallback, so it works from folder 1 (verified on C: and D:);
+>   (2) `CPSC_Database_Clean_Starter.sql` and
+>   (3) `Create Desktop Shortcut.bat` now also sit beside `App.py` in both
+>   kit system roots. `DEPLOYMENT.md` (§2/§3/§4/§5/§8) updated for all of
+>   this and re-synced beside App.py; staff wording now says LOGIN PAGE card.
+> - **Verified 2026-12-12:** all three window states captured (ONLINE,
+>   hover, OFFLINE) at 906x570 (120 DPI via a DPI-aware PrintWindow
+>   harness); `probe` exits 0/1 and `url` writes the right URL; live server
+>   `192.168.1.11:5027/login` = 200 throughout; root-detection test bats
+>   printed APP_FOUND/PS_FOUND/REQ_FOUND from both folder 1 copies; Setup
+>   bat hashes identical in all five locations, shortcut bat all three,
+>   starter SQL all four, DEPLOYMENT.md all three (LF 25,821 B).
+> - **Status: NOT committed or pushed.**
+
+---
+> **START HERE (2026-12-12 - CRISP LAUNCHER UI, THE MYSQL STOP NOTICE, AND A
+> REAL STAFF LAUNCHER WINDOW.** Owner picked the admin launcher apart ("buttons
+> look cut/pixelized, content blurry, too small, no hover") and then asked for
+> the close dialog to say who stops MySQL, plus a staff exe with a window: one
+> button that opens the staff link, and close & exit. Nothing committed or
+> pushed; the live DB was never written (baseline re-verified).
+> - **Why it was blurry/cut:** the process was 96-DPI-unaware, so Windows
+>   stretched a 100% bitmap over a 125% screen. `scripts/launcher.py` now calls
+>   `_enable_dpi_awareness()` (shcore level 1, fallback SetProcessDPIAware)
+>   before `tk.Tk()`, reads the real DPI, and routes every pixel through
+>   `_S()`. Buttons/chips/badges/icons are Pillow renders supersampled 4x
+>   (segoeuib.ttf) and LANCZOS-downscaled; a canvas polygon fallback stays for
+>   Pillow-less PCs. Tk cannot render SVG - the "SVG icons" are vector-drawn
+>   and rasterized 4x, which is the crisp equivalent.
+> - **Window redesign:** width from `max(_S(720), reqwidth)`, title Georgia 21
+>   bold, status line with dot, two address cards (This PC / LAN), the local
+>   card carries the **Open Inventory** badge (the separate Open button is
+>   gone), hover = border + underline + tint + icon/badge swap, and ONE
+>   **Stop & Exit** button centered at the bottom. Admin and LAN cards open the
+>   browser on click.
+> - **MySQL stop notice (owner: "if my system is the one started xampp it will
+>   be the one turn it off"):** the Stop & Exit confirm appends
+>   `_mysql_notice()` - with `manage_mysql == "auto"` AND the
+>   `instance/mysql_started_by_cpsc` marker it says "MySQL was started by this
+>   launcher, so it will stop too..."; otherwise "MySQL was already running
+>   before this launcher, so it stays on and other systems keep their
+>   database." Verified live by the owner at 00:33: his Stop & Exit stopped the
+>   app AND (marker present) MySQL - the dialog told the truth.
+> - **Launchers are location-independent:** every `.bat` (CRLF) now uses the
+>   ROOT-detection pattern (`set "ROOT=%~dp0"` / `if not exist "%ROOT%App.py"
+>   set "ROOT=%~dp0..\"`), so the same file works at the root or inside
+>   `Guides and Launchers`; `CreateDesktopShortcut.ps1` falls back to
+>   `Guides and Launchers\CPSC Inventory.bat`.
+> - **Staff launcher rebuilt (`CPSC Staff Inventory.exe`, 89,088 B, v2):** a
+>   WinForms window replaces the silent browser launch - CPSC seal header,
+>   SERVER card with the resolved address, live green/red status (5 s timer +
+>   TcpClient 1.2 s probe on a Task), the login URL, an
+>   **Edit server-address.txt** Notepad link, ONE **Open Inventory** button,
+>   and a centered **Close & Exit**. DPI-aware (`SetProcessDPIAware` +
+>   `AutoScaleDimensions 96` + `AutoScaleMode.Dpi`; Font-mode autoscale shrank
+>   and clipped the form - do not go back). Default address is now
+>   `192.168.1.11:5027`; `probe host:port` and `url` switches kept. It never
+>   starts MySQL or Python.
+> - **Docs:** `DEPLOYMENT.md` rewritten to the current system - port 5027,
+>   GUI window instead of the console, ONE desktop shortcut, staff window
+>   steps, MySQL notice, Setup bat, kit's three numbered folders - and it now
+>   sits **beside App.py** in both kits (moved out of Guides and Launchers).
+>   `Starter Database\CPSC_Database_Clean_Starter.sql` now ships in both kit
+>   system folders. Staff `README.txt` rewritten for the window.
+> - **Verified 2026-12-12:** launcher window captured idle + hover (DPI 120,
+>   919x645); Stop & Exit dialog text proved for all three MySQL branches
+>   (image captured for the launcher-started case); staff window captured
+>   green (server up) and red (dead address copy), all text fits; `probe`
+>   exits 0/1 and `url` writes the correct URL; exe md5 identical across the
+>   C: kit, D: kit and the Desktop 1-2-3 kit; live after restart pid 19536,
+>   LAN `/login` 200, counts 3/8/7/11/11/1/3/3/18, RET-2026-12-09-003 Pending.
+> - **Status: NOT committed or pushed.**
+
+---
+
 > **START HERE (2026-12-10 — COMPACT KPI HOLDER: two 5-tile bands in one card,
 > Units On Hand replaces nothing, Asset Value stays out; plus the Staff PC
 > launcher exe and the two-machine runbook).** The owner's reviewer said the

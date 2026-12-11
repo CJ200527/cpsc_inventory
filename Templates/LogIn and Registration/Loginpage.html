@@ -31,11 +31,22 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <!-- Dark mode: applied before first paint so a stored preference never
-         flashes the light UI. Per-browser (localStorage). -->
+         flashes the light UI. Per-browser (localStorage). The desktop
+         launcher may pass ?theme=dark|light; read it here (read-only, theme.js
+         persists it) so the first paint already matches the launcher. -->
     <script>
         (function () {
             try {
-                if (localStorage.getItem('cpsc.theme') === 'dark') {
+                var fromQuery = null;
+                try {
+                    fromQuery = new URLSearchParams(window.location.search).get('theme');
+                } catch (e) { fromQuery = null; }
+                var stored = null;
+                try {
+                    stored = localStorage.getItem('cpsc.theme');
+                } catch (e) { stored = null; }
+                var theme = (fromQuery === 'dark' || fromQuery === 'light') ? fromQuery : stored;
+                if (theme === 'dark') {
                     document.documentElement.setAttribute('data-theme', 'dark');
                 }
             } catch (e) { /* storage blocked: stay light */ }
@@ -245,7 +256,7 @@
     
     <script src="{{ url_for('static', filename='js/ui_helpers.js') }}?v=6"></script>
     <script src="{{ url_for('static', filename='js/auth.js') }}?v=3"></script>
-    <script src="{{ url_for('static', filename='js/theme.js') }}?v=1"></script>
+    <script src="{{ url_for('static', filename='js/theme.js') }}?v=2"></script>
 
 
 </body>

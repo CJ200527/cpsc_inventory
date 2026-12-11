@@ -3,8 +3,10 @@
 Why this exists: an unclean shutdown damaged XAMPP's Aria grant tables twice
 on this laptop. Credentials can be repaired; data cannot be re-created. A
 dump is the only copy of the office's records that survives the database
-being unreadable, so this script runs at every system start and then hourly
-from scripts/start_system.py.
+being unreadable, so this script runs once when the launcher starts and
+again when it closes (scripts/launcher.py calls backup() in-process, which
+is also why it must stay importable: a frozen .exe cannot re-run itself
+as a script).
 
     python scripts\\backup_db.py                    # dump + prune + mirror
     python scripts\\backup_db.py --no-mirror        # stay on this drive
@@ -81,7 +83,7 @@ def write_dump(settings, target, quiet=False):
     args = [
         tool,
         "--host=" + settings["host"],
-        "--port=3306",
+        "--port=" + str(settings["port"]),
         "--user=" + settings["user"],
         "--single-transaction",
         "--quick",

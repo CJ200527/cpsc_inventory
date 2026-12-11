@@ -60,6 +60,7 @@ WATCH OUT
 """
 
 # --- Standard Library Imports (PEP8: stdlib first) ---
+import hmac
 import io
 import os
 import re
@@ -73,11 +74,21 @@ from datetime import datetime, date, timedelta
 from urllib.parse import urlsplit
 
 # --- Third-Party Imports ---
-from flask import Flask, render_template, request, redirect, url_for, session, flash, send_file, jsonify, abort, Response  # Flask = micro-framework, Jinja2 templating, session
+import mysql.connector
+from flask import Flask, render_template, request, redirect, url_for, session, flash, send_file, jsonify, abort, Response, make_response  # Flask = micro-framework, Jinja2 templating, session
 from jinja2 import TemplateNotFound
 
 # --- Local Application Imports (after sys.path setup) ---
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+# Frozen-aware roots. A PyInstaller bundle unpacks code under sys._MEIPASS,
+# but instance/ (session key, launcher identity) and logs/ must live BESIDE
+# the .exe: _MEIPASS is read-only-or-ephemeral, so state written there would
+# vanish and every restart would silently log everyone out.
+if getattr(sys, "frozen", False):
+    BASE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    STATE_DIR = os.path.dirname(os.path.abspath(sys.executable))
+else:
+    BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+    STATE_DIR = BASE_DIR
 USER_MANAGEMENT_DIR = os.path.join(BASE_DIR, "CRUD_Operations", "User_Authentication_and_Management")
 if USER_MANAGEMENT_DIR not in sys.path:
     sys.path.insert(0, USER_MANAGEMENT_DIR)  # Allows `from crud_* import` from subfolder
@@ -231,14 +242,16 @@ from crud_settings import get_all_settings, save_settings, ensure_settings_table
 from crud_pr_import import parse_pr_workbook, build_pr_template_bytes
 
 # Initialize Flask Application
-app = Flask(__name__)
+# root_path is explicit so a frozen bundle still resolves Templates/ and
+# static/ from the code dir (BASE_DIR) while state lives beside the .exe.
+app = Flask(__name__, root_path=BASE_DIR)
 
 # --- Session signing key (C1) ---
 # A shared/hardcoded key let anyone forge a session cookie and become Admin.
 # Order: FLASK_SECRET_KEY env var, then a per-install key file that is created
 # once and gitignored. The key file survives restarts (sessions stay valid) and
 # is never committed. A failed write still yields a random key for this process.
-INSTANCE_DIR = os.path.join(BASE_DIR, "instance")
+INSTANCE_DIR = os.path.join(STATE_DIR, "instance")
 SECRET_KEY_FILE = os.path.join(INSTANCE_DIR, "secret_key")
 
 
@@ -274,6 +287,11 @@ app.secret_key = _load_secret_key()
 # carrying the session; Secure is opt-in because the demo runs on plain HTTP.
 _TRUE_VALUES = {"1", "true", "yes", "on"}
 app.config.update(
+    # A named cookie, not the default "session": classmates' Flask apps share
+    # the same 127.0.0.1 host, and a generic name collides with another
+    # inventory system running side by side (each app then clobbers the
+    # other's login). This name is unique to this project.
+    SESSION_COOKIE_NAME="cj_production_inventory_system",
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=(os.environ.get("SESSION_COOKIE_SECURE", "").strip().lower() in _TRUE_VALUES),
@@ -5891,6 +5909,61 @@ def _too_large(err):
     return redirect(url_for("login"))
 
 
+# Connection-lost errnos (2002/2003 unreachable, 2006/2013/2014/3024 lost).
+# Anything else (1044/1045/1030...) is a repair problem and keeps the 500.
+_DB_LOST_ERRNOS = (2002, 2003, 2006, 2013, 2014, 3024)
+
+
+def _restarting_response():
+    """503 sheet that refreshes itself while MySQL is being restarted."""
+    resp = make_response(render_template(
+        "errors/error_page.html", code=503, refresh=5,
+        heading="The database is restarting",
+        message="MySQL was stopped and is being restarted. This page refreshes "
+                "itself in a few seconds; you stay signed in.",
+        home_url=None), 503)
+    resp.headers["Refresh"] = "5"
+    return resp
+
+
+@app.errorhandler(mysql.connector.Error)
+def _database_restarting_page(err):
+    """MySQL stopped under a live request: wait it out instead of crashing.
+
+    The launcher watchdog restarts MySQL within seconds, so the browser gets
+    an auto-refreshing 503 sheet and lands on the page it asked for, still
+    signed in. Uncaught DB errors that are NOT a stoppage keep the branded 500.
+    """
+    errno = getattr(err, "errno", None)
+    if errno not in _DB_LOST_ERRNOS:
+        return _http_error_page(err)
+    app.logger.warning("database unavailable on %s %s (errno %s): %s",
+                       request.method, request.path, errno, err)
+    return _restarting_response()
+
+
+# Routes that must keep working while the database is away: the launcher's
+# own health/stop handshake and static assets.
+_DB_GATE_EXEMPT = frozenset(
+    ("static", "cpsc_launcher_health", "cpsc_launcher_shutdown"))
+
+
+@app.before_request
+def _database_offline_gate():
+    """Answer every page honestly while the launcher knows MySQL is down.
+
+    Without this, routes that swallow DB errors would render empty tables or
+    a misleading "invalid credentials" during an outage. The launcher's
+    watchdog sets this flag within seconds of a stop and clears it after
+    its restart succeeds.
+    """
+    if not app.config.get("CPSC_DB_OFFLINE"):
+        return None
+    if request.endpoint in _DB_GATE_EXEMPT:
+        return None
+    return _restarting_response()
+
+
 @app.route("/admin/settings", methods=["GET", "POST"])
 def admin_settings():
     """Render Settings (Admin sees System Settings plus Profile)."""
@@ -6188,6 +6261,60 @@ def pr_import_confirm():
     if not made and not failed:
         flash("Nothing to import.", "error")
     return redirect(url_for("pr_management"))
+
+
+# --- Launcher identity endpoints -------------------------------------------
+# The desktop launcher must tell "my server is already running" apart from
+# "somebody else's app owns this port". A port probe alone cannot do that on
+# Windows (two listeners can share a port), and killing by process name is
+# exactly what broke the lab machines. These two routes make the decision
+# explicit: /health answers only from this app, /shutdown acts only with the
+# per-user token the launcher wrote to instance/launcher.token.
+_CPSC_HEALTH_MAGIC = "cpsc-production-inventory"
+
+
+def _is_loopback_request():
+    addr = (request.remote_addr or "").strip()
+    return addr in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
+
+@app.route("/__cpsc/health", methods=["GET"])
+def cpsc_launcher_health():
+    if not _is_loopback_request():
+        abort(403)
+    return jsonify({
+        "ok": True,
+        "magic": _CPSC_HEALTH_MAGIC,
+        "pid": os.getpid(),
+        "port": int(request.environ.get("SERVER_PORT") or 0),
+    })
+
+
+@app.route("/__cpsc/shutdown", methods=["POST"])
+def cpsc_launcher_shutdown():
+    if not _is_loopback_request():
+        abort(403)
+    event = app.config.get("CPSC_SHUTDOWN_EVENT")
+    if event is None:
+        # Serving under scripts/run_production.py (or bare `python App.py`)
+        # has no launcher to hand the event to; stopping is that console's job.
+        return jsonify({"ok": False, "error": "no launcher attached"}), 409
+    token_file = os.path.join(INSTANCE_DIR, "launcher.token")
+    try:
+        with open(token_file, "r", encoding="utf-8") as fh:
+            expected = fh.read().strip()
+    except OSError:
+        expected = ""
+    supplied = (request.headers.get("X-CPSC-Token") or "").strip()
+    if not expected or not hmac.compare_digest(expected, supplied):
+        abort(403)
+    # The stop tool's own choice travels with the request; the launcher reads it
+    # back after this returns and uses it to override its start-time setting.
+    override = (request.args.get("stop_mysql") or "").strip()
+    if override in ("0", "1"):
+        app.config["CPSC_STOP_MYSQL"] = (override == "1")
+    event.set()
+    return jsonify({"ok": True})
 
 
 def _port_already_answers(host="127.0.0.1", port=5000, timeout=0.4):

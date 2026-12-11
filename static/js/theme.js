@@ -91,8 +91,24 @@
         KEY: KEY
     };
 
+    function queryTheme() {
+        /* The desktop launcher opens /login?theme=dark|light so the web app
+           follows the launcher's toggle. Read once, then persist below. */
+        try {
+            var value = new URLSearchParams(window.location.search).get('theme');
+            return (value === DARK || value === LIGHT) ? value : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
     function bind() {
-        syncToggle(current());
+        var fromQuery = queryTheme();
+        if (fromQuery) {
+            apply(fromQuery);
+        } else {
+            syncToggle(current());
+        }
         var button = document.getElementById('theme-toggle');
         if (button && !button.dataset.themeBound) {
             button.dataset.themeBound = '1';

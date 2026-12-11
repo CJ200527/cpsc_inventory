@@ -7,13 +7,13 @@ production WSGI server that needs no configuration and works on Windows.
 
 Run it from the project root so `core` and `App.py` resolve:
 
-    python scripts\\run_production.py        # http://127.0.0.1:5000
+    python scripts\\run_production.py        # http://127.0.0.1:5027
     HOST=0.0.0.0 PORT=8080 python scripts\\run_production.py
     python scripts\\run_production.py --host 0.0.0.0 --port 8080
 
 Environment variables (flags win when both are given):
     HOST             bind address            (default 127.0.0.1 — local only)
-    PORT             TCP port                (default 5000)
+    PORT             TCP port                (default 5027)
     WAITRESS_THREADS worker threads          (default 4)
     SESSION_COOKIE_SECURE=1  set this ONLY when the site is served over HTTPS
                              (behind a TLS proxy), otherwise login cookies are
@@ -51,7 +51,7 @@ def _env_int(name, default, minimum=1):
 def main():
     parser = argparse.ArgumentParser(description="Serve the CPSC Inventory app with Waitress.")
     parser.add_argument("--host", default=os.environ.get("HOST") or "127.0.0.1")
-    parser.add_argument("--port", type=int, default=_env_int("PORT", 5000))
+    parser.add_argument("--port", type=int, default=_env_int("PORT", 5027))
     parser.add_argument("--threads", type=int,
                         default=_env_int("WAITRESS_THREADS", 4))
     args = parser.parse_args()

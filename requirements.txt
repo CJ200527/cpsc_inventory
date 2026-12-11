@@ -1,0 +1,14 @@
+# Runtime libraries — `Setup CPSC Inventory.bat` installs these automatically.
+#
+# Minimum versions only, on purpose: pip then resolves each package for the
+# Python that is actually installed, so one file works on 3.8 through the
+# newest release (tested on 3.12 / 3.14 / 3.15). Do not pin exact versions.
+flask>=2.3
+mysql-connector-python>=8.0.33
+openpyxl>=3.1
+Pillow>=9.5
+waitress>=3.0
+
+# Packaging only (the developer machine that BUILDES the .exe needs it; a
+# staff/office machine that only RUNS the app never uses it).
+# pyinstaller>=6.15

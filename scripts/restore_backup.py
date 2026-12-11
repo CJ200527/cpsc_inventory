@@ -8,8 +8,9 @@ over, so nobody has to learn it during an emergency.
     python scripts\\restore_backup.py --latest --yes
 
 Rules it enforces:
-  * the app server must be STOPPED (port 5000 free) — restoring under a live
-    server would let clients write into a half-restored database,
+  * the app server must be STOPPED (the launcher's port, default 5027, free) —
+    restoring under a live server would let clients write into a half-restored
+    database,
   * a safety dump of the CURRENT data is taken before anything is overwritten
     (skipped only if the database is unreachable, which is the usual reason to
     restore at all),
@@ -22,6 +23,7 @@ single schema. mysql.exe is fed the file on stdin, so no shell redirection is
 needed.
 """
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -37,8 +39,15 @@ if PROJECT_ROOT not in sys.path:
 
 from core.db import get_db_settings  # noqa: E402
 
+if getattr(sys, "frozen", False):
+    STATE_DIR = os.path.dirname(os.path.abspath(sys.executable))
+else:
+    STATE_DIR = PROJECT_ROOT
+
 MYSQL_BIN_DIR = r"C:\xampp\mysql\bin"
-BACKUP_DIR = os.path.join(PROJECT_ROOT, "backups", "db")
+BACKUP_DIR = os.path.join(STATE_DIR, "backups", "db")
+CONFIG_PATH = os.path.join(STATE_DIR, "instance", "launcher_config.json")
+DEFAULT_PORT = 5027
 STAMP_RE = re.compile(r"_(\d{8}_\d{6})\.sql$")
 KEY_TABLES = ("users", "products", "purchase_requests", "delivery", "iar",
               "withdraw", "return", "stock_movements")
@@ -48,8 +57,22 @@ def say(message):
     print(message, flush=True)
 
 
-def port_answers(host="127.0.0.1", port=5000, timeout=0.5):
+def configured_port():
+    try:
+        with open(CONFIG_PATH, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+        port = int(data.get("port") or DEFAULT_PORT)
+        if 1 <= port <= 65535:
+            return port
+    except (OSError, ValueError, TypeError):
+        pass
+    return DEFAULT_PORT
+
+
+def port_answers(host="127.0.0.1", port=None, timeout=0.5):
     import socket
+    if port is None:
+        port = configured_port()
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
         probe.settimeout(timeout)
         return probe.connect_ex((host, port)) == 0
@@ -128,7 +151,7 @@ def run_restore(settings, dump_path):
     tool = mysql_tool("mysql.exe") or mysql_tool("mysql")
     if not tool:
         return False, "mysql.exe not found (looked in C:\\xampp\\mysql\\bin and PATH)."
-    args = [tool, "--host=" + settings["host"], "--port=3306",
+    args = [tool, "--host=" + settings["host"], "--port=" + str(settings["port"]),
             "--user=" + settings["user"], "--default-character-set=utf8mb4"]
     say(f"[restore] feeding {os.path.basename(dump_path)} into MySQL ...")
     try:
@@ -192,8 +215,9 @@ def main():
     parser.add_argument("--yes", action="store_true", help="skip the RESTORE confirmation")
     args = parser.parse_args()
 
-    if port_answers():
-        say("[restore] REFUSED - the app is still running on port 5000.")
+    active_port = configured_port()
+    if port_answers(port=active_port):
+        say(f"[restore] REFUSED - the app is still running on port {active_port}.")
         say("[restore] Close the CPSC Inventory window (Ctrl+C), then run this again.")
         return 1
 

@@ -3,9 +3,13 @@ Provides get_db_connection(): connects to Production_Inventory_db via mysql-conn
 Auto-creates DB if missing (1049). Used by all crud_* modules.
 
 Credentials resolve in this order (first hit wins):
-  1. environment variables  DB_HOST / DB_USER / DB_PASSWORD / DB_NAME
+  1. environment variables  DB_HOST / DB_PORT / DB_USER / DB_PASSWORD / DB_NAME
   2. instance/db_config.json (written by tools/db/SETUP_APP_DB_USER.py, gitignored)
-  3. XAMPP defaults         localhost / root / no password
+  3. XAMPP defaults         localhost:3306 / root / no password
+
+DB_PORT exists so a PRIVATE portable MariaDB (its own datadir, port 3307)
+can run beside an existing XAMPP without touching it - the shared lab case
+where another student's MySQL already owns 3306.
 
 This system runs offline on an office LAN, so it deliberately uses XAMPP's
 default root account (step 3) with NO db_config.json on disk. A lost grant
@@ -39,6 +43,7 @@ CONFIG_PATH = os.path.join(PROJECT_ROOT, "instance", "db_config.json")
 # `python tools/db/SETUP_APP_DB_USER.py` (it writes instance/db_config.json).
 DEFAULT_DB = {
     "host": "localhost",
+    "port": 3306,
     "user": "root",
     "password": "",
     "database": "production_inventory_db",
@@ -84,10 +89,24 @@ def _password_setting():
     return DEFAULT_DB["password"]
 
 
+def _int_setting(env_name, key, default):
+    raw = (os.environ.get(env_name) or "").strip()
+    if not raw:
+        raw = str(_FILE_CONFIG.get(key) or "").strip()
+    if not raw:
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        print(f"[db] ignoring non-numeric {env_name}/{key}: {raw!r}")
+        return default
+
+
 def get_db_settings():
     """The exact connection kwargs in effect — handy for a startup banner or tests."""
     return {
         "host": _text_setting("DB_HOST", "host", DEFAULT_DB["host"]),
+        "port": _int_setting("DB_PORT", "port", DEFAULT_DB["port"]),
         "user": _text_setting("DB_USER", "user", DEFAULT_DB["user"]),
         "password": _password_setting(),
         "database": _text_setting("DB_NAME", "database", DEFAULT_DB["database"]),
@@ -120,7 +139,30 @@ def get_db_connection():
         if err.errno == 1049:
             _create_database_if_missing(get_db_settings())
             return _direct_connection()
+        if err.errno in _LOST_CONNECTION_ERRNOS:
+            # MySQL was restarted under us; every pooled socket is dead.
+            # Rebuild from scratch so only this one request pays the cost.
+            print(f"[db] pooled connection was dead ({err}); reconnecting")
+            reset_pool()
+            return _direct_connection()
         raise
+
+
+# 2006 "server has gone away", 2013 "lost connection", 2055 lost connection
+# during a query: the server disappeared, not a credentials/permission fault.
+_LOST_CONNECTION_ERRNOS = (2006, 2013, 2055)
+
+
+def reset_pool():
+    """Drop the shared pool so the next request reconnects from scratch.
+
+    Called after MySQL went away (the launcher watchdog and the reconnect
+    path above): parked pooled sockets point at a dead server, and each would
+    otherwise cost one failed request to discover.
+    """
+    global _POOL
+    with _POOL_LOCK:
+        _POOL = None
 
 
 _POOL = None
@@ -170,7 +212,8 @@ def _create_database_if_missing(settings):
     """
     try:
         tmp = mysql.connector.connect(
-            host=settings["host"], user=settings["user"], password=settings["password"]
+            host=settings["host"], port=settings["port"],
+            user=settings["user"], password=settings["password"],
         )
         cur = tmp.cursor()
         cur.execute(f"CREATE DATABASE IF NOT EXISTS `{settings['database']}`")
