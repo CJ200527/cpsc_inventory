@@ -84,6 +84,54 @@ TOKEN_PATH = os.path.join(INSTANCE_DIR, "launcher.token")
 PID_PATH = os.path.join(INSTANCE_DIR, "launcher.pid")
 MYSQL_MARKER = os.path.join(INSTANCE_DIR, "mysql_started_by_cpsc")
 
+
+# --------------------------------------------------------------------------
+# Installed-bundle detection (CPSC Inventory Setup.exe)
+# --------------------------------------------------------------------------
+# The installer drops deploy.ini next to App.py:
+#     [deploy]
+#     engine = sqlite
+#     db_path = C:\ProgramData\CPSC Inventory\data\cpsc.db
+# The engine switch must reach the environment before core.db (and App.py)
+# is first imported, which is why this runs at module import, not in main().
+DEPLOY_INI = os.path.join(BASE_DIR, "deploy.ini")
+
+
+def _apply_deploy_file():
+    try:
+        if not os.path.exists(DEPLOY_INI):
+            return
+        import configparser
+        # Bytes, not text: the installer (and Notepad) can leave this file in
+        # the ANSI code page, which a strict UTF-8 read would reject - and a
+        # rejected deploy.ini silently falls back to MySQL mode.
+        with open(DEPLOY_INI, "rb") as fh:
+            raw = fh.read()
+        if raw.startswith(b"\xef\xbb\xbf"):
+            raw = raw[3:]
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            text = raw.decode("latin-1")
+        parser = configparser.ConfigParser()
+        parser.read_string(text)
+        engine = (parser.get("deploy", "engine", fallback="") or "").strip().lower()
+        db_path = (parser.get("deploy", "db_path", fallback="") or "").strip()
+        if engine:
+            os.environ.setdefault("DB_ENGINE", engine)
+        if db_path:
+            os.environ.setdefault("DB_PATH", db_path)
+    except Exception:
+        pass
+
+
+_apply_deploy_file()
+
+
+def _sqlite_mode():
+    return (os.environ.get("DB_ENGINE") or "").strip().lower() in ("sqlite", "sqlite3")
+
+
 for _path in (BASE_DIR, SCRIPTS_DIR):
     if _path not in sys.path:
         sys.path.insert(0, _path)
@@ -379,13 +427,14 @@ def _run_tool(relative_path):
 
 
 def ensure_database(cfg, status):
-    """Make sure MySQL answers before App.py's import-time setup runs.
+    """Make sure the database answers before App.py's import-time setup runs.
 
-    Order: probe -> already fine? done.  Cannot reach MySQL AND nothing is
-    running AND the host is local AND we are allowed to manage MySQL ->
-    start it via XAMPP's own script (marker written first).  Anything else
-    (bad credentials, damaged grants, a remote host) is reported as-is and
-    never papered over by starting servers.
+    SQLite (installed bundle): the probe opens the database file; there is no
+    server to start. MySQL (office kit): probe -> already fine? done.  Cannot
+    reach MySQL AND nothing is running AND the host is local AND we are
+    allowed to manage MySQL -> start it via XAMPP's own script (marker
+    written first).  Anything else (bad credentials, damaged grants, a remote
+    host) is reported as-is and never papered over by starting servers.
     """
     from core.db import check_connection
 
@@ -395,6 +444,8 @@ def ensure_database(cfg, status):
 
     log.warning("database probe failed: %s", message)
 
+    if _sqlite_mode():
+        return False, message
     if str(cfg.get("manage_mysql")).lower() != "auto" or not _db_is_local():
         return False, message
     if "Cannot reach MySQL" not in message:
@@ -439,10 +490,11 @@ def ensure_database(cfg, status):
 # --------------------------------------------------------------------------
 
 def _needs_startup_dump(hours=24):
+    suffix = ".db" if _sqlite_mode() else ".sql"
     newest = 0.0
     try:
         for entry in os.scandir(BACKUP_ROOT):
-            if entry.is_file() and entry.name.lower().endswith(".sql"):
+            if entry.is_file() and entry.name.lower().endswith(suffix):
                 newest = max(newest, entry.stat().st_mtime)
     except OSError:
         return True
@@ -455,8 +507,51 @@ def _backup_module():
     return backup_db
 
 
+def _sqlite_backup(quiet=True):
+    """Copy the database file into backups/db with SQLite's own backup API.
+
+    Using the API (not a file copy) captures a consistent snapshot even while
+    Waitress threads are writing; keep the newest 10 snapshots.
+    """
+    import sqlite3
+
+    from core.db import get_db_settings
+
+    source = (get_db_settings() or {}).get("db_path") or ""
+    if not source or not os.path.exists(source):
+        raise RuntimeError("database file not found: %s" % source)
+    os.makedirs(BACKUP_ROOT, exist_ok=True)
+    dest = os.path.join(BACKUP_ROOT, "cpsc-%s.db" % time.strftime("%Y%m%d-%H%M%S"))
+    src = sqlite3.connect(source, timeout=30)
+    try:
+        dst = sqlite3.connect(dest)
+        try:
+            with dst:
+                src.backup(dst)
+        finally:
+            dst.close()
+    finally:
+        src.close()
+    snapshots = sorted(
+        (entry for entry in os.scandir(BACKUP_ROOT)
+         if entry.is_file() and entry.name.lower().startswith("cpsc-")
+         and entry.name.lower().endswith(".db")),
+        key=lambda entry: entry.stat().st_mtime, reverse=True)
+    for stale in snapshots[10:]:
+        try:
+            os.remove(stale.path)
+        except OSError:
+            pass
+    if not quiet:
+        print("[launcher] database backup written: %s" % dest)
+    return dest
+
+
 def run_backup(quiet=True):
     try:
+        if _sqlite_mode():
+            _sqlite_backup(quiet=quiet)
+            return True
         module = _backup_module()
         module.backup(quiet=quiet)
         return True
@@ -665,7 +760,7 @@ class _Session(object):
         from core.db import check_connection, reset_pool
 
         can_manage = (str(self.cfg.get("manage_mysql")).lower() == "auto"
-                      and _db_is_local())
+                      and not _sqlite_mode() and _db_is_local())
         was_up = True  # the launcher proved the database before serving
         last_attempt = 0.0
         while not self.event.wait(DB_WATCH_INTERVAL):
@@ -684,7 +779,10 @@ class _Session(object):
                 self._set_db_flag(True)
                 log.warning("database went offline: %s", message)
             if not can_manage:
-                self._post_status("Database offline - waiting for MySQL ...")
+                if _sqlite_mode():
+                    self._post_status("Database unavailable - check the data file ...")
+                else:
+                    self._post_status("Database offline - waiting for MySQL ...")
                 continue
             if time.monotonic() - last_attempt < DB_RESTART_RETRY:
                 continue
@@ -1106,6 +1204,8 @@ class _Splash(object):
         self.canvas.pack()
         self._item = self.canvas.create_image(0, 0, anchor="nw")
         self.photo = None
+        self._alpha_cache = {}
+        self._frame_no = 0
         self._prep()
         self._start = time.time()
         self._chimed = False
@@ -1143,8 +1243,26 @@ class _Splash(object):
         halo_r = self._S(160) * ss
         self.halo = _radial_glow(halo_r * 2, pal["halo"], pal["halo_peak"])
         self.halo_r = halo_r
+        # Full-strength halo baked into a copy of the background: once the
+        # reveal finishes, every frame starts from this plate instead of
+        # resampling and compositing the halo again.
+        halo_final = self.halo.resize((halo_r * 2, halo_r * 2), Image.BILINEAR)
+        self.bg_haloed = self.bg.copy()
+        self.bg_haloed.alpha_composite(
+            halo_final, (self.cx2 - halo_r, self.cy2 - halo_r))
+        # Reveal fades the settled halo in; pre-masked opacity steps keep the
+        # reveal window as cheap as the rest of the timeline.
+        self.halo_steps = []
+        for i in range(8):
+            q = i / 7.0
+            step = halo_final.copy()
+            step.putalpha(step.getchannel("A").point(
+                lambda v: int(v * q)))
+            self.halo_steps.append(step)
 
-        # Medallion at its largest animated size.
+        # Medallion at its largest animated size, plus every reveal size
+        # pre-resampled. Resampling per frame was the main source of the
+        # splash stutter; the reveal now just picks a ready image.
         self.med_base = None
         path = os.path.join(BASE_DIR, "static", "img", "splash_logo.png")
         if os.path.exists(path):
@@ -1154,29 +1272,66 @@ class _Splash(object):
                 self.med_base = img.resize((side, side), Image.LANCZOS)
             except Exception:
                 self.med_base = None
+        self.med_cache = []
+        self.med_by_side = {}
+        if self.med_base is not None:
+            base_w = self.med_base.width
+            for i in range(27):
+                m_side = max(2, int(round(base_w * (0.55 + 0.02 * i))))
+                if m_side in self.med_by_side:
+                    continue
+                med = self.med_base.resize((m_side, m_side), Image.LANCZOS)
+                self.med_cache.append((m_side, med))
+                self.med_by_side[m_side] = med
 
         self.f_name = self._font(("seguisb.ttf", "segoeuib.ttf", "segoeui.ttf"), 14.5)
         self.f_sub = self._font(("segoeuib.ttf", "segoeui.ttf"), 8.5)
         self.f_cap = self._font(("segoeuib.ttf", "segoeui.ttf"), 7.5)
 
-        self.name_layer = self._text_layer(
+        self.name_layer = self._crop_layer(self._text_layer(
             "CPSC PRODUCTION OFFICE INVENTORY", self.f_name, pal["name"],
-            self._S(268) * ss, self._S(0.6) * ss)
-        self.sub_layer = self._text_layer(
+            self._S(268) * ss, self._S(0.6) * ss))
+        sub_raw = self._text_layer(
             "ADMIN LAUNCHER", self.f_sub,
             pal["sub"], self._S(299) * ss, self._S(3.4) * ss)
-        self.cap_layer = self._text_layer(
+        cap_raw = self._text_layer(
             "STARTING THE ADMIN LAUNCHER", self.f_cap,
             pal["cap"], self._S(372) * ss, self._S(2.2) * ss, alpha=1.0)
 
         # Divider above the role line, baked into the sub layer.
-        d = ImageDraw.Draw(self.sub_layer)
+        d = ImageDraw.Draw(sub_raw)
         cx = self.cx2
         half = self._S(26) * ss
         d.line([(cx - half, self._S(287) * ss),
                 (cx + half, self._S(287) * ss)],
                fill=pal["divider"],
                width=max(1, self._S(1.3) * ss))
+        self.sub_layer = self._crop_layer(sub_raw)
+        self.cap_layer = self._crop_layer(cap_raw)
+
+        # The sheen band is a white gradient clipped to the medallion circle,
+        # built once here; each frame only moves the ready image across.
+        self.sheen = None
+        if self.med_base is not None:
+            side = self.med_base.width
+            band_w = max(4, int(self._S(46) * ss))
+            stripe = Image.new("L", (band_w, side), 0)
+            sd = ImageDraw.Draw(stripe)
+            for sx in range(band_w):
+                k = sx / float(max(1, band_w - 1))
+                sd.line([(sx, 0), (sx, side - 1)],
+                        fill=int(120 * (1.0 - abs(k * 2 - 1))))
+            wide = side * 2 + band_w
+            padded = Image.new("L", (wide, side), 0)
+            padded.paste(stripe, (side, 0))
+            mask = Image.new("L", (wide, side), 0)
+            ImageDraw.Draw(mask).ellipse(
+                [side, 0, side + side - 1, side - 1], fill=255)
+            padded = Image.composite(padded, Image.new("L", (wide, side), 0),
+                                     mask)
+            band = Image.new("RGBA", (wide, side), (255, 255, 255, 0))
+            band.putalpha(padded)
+            self.sheen = (band, side, band_w)
 
     def _font(self, names, points):
         px = max(8, int(round(points * self.dpi / 72.0)) * self.SS)
@@ -1202,21 +1357,53 @@ class _Splash(object):
             x += cw + spacing
         return layer
 
+    def _crop_layer(self, layer):
+        bbox = layer.getbbox()
+        if bbox is None:
+            return {"img": None, "xy": (0, 0)}
+        return {"img": layer.crop(bbox), "xy": (bbox[0], bbox[1])}
+
+    def _med_for(self, scale):
+        target = self.med_base.width * scale
+        best = self.med_cache[0]
+        for entry in self.med_cache:
+            if abs(entry[0] - target) < abs(best[0] - target):
+                best = entry
+        return best[1]
+
     def _paste_alpha(self, img, layer, opacity, dy=0):
         if opacity <= 0.004:
             return
-        if opacity >= 0.996 and not dy:
-            img.alpha_composite(layer)
+        lyr = layer["img"]
+        if lyr is None:
             return
-        copy = layer.copy()
-        alpha = copy.getchannel("A")
-        copy.putalpha(alpha.point(lambda v: int(v * min(1.0, opacity))))
-        img.alpha_composite(copy, (0, int(dy)))
+        x0, y0 = layer["xy"]
+        dest = (x0, int(y0 + dy))
+        if opacity >= 0.996:
+            img.alpha_composite(lyr, dest)
+            return
+        # Quantised alpha variants are cached; the layers never change, so
+        # each frame costs one small composite instead of a full-frame
+        # point() pass.
+        q = int(opacity * 48) / 48.0
+        if q <= 0.0:
+            return
+        key = (id(lyr), q)
+        cached = self._alpha_cache.get(key)
+        if cached is None:
+            cached = lyr.copy()
+            cached.putalpha(cached.getchannel("A").point(
+                lambda v: int(v * q)))
+            if len(self._alpha_cache) > 160:
+                self._alpha_cache.clear()
+            self._alpha_cache[key] = cached
+        img.alpha_composite(cached, dest)
 
     def _frame(self, t):
         Image, ImageDraw = self.Image, self.ImageDraw
         ss = self.SS
-        img = self.bg.copy()
+        halo_settled = self.bg_haloed is not None and t >= 1650
+        img = (self.bg_haloed if halo_settled else self.bg).copy()
         d = ImageDraw.Draw(img)
         cx, cy = self.cx2, self.cy2
         speed_scale = ss
@@ -1280,45 +1467,35 @@ class _Splash(object):
 
         # Medallion reveal with a soft halo and a slight overshoot.
         reveal = seg(1200, 1650)
-        if reveal > 0.0:
-            hr = int(self.halo_r * (0.7 + 0.3 * ease_out(reveal)))
-            halo = self.halo.resize((hr * 2, hr * 2), Image.LANCZOS)
-            alpha = halo.getchannel("A").point(
-                lambda v: int(v * min(1.0, reveal * 1.4)))
-            halo.putalpha(alpha)
-            img.alpha_composite(halo, (cx - hr, cy - hr))
+        if reveal > 0.0 and not halo_settled:
+            alpha = min(1.0, reveal * 1.4)
+            img.alpha_composite(
+                self.halo_steps[int(round(alpha * 7))],
+                (cx - self.halo_r, cy - self.halo_r))
 
+        if reveal > 0.0:
             if self.med_base is not None:
                 scale = 0.55 + 0.45 * ease_back(reveal)
-                side = max(2, int(self.med_base.width * scale))
-                med = self.med_base.resize((side, side), Image.LANCZOS)
                 op = min(1.0, seg(1200, 1360))
                 if op < 0.996:
-                    a = med.getchannel("A").point(lambda v: int(v * op))
-                    med.putalpha(a)
-                img.alpha_composite(med, (cx - side // 2, cy - side // 2))
+                    med = self._med_for(scale).copy()
+                    med.putalpha(med.getchannel("A").point(
+                        lambda v: int(v * op)))
+                    img.alpha_composite(med, (cx - med.width // 2,
+                                              cy - med.height // 2))
+                else:
+                    med = self._med_for(scale)
+                    img.alpha_composite(med, (cx - med.width // 2,
+                                              cy - med.height // 2))
 
                 # Sheen sweep across the medallion.
                 sheen = seg(2250, 2750)
-                if 0.0 < sheen < 1.0:
-                    band_w = max(4, int(self._S(46) * ss))
-                    bx = -band_w + int((side + band_w * 2) * sheen)
-                    alpha = Image.new("L", (side, side), 0)
-                    ad = ImageDraw.Draw(alpha)
-                    for sx in range(band_w):
-                        x = bx + sx
-                        if 0 <= x < side:
-                            k = sx / float(max(1, band_w - 1))
-                            ad.line([(x, 0), (x, side - 1)],
-                                    fill=int(120 * (1.0 - abs(k * 2 - 1))))
-                    mask = Image.new("L", (side, side), 0)
-                    ImageDraw.Draw(mask).ellipse(
-                        [0, 0, side - 1, side - 1], fill=255)
-                    alpha = Image.composite(alpha, Image.new("L", (side, side), 0),
-                                            mask)
-                    band = Image.new("RGBA", (side, side), (255, 255, 255, 0))
-                    band.putalpha(alpha)
-                    img.alpha_composite(band, (cx - side // 2, cy - side // 2))
+                if 0.0 < sheen < 1.0 and self.sheen is not None:
+                    band, full_side, band_w = self.sheen
+                    bx = -band_w + int((full_side + band_w * 2) * sheen)
+                    img.alpha_composite(
+                        band, (cx - full_side // 2 + bx - full_side,
+                               cy - full_side // 2))
 
         # Name, role line and loader caption.
         name_in = seg(1650, 2080)
@@ -1339,7 +1516,9 @@ class _Splash(object):
         if black > 0:
             d.rectangle([0, 0, self.w2, self.h2],
                         fill=self.pal["fade"] + (int(255 * black),))
-        return img.resize((self.w, self.h), Image.LANCZOS)
+        # BOX is an exact 2:1 area average - the same anti-aliased result as
+        # the supersample, at a fraction of LANCZOS's per-frame cost.
+        return img.resize((self.w, self.h), Image.BOX)
 
     def _tick(self):
         t = int((time.time() - self._start) * 1000)
@@ -1359,7 +1538,12 @@ class _Splash(object):
             self.canvas.itemconfigure(self._item, image=self.photo)
         except Exception:
             pass
-        self.root.after(20, self._tick)
+        # Absolute schedule: lateness never accumulates, so the timeline runs
+        # at 60 fps instead of stuttering as Tk's timer drifts.
+        self._frame_no += 1
+        due = self._frame_no * 16
+        delay = int(due - (time.time() - self._start) * 1000)
+        self.root.after(max(1, delay), self._tick)
 
 
 def _run_splash(theme="dark"):
@@ -2026,6 +2210,9 @@ class _Window(object):
     def _mysql_notice(self):
         # One honest line for the close dialog: say whether MySQL is ours to
         # stop, because other systems on this PC may share that MySQL.
+        if _sqlite_mode():
+            return ("This installation keeps its database in a single file "
+                    "on this PC; it is kept when the system stops.")
         try:
             manage = str(
                 self.session.cfg.get("manage_mysql") or "").lower() == "auto"
@@ -2332,8 +2519,10 @@ def main(argv=None):
         logging.basicConfig(level=logging.INFO)
 
     missing = []
-    for module, package in (("flask", "flask"), ("waitress", "waitress"),
-                            ("mysql.connector", "mysql-connector-python")):
+    required = [("flask", "flask"), ("waitress", "waitress")]
+    if not _sqlite_mode():
+        required.append(("mysql.connector", "mysql-connector-python"))
+    for module, package in required:
         try:
             __import__(module)
         except Exception:

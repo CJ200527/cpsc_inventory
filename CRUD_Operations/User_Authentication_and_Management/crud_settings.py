@@ -189,15 +189,26 @@ def get_setting(key, default=None):
 
 def save_settings(settings_dict):
     """Upsert key/value pairs; returns True on success, False on error."""
+    # SQLite (bundled installer) spells the upsert ON CONFLICT and takes the
+    # new value once, not twice like MySQL's ON DUPLICATE KEY UPDATE.
+    import os
+    sqlite_engine = (os.environ.get("DB_ENGINE") or "").strip().lower() in ("sqlite", "sqlite3")
     conn = None; cur = None
     try:
         conn = get_db_connection(); cur = conn.cursor()
         for k, v in settings_dict.items():
-            cur.execute("""
-                INSERT INTO admin_settings (setting_key, setting_value)
-                VALUES (%s, %s)
-                ON DUPLICATE KEY UPDATE setting_value=%s
-            """, (k, str(v), str(v)))
+            if sqlite_engine:
+                cur.execute("""
+                    INSERT INTO admin_settings (setting_key, setting_value)
+                    VALUES (%s, %s)
+                    ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value
+                """, (k, str(v)))
+            else:
+                cur.execute("""
+                    INSERT INTO admin_settings (setting_key, setting_value)
+                    VALUES (%s, %s)
+                    ON DUPLICATE KEY UPDATE setting_value=%s
+                """, (k, str(v), str(v)))
         conn.commit()
         return True
     except Exception as e:

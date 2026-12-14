@@ -20,3 +20,13 @@ static/uploads/avatars/*
 
 # Rotating runtime logs (logs/app.log*) - operational output, never committed.
 logs/
+
+# Installer build output: downloaded runtime and compiled Setup.exe.
+# Rebuild with installer/build_bundle.py + ISCC, never commit the binaries.
+installer/build/
+installer/dl/
+installer/Output/
+
+# Staff launcher binaries staged for installer/cpsc_staff_setup.iss.
+# Rebuild from the staff launcher source with the in-box csc compiler.
+installer/staff/dist/

@@ -324,7 +324,8 @@ def create_purchase_request(user_id, items_list, fund_source="Fund 05", date_req
                     import mysql.connector as _mc
                     is_dup = isinstance(ierr, _mc.errors.IntegrityError) and getattr(ierr, "errno", 0) in (1062,)
                 except Exception:
-                    is_dup = "duplicate" in str(ierr).lower()
+                    _msg = str(ierr).lower()
+                    is_dup = "duplicate" in _msg or "unique" in _msg
                 if not is_dup or _attempt >= 2:
                     raise
                 try:

@@ -74,7 +74,19 @@ from datetime import datetime, date, timedelta
 from urllib.parse import urlsplit
 
 # --- Third-Party Imports ---
-import mysql.connector
+# The bundled installer runs on SQLite and does not ship mysql-connector.
+# The name is still needed for `except mysql.connector.Error` blocks, so a
+# stand-in exception class keeps those clauses valid on that build.
+try:
+    import mysql.connector
+except ImportError:
+    import types as _types
+
+    class _MissingMySQLDriver(Exception):
+        pass
+
+    mysql = _types.SimpleNamespace(
+        connector=_types.SimpleNamespace(Error=_MissingMySQLDriver))
 from flask import Flask, render_template, request, redirect, url_for, session, flash, send_file, jsonify, abort, Response, make_response  # Flask = micro-framework, Jinja2 templating, session
 from jinja2 import TemplateNotFound
 

@@ -83,9 +83,10 @@ if errorlevel 1 (
 
 echo.
 echo Setup is complete.
-echo Use the "CPSC Production Office Inventory" shortcut on the desktop to
-echo start the system. When it is already running, the same shortcut opens
-echo the dashboard again. To stop, use the Stop ^& Exit button in the app window.
+echo Use the "CPSC Production Office Inventory System (Admin)" shortcut on
+echo the desktop to start the system. When it is already running, the same
+echo shortcut opens the dashboard again. To stop, use the Stop ^& Exit button
+echo in the app window.
 echo.
 pause
 exit /b 0

@@ -224,27 +224,30 @@ With the project already at `C:\CPSC`, double-click
 **`Guides and Launchers\Create Desktop Shortcut.bat`** once. It places **one**
 icon on the Desktop:
 
-- **CPSC Production Office Inventory** — the CPSC seal on a navy-blue tile.
+- **CPSC Production Office Inventory System (Admin)** — the CPSC seal on a
+  navy-blue tile.
   Double-click it to start everything. The shortcut runs the launcher
   directly with `pythonw`, so no command window can ever appear, not even
-  for a moment. (If an old separate "Stop" icon from an earlier build
-  exists, this same `.bat` removes it — stopping now lives inside the app
-  window.)
+  for a moment. (If an old separate "Stop" icon or an icon with the older
+  shorter name from an earlier build exists, this same `.bat` removes it —
+  stopping now lives inside the app window.)
 
 The shortcut always points at wherever the project folder actually is, so it
 also works if you installed to a different folder.
 (If the icon is not on the Desktop yet — or was deleted — run that `.bat`
 again; it simply recreates it.)
 
-The same run also lists **CPSC Production Office Inventory** in
-**Control Panel → Programs and Features** (and Settings → Apps). That entry
+The same run also lists **CPSC Production Office Inventory System (Admin)**
+in **Control Panel → Programs and Features** (and Settings → Apps). That entry
 has a working **Uninstall** button, and it is deliberately harmless: it
 removes only the Desktop icon and the listing — the app folder, the database
 and your data stay exactly where they are. Re-running the `.bat` restores
-both the icon and the listing any time.
+both the icon and the listing any time. The staff launcher has its own
+matching entry — **(Staff)** — created the same way on each staff PC
+(step 14).
 
 **Step 13 — first run and acceptance test.**
-1. Double-click **CPSC Production Office Inventory** on the Desktop. The
+1. Double-click **CPSC Production Office Inventory System (Admin)** on the Desktop. The
    splash plays (seal + chime + system name), then the **CPSC app window**
    appears (no black console, nothing flashing in the taskbar). It shows:
    - a status line with a green dot when the server is ready,
@@ -284,7 +287,17 @@ XAMPP, no server, nothing to start or stop.
 2. Open `server-address.txt` in Notepad. Keep the `#` comment lines; make the
    last line the office PC's address from step 11 — one line, exactly like
    `192.168.1.50:5027` (no `http://`, no `/login`). Save and close.
-3. Double-click **`CPSC Staff Inventory.exe`**. The green splash plays, then
+3. Double-click **`Create Staff Shortcut.bat`** once. It puts
+   **CPSC Production Office Inventory System (Staff)** on that PC's
+   Desktop — the green CPSC seal icon, no `.exe` in the name, pointing at
+   the launcher in this folder. Double-click that shortcut from then on.
+   (Deleted it? Run the `.bat` again; nothing is installed.)
+   The same run also lists it in **Control Panel → Programs and Features**
+   as **(Staff)**; that Uninstall button only removes the shortcut and the
+   listing, never the folder.
+4. Double-click the new **CPSC Production Office Inventory System (Staff)**
+   shortcut. The green
+   splash plays, then
    a window opens with exactly the admin layout and spacing (same size,
    same cards, same divider, same button lengths): green/red dot with
    **ONLINE**/**OFFLINE**, a **DARK / LIGHT** toggle (dark by default), the
@@ -300,12 +313,9 @@ XAMPP, no server, nothing to start or stop.
      hunting for the file.
    - **Close & Exit** (red, like the admin Stop & Exit) closes the window;
      nothing else on this PC is affected.
-4. The first time, Windows may say **"Windows protected your PC"**
+5. The first time, Windows may say **"Windows protected your PC"**
    (SmartScreen, because the file is not digitally signed): click
    **More info → Run anyway**. It will not ask again on that PC.
-5. Optional: right-click the exe → **Send to → Desktop (create shortcut)**, so
-   it sits on the Desktop like any other program. Rename the shortcut
-   "CPSC Inventory".
 
 It only works while the office PC's launcher window is open (step 13). If the
 page does not open, check that first — see §8. When the office PC's address
@@ -324,7 +334,7 @@ The kit holds **three numbered folders**: `1. System Set-up` (installers and
 
 | File | Purpose |
 |---|---|
-| **CPSC Production Office Inventory** (Desktop) | The one-click start icon (CPSC seal on a navy-blue tile — the same tile the running window shows in the taskbar). Created once by `Create Desktop Shortcut.bat`. |
+| **CPSC Production Office Inventory System (Admin)** (Desktop) | The one-click start icon (CPSC seal on a navy-blue tile — the same tile the running window shows in the taskbar). Created once by `Create Desktop Shortcut.bat`. |
 | `Guides and Launchers\Create Desktop Shortcut.bat` | Run once (re-runnable): puts the start icon on the Desktop and lists the app in Control Panel → Programs and Features (points at this folder, wherever it is). Also removes an old leftover "Stop" icon. The listing's Uninstall button only removes the icon and the listing; `tools\shortcut\CreateDesktopShortcut.ps1 -Remove` does the same from a terminal. |
 | `Guides and Launchers\Setup CPSC Inventory.bat` | Run once on a new PC: installs the five Python packages (needs internet once). |
 | `Setup CPSC Inventory.bat` (kit folder 1) | The same file, kept with the installers so the package step can be run before the system folder is copied. |
@@ -340,10 +350,11 @@ The kit holds **three numbered folders**: `1. System Set-up` (installers and
 | `tools\xampp\INSTALL_MYSQL_SERVICE.py` | Registers MySQL as the `CPSCMariaDB` service. |
 | `tools\xampp\start_mysql.py` / `stop_mysql.py` | Clean start / stop of MySQL when it is *not* a service. |
 | `tools\xampp\CHECK_SYSTEM.py` | Read-only health check (MySQL reachable, tables present). |
-| `static\img\cpsc_app.ico` / `cpsc_app_256.png` | The admin icon: the CPSC seal only, on a navy-blue rounded tile. Used by the Desktop shortcut AND by the running window's taskbar button, so they always match. The staff launcher carries its own green seal-only tile, so the two are easy to tell apart. |
+| `static\img\cpsc_app.ico` / `cpsc_app_256.png` | The admin icon: the CPSC seal with its white canvas cut away (transparent, edge-cleaned) and lifted by a shadow + lit top edge, on a navy-blue rounded tile. Used by the Desktop shortcut AND by the running window's taskbar button, so they always match. The staff launcher carries the same seal treatment on a green tile, so the two are easy to tell apart. Rebuilt by `tools\icons\build_app_icons.py`. |
 | `Starter Database\CPSC_Database_Clean_Starter.sql` | The clean database: tables + Admin/Staff accounts, no records (a copy sits beside `App.py`). |
 | `DEPLOYMENT.md` | This runbook (next to `App.py`). |
-| `3. Staff...\CPSC Staff Inventory.exe` | On a staff PC: the launcher window (green splash, admin-identical layout, status + **LOGIN PAGE** card + **SERVER ADDRESS FILE** card + **DARK/LIGHT** toggle + red **Close & Exit**). Copy the folder, nothing else. |
+| `3. Staff...\CPSC Staff Inventory.exe` | On a staff PC: the launcher window (green splash, admin-identical layout, status + **LOGIN PAGE** card + **SERVER ADDRESS FILE** card + **DARK/LIGHT** toggle + red **Close & Exit**). Carries the green seal tile as its own icon. Copy the folder, nothing else. |
+| `3. Staff...\Create Staff Shortcut.bat` | Run once on each staff PC: puts **CPSC Production Office Inventory System (Staff)** (no `.exe` in the name, green seal icon) on that PC's Desktop, and lists it in Control Panel → Programs and Features with a harmless Uninstall. Re-runnable; `CreateStaffShortcut.ps1` does the work. |
 | `3. Staff...\server-address.txt` | The office PC's address the launcher opens (one line, e.g. `192.168.1.50:5027`). Edit it whenever that address changes — the window can open it for you. |
 | `3. Staff...\README.txt` | One-page how-to for the staff PCs. |
 | `3. Staff...\source\CPSC Staff Inventory.cs` | The launcher's C# source plus `staff_app.ico`, `staff_app_256.png`, `splash_logo.png` and `splash_chime.wav` (for rebuilding; not needed on staff PCs). |
@@ -352,12 +363,14 @@ The kit holds **three numbered folders**: `1. System Set-up` (installers and
 
 ## 5. Daily use — the staff card
 
-**Morning:** double-click **CPSC Production Office Inventory** on the Desktop.
+**Morning:** double-click **CPSC Production Office Inventory System (Admin)**
+on the Desktop.
 After a few seconds the **app window** opens with a green status line and two
 address cards; the browser opens the login page. Leave the window open all
 day — it is the server.
 
-**On the staff PCs:** double-click **CPSC Staff Inventory**, check the status
+**On the staff PCs:** double-click **CPSC Production Office Inventory System
+(Staff)**, check the status
 turns green, click the **LOGIN PAGE** card, log in, work. **Close & Exit** (or
 just closing the browser) is all it takes — nothing on that PC needs stopping.
 If the status is red, the office PC's window is not open yet.
@@ -400,7 +413,7 @@ MySQL the clean way.
    refuses to run while the app is still answering.
 3. Pick a number (or `--latest`), read what it will do, type `RESTORE`.
 4. It saves a safety dump of the current data first, then restores.
-5. Start again with **CPSC Inventory**.
+5. Start again with **CPSC Production Office Inventory System (Admin)**.
 
 **Rehearse this once** during acceptance (after hours, with the office PC
 otherwise idle): run the restore with the newest backup. The data is identical,
@@ -448,7 +461,7 @@ protection.
 | Staff window: red dot + **OFFLINE**, **"Server not reachable - check the Admin PC."** | The office PC is off, its app window is not running, the firewall blocks port 5027, or the address in `server-address.txt` is wrong. | Check those four in order (§3 steps 10, 13, 14). The **LOGIN PAGE** card still opens the browser so you can retry once the server answers; the **SERVER ADDRESS FILE** card fixes the address. |
 | Staff PC: **"Windows protected your PC"** when double-clicking the launcher | SmartScreen: the exe is not digitally signed. Harmless on the office LAN. | Click **More info → Run anyway** (§3 step 14). |
 | Launcher window prints `MySQL did not start` | Service and standalone both down. | Read `C:\xampp\mysql\data\mysql_error.log` (last lines name the real reason). Start via the service; only use the XAMPP panel if the service is not installed. |
-| App window closed by accident | The web server stopped; MySQL keeps running. | Double-click **CPSC Inventory** again. Staff see the page come back. |
+| App window closed by accident | The web server stopped; MySQL keeps running. | Double-click **CPSC Production Office Inventory System (Admin)** again. Staff see the page come back. |
 | The Stop & Exit dialog says MySQL "will stop too" and another system on this PC uses MySQL | The launcher started MySQL, so it owns it. | If another system needs MySQL, start MySQL yourself (XAMPP Control Panel / its own service) **before** starting CPSC Inventory; the dialog will then say MySQL "stays on". |
 
 ---

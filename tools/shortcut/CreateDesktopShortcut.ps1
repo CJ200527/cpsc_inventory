@@ -1,6 +1,6 @@
 param(
     [string]$ProjectRoot = "",
-    [string]$ShortcutName = "CPSC Production Office Inventory",
+    [string]$ShortcutName = "CPSC Production Office Inventory System (Admin)",
     [string]$StopShortcutName = "Stop CPSC Production Office Inventory",
     [switch]$Remove
 )
@@ -35,9 +35,10 @@ if ([string]::IsNullOrWhiteSpace($desktop) -or -not (Test-Path $desktop)) {
 
 $lnkPath = Join-Path $desktop ($ShortcutName + ".lnk")
 $stopLnkPath = Join-Path $desktop ($StopShortcutName + ".lnk")
+$legacyLnkPath = Join-Path $desktop "CPSC Production Office Inventory.lnk"
 
 if ($Remove) {
-    foreach ($p in @($lnkPath, $stopLnkPath)) {
+    foreach ($p in @($lnkPath, $legacyLnkPath, $stopLnkPath)) {
         if (Test-Path $p) {
             Remove-Item $p -Force
             Write-Host "Removed: $p"
@@ -48,7 +49,7 @@ if ($Remove) {
     $uninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CPSCProductionOfficeInventory"
     if (Test-Path $uninstallKey) {
         Remove-Item $uninstallKey -Force
-        Write-Host "Removed the Control Panel entry (CPSC Production Office Inventory)."
+        Write-Host "Removed the Control Panel entry (CPSC Production Office Inventory System (Admin))."
     } else {
         Write-Host "No Control Panel entry was registered."
     }
@@ -67,6 +68,13 @@ if (-not (Test-Path $launcher)) {
 if (Test-Path $stopLnkPath) {
     Remove-Item $stopLnkPath -Force
     Write-Host "Removed the old Stop shortcut: $stopLnkPath"
+}
+
+# The shortcut used to be called "CPSC Production Office Inventory"; drop
+# that old-named icon so the Desktop holds only the renamed one.
+if ((Test-Path $legacyLnkPath) -and ($legacyLnkPath -ne $lnkPath)) {
+    Remove-Item $legacyLnkPath -Force
+    Write-Host "Removed the old-named shortcut: $legacyLnkPath"
 }
 
 
@@ -101,7 +109,7 @@ function Register-AppInControlPanel($root, $icoPath) {
     }
     $ps1 = Join-Path $PSScriptRoot "CreateDesktopShortcut.ps1"
     $uninstall = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $ps1 + '" -Remove'
-    Set-ItemProperty -Path $uninstallKey -Name DisplayName -Value "CPSC Production Office Inventory"
+    Set-ItemProperty -Path $uninstallKey -Name DisplayName -Value "CPSC Production Office Inventory System (Admin)"
     Set-ItemProperty -Path $uninstallKey -Name DisplayVersion -Value "1.0"
     Set-ItemProperty -Path $uninstallKey -Name Publisher -Value "CPSC"
     Set-ItemProperty -Path $uninstallKey -Name InstallLocation -Value $root
@@ -139,8 +147,9 @@ Register-AppInControlPanel $ProjectRoot $icon
 
 Write-Host ""
 Write-Host "The app now also appears in Control Panel > Programs and Features"
-Write-Host "as ""CPSC Production Office Inventory"" (its Uninstall button only"
-Write-Host "removes the Desktop icon and that listing - the app folder stays)."
+Write-Host "as ""CPSC Production Office Inventory System (Admin)"" (its Uninstall"
+Write-Host "button only removes the Desktop icon and that listing - the app folder"
+Write-Host "stays)."
 Write-Host ""
 Write-Host "Double-click it to start the system. If the system is already"
 Write-Host "running, double-clicking it opens the dashboard again."

@@ -38,7 +38,327 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 
 ---
 
-> **START HERE (2026-12-12, LATE NIGHT - SHORTCUT MAKER FIXED, THE APP IS NOW
+> **START HERE (2026-12-14, EVENING - THE AUTOMATIC STAFF LAUNCHER, THE SMOOTH
+> ADMIN SPLASH, THE CLEAN TREE, AND THE FIRST COMMIT OF THE SQLITE ROUND).**
+> Owner deployed to the school laptop with the admin Setup.exe (success), but
+> never ran the staff launcher - staff still copy the address from the admin
+> window. He asked to finish the staff launcher with NO address prompt during
+> installation ("make it automatic, no issue in detecting the admin ip
+> address"), to fix the admin splash stuttering against the smooth staff
+> splash, to clean the tree, refresh the USB, commit and push, then uninstall
+> and reinstall both apps on this PC.
+> - **Staff launcher v4.1 = automatic discovery.** The source now lives in
+>   the repo at `staff_launcher/CPSC Staff Inventory.cs` (+ splash assets) and
+>   is built by `staff_launcher/build_staff_launcher.bat` with the in-box
+>   csc (`/win32icon:staff_app.ico /resource:splash_logo.png
+>   /resource:splash_chime.wav`) into `installer\staff\dist\` (git-ignored).
+>   `Program.ResolveAddress` order: hand-written `server-address.txt` >
+>   `server-detected.txt` (auto-cache) > built-in default only while the
+>   search runs. New `Discovery` class: re-checks the cached address first,
+>   then sweeps port 5027 across every up IPv4 /24 (own IP first, 64-way
+>   `Parallel.ForEach`, 250 ms connects) and accepts a host only when
+>   `GET /login` contains "CPSC" (`req.Proxy = null` - school Wi-Fi sets a
+>   proxy; `AllowAutoRedirect = false`). Result written to
+>   `server-detected.txt` (comment lines + address); a stale cache is
+>   re-scanned. Started once from `Main` (runs during the 3.2 s splash) and
+>   every 5 s from `RefreshStatus` while unresolved, throttled to one sweep
+>   per 15 s. New UI state "Finding the Admin PC on this network ..." with an
+>   amber SEARCHING chip; the SERVER ADDRESS FILE card now CREATES
+>   server-address.txt (template + current address) before opening Notepad,
+>   so pinning by hand is possible when the Wi-Fi isolates clients. CLI:
+>   `probe host:port` (exit 0/1), `url` (runs discovery synchronously, writes
+>   resolved-url.txt - used for testing). Verified: wrong-marker server
+>   rejected (no detection), right-marker found at 192.168.1.8:5027, cache
+>   re-scan when the server disappears; probe exit codes 0/1 correct.
+> - **Staff setup 1.1 = zero questions.** `cpsc_staff_setup.iss` has no
+>   wizard page and no `[Code]` at all; Next -> Install -> Finish, 2,649,467 B,
+>   md5 `03ea5e93103549088fac18438630a41e`.
+> - **Admin splash smoothness.** `scripts/launcher.py` `_Splash` was
+>   re-rendering everything per frame (measured 29-59 ms/frame at 20 ms
+>   scheduling = 17-28 fps, the reported lag). Now: medallion reveal sizes
+>   pre-resampled at prep (`med_cache`/`_med_for`), text layers cropped to
+>   bbox with quantised alpha cache (`_crop_layer`/`_paste_alpha`), halo baked
+>   into `bg_haloed` once plus 8 pre-masked `halo_steps` for the reveal, sheen
+>   band prebuilt and only moved (`self.sheen`), final 2:1 downscale with
+>   `Image.BOX` instead of LANCZOS, and an absolute 16 ms schedule
+>   (`_frame_no * 16`) so timer drift never accumulates. Measured 12-17
+>   ms/frame (59-77 fps headroom); pixel diff vs the old render is 0.00-0.12
+>   mean except the reveal (0.009% pixels) - visually identical. Keep
+>   `Image.BOX`; it is the 2:1 area average, LANCZOS costs 2.5x more.
+> - **Admin Setup.exe rebuilt** with that launcher: 22,108,406 B, md5
+>   `0bdacdce691d0c0663600d011c764003` (bundle 833 files, 53,955,615 B).
+> - **Tree cleanup:** deleted `installer/build/` (61 MB), `installer/dl/`
+>   (26 MB, re-downloads), `vibe_images/`, `.vscode/`,
+>   `instance/sqlite_test/`, `instance/db_config.json.disabled-2026-12-09`,
+>   all `logs/*` and every `__pycache__`. KEPT deliberately: `backups/db/`
+>   (real-data dumps), the root backup zip (real data, never commit), and
+>   `instance/` runtime files (the launcher recreates them; git-ignored).
+> - **USB D: refreshed** (`D:\CPSC Production Office Inventory System`, four
+>   items, hash-matched): Setup.exe `0bdacdce...`, Staff Setup
+>   `03ea5e93...`, `CPSC Inventory Fresh (Project).zip` (170 files,
+>   2,237,443 B, md5 `da0244444bf97627b46a5687d87a558b`), and the rewritten
+>   `Default Login (Admin and Staff).txt` (1,295 B, md5 `a6d7117d...`) which
+>   now says the staff setup asks nothing and documents the SERVER ADDRESS
+>   FILE fallback. The classmate folder "ANGELO A - ..." on D: is not ours.
+> - ⚠ **A stale pythonw can outlive an uninstall.** A leftover launcher from
+>   the old Program Files install held 5027 during this round (the uninstall
+>   had removed the files while the process kept running). Check
+>   `netstat :5027` before installs/sweep tests and stop the old pythonw.
+> - **Installed and verified on this PC** (fresh, after uninstalling the old
+>   build): TBD - see the commit/verification note below. Status: committed
+>   and pushed this round (see `git log`).
+
+---
+
+> **START HERE (2026-12-14 - THE SELF-CONTAINED SETUP.EXE: BUNDLED PYTHON,
+> SQLITE ENGINE, CLEAN TWO-ACCOUNT SEED, AND THE EXACT CONTROL PANEL NAME).**
+> Owner's campus laptop failed twice (too many installed systems, outdated
+> browsers, XAMPP/MySQL conflicts; even a manual Python + pip install failed).
+> He asked for a normal installation wizard he can hand to the teammate: run
+> `Setup.exe` -> Next -> Install -> Finish, and the app appears on the Desktop,
+> Start Menu and Control Panel. No C: folder copying, **no XAMPP, no MySQL, no
+> Python on the target PC, no commands**. The MySQL/XAMPP office kit stays
+> untouched and is still the official project-folder deliverable; the Setup.exe
+> is the second deliverable. Nothing committed or pushed.
+> - **New deliverables (all under `installer/`, all git-ignored output):**
+>   - `installer/build_bundle.py` — re-runnable builder. Downloads
+>     python-3.14.7-embed-amd64.zip once into `installer/dl/`, unpacks to
+>     `installer/build/CPSC Inventory/python`, rewrites `python314._pth`
+>     (enables `import site`, adds `Lib\site-packages` + `Lib`), pip-installs
+>     host-pinned flask / waitress / pillow / openpyxl with `--target`,
+>     transplants tkinter from `C:\Python314` (Tcl/Tk **9.0**: `_tkinter.pyd`,
+>     `tcl90.dll`, `tcl9tk90.dll`, `zlib1.dll`, `tcl\` dirs, `Lib\tkinter`),
+>     copies App.py / core / CRUD_Operations / Templates / static / scripts
+>     (skips `__pycache__ *.pyc *.log instance logs backups installer dev`),
+>     copies `tools/sqlite/schema_sqlite.sql` into `app\tools\sqlite\`, the
+>     clean seed to `seed\cpsc.db`, writes a placeholder `app\deploy.ini`
+>     (`[deploy] engine = sqlite`), then verifies the bundled interpreter
+>     imports everything (final bundle: 833 files, ~54 MB).
+>   - `installer/cpsc_inventory.iss` — Inno Setup 7 script. `AppId
+>     {2F5ED38E-7C9B-4B6E-9E54-3AD2BC0F71A6}`, `PrivilegesRequired=admin`
+>     (`PrivilegesRequiredOverridesAllowed=commandline` for per-user),
+>     `DefaultDirName={autopf}\CPSC Inventory`, Desktop + Start Menu shortcuts
+>     -> `{app}\python\pythonw.exe "{app}\app\scripts\launcher.py"` with
+>     `cpsc_app.ico`, `[Dirs] users-modify` on `app\instance`, `app\logs`,
+>     `app\backups`, and the DB folder. Build:
+>     `"C:\Program Files\Inno Setup 7\ISCC.exe" installer\cpsc_inventory.iss`
+>     -> `installer/Output/CPSC Inventory Setup.exe`.
+>   - `tools/sqlite/selftest_sqlite.py` — end-to-end verifier on a throwaway
+>     copy of the seed (`instance/sqlite_test/`, `DB_ENGINE=sqlite`): both logins,
+>     sweep of all parameterless GET routes (shared + admin + staff) failing on
+>     5xx or `[...]` SQL-error lines, lowercase-username rejection, full pipeline
+>     (PR -> approval -> DR -> IAR -> stock-in -> withdrawal -> stock-out ->
+>     return write-off), stock maths 10->6 and 2->1, exact stock_movements
+>     ledger, reports/audit/settings, final row counts. Final run: ALL CHECKS
+>     PASSED. Never touches the live MySQL DB.
+> - **Control Panel name (owner's exact instruction):** DisplayName
+>   **`VALDEHUEZA, CJ - CPSC Production Office Inventory System`**, Publisher
+>   `VALDEHUEZA, CJ`, in HKLM (machine-wide, shown to all users). AppName stays
+>   `CPSC Production Office Inventory System` for the shortcut and install dir.
+> - **Database:** SQLite at `C:\ProgramData\CPSC Inventory\data\cpsc.db`
+>   (admin mode) or `%LOCALAPPDATA%\CPSC Inventory\data\cpsc.db` (per-user).
+>   Seeded `onlyifdoesntexist uninsneveruninstall` -> reinstalls and uninstalls
+>   never overwrite or delete it. Seed = exactly two accounts:
+>   **Admin | Admin@123456**, **Staff | Staff@123456**. The live disk DB is
+>   built once by the app from the embedded schema; the installer ships the
+>   seed `cpsc.db` from `tools/sqlite/`.
+> - **`deploy.ini` gotchas:** the `.iss` writes it in `[Code]` via
+>   `TStringList.SaveToFile`, which is **ANSI** — never put non-ASCII
+>   characters in those lines (an em-dash once broke it). `launcher.py` reads
+>   it as bytes with UTF-8 -> latin-1 fallback and a BOM strip, because a
+>   strict-UTF-8 failure used to silently fall back to MySQL
+>   ("database probe failed: Cannot reach MySQL").
+> - **Firewall (LAN server role):** `netsh advfirewall` rule
+>   `CPSC Inventory 5027` inbound TCP 5027, added on install (delete-then-add
+>   so reinstalls never stack duplicates) and deleted on uninstall. Staff PCs
+>   open `http://<server-ip>:5027` over Wi-Fi; Waitress still serves
+>   `0.0.0.0:5027`, browser -> Waitress -> Flask -> `cpsc.db`.
+> - **Uninstall:** removes `{app}` via `[UninstallDelete] filesandordirs`
+>   (the runtime `instance/ logs/ backups/ __pycache__` are not in the install
+>   log), the shortcuts, the Control Panel entry and the firewall rule. The
+>   DB outside `{app}` is never touched.
+> - **SQLite translator additions this round:** `core/db_sqlite.py` gained
+>   quote-aware `#`-comment stripping (crud_reports' comparative SQL embeds a
+>   `# CHANGE HERE:` comment; SQLite has no `#` comments and died on
+>   `unrecognized token: "#"`).
+> - ⚠ **Inno traps:** `{autodata}` is not a real constant - branch on
+>   `IsAdminInstallMode` with `{commonappdata}` / `{localappdata}`. Pascal Script
+>   has no `IfThen` - use separate `FirewallAdd()` / `FirewallDelete()`
+>   procedures.
+> - ⚠ **OneDrive quirk on this dev PC:** running `CPSC Inventory Setup.exe`
+>   straight from the OneDrive path exits 2 with no log; an identical copy
+>   (same md5) in `/tmp` installs fine. Test installs from a copy, not the
+>   OneDrive path.
+> - **Verified 2026-12-14 (installer `7cb9508a…`, 22,107,947 B):** clean install
+>   exit 0 -> files under `C:\Program Files\CPSC Inventory`, Public Desktop +
+>   Start Menu shortcuts, HKLM DisplayName exact, firewall rule live, deploy.ini
+>   ASCII, DB seeded, launcher auto-started (`/login` 200 on :5027), Admin and
+>   Staff logins OK. Reinstall kept the existing DB (different md5, same 2
+>   users). Final elevated uninstall: `{app}` fully gone, DB retained at
+>   `C:\ProgramData\CPSC Inventory\data\cpsc.db`, desktop/firewall/registry
+>   clean.
+> - **Rename round (2026-12-14, later):** owner found the install folder name
+>   "CPSC Inventory" too generic. `DefaultDirName` is now
+>   `{autopf}\CPSC Production Office Inventory System`; the DB moved to
+>   `{commonappdata}\CPSC Production Office Inventory System\data\cpsc.db`
+>   (per-user: `{localappdata}\...`); the artifact is now
+>   `CPSC Production Office Inventory System Setup.exe` (22,107,965 B, md5
+>   `ddeb1762b232e70d9987b614893a9560`; the old-named exe is gone).
+>   Re-verified: silent install exit 0, deploy.ini points at the new data path,
+>   launcher served `/login` 200, Admin and Staff logins 302 to their
+>   dashboards, seed has exactly 1001 Admin / 1002 Staff; uninstall removed
+>   the folder + shortcuts + firewall + registry and kept the DB. The
+>   firewall rule name stays `CPSC Inventory 5027` so upgrades never leave a
+>   duplicate rule.
+> - **USB (D:) delivery layout (owner's instruction):** one folder
+>   `D:\CPSC Production Office Inventory System` holding exactly three items -
+>   the Setup.exe, `CPSC Inventory Fresh (Project).zip`, and
+>   `Default Login (Admin and Staff).txt`. The project zip is the long-path
+>   fix for "file name too long" copy errors: it excludes `.git`, `instance/`,
+>   `logs/`, `backups/`, `vibe_images/`, `installer/build|dl|Output`,
+>   `__pycache__` and - ⚠ - the root backup zips that hold real data; it ships
+>   `tools/sqlite/cpsc.db` (clean seed) so the bundle can be rebuilt (final:
+>   163 files, 1,743,810 B, md5 `5d0636ccadaeb1ae2c75af995ca73599`). The note
+>   lists Admin | Admin@123456 (director) and Staff | Staff@123456 (staff PCs)
+>   plus the `http://<director-ip>:5027` staff access. The old three-folder
+>   kit that was on the USB now sits at `C:\Users\user\usb_old_kit_2026-12-14\`
+>   (superseded by the Setup.exe; the live C: kit is untouched).
+> - **Status: NOT committed or pushed.** `installer/build/`, `installer/dl/`,
+>   `installer/Output/` are in `.gitignore`.
+
+---
+
+> **START HERE (2026-12-12, VERY LATE - BOTH LAUNCHERS IN CONTROL PANEL,
+> SHORTCUTS RENAMED WITH (ADMIN)/(STAFF), AND FULL BACKUP ZIPS).** Owner's last
+> round for the day: staff must also appear in Control Panel; rename the
+> shortcuts to **CPSC Production Office Inventory System (Admin)** and
+> **(Staff)**; keep all three folders (project `CPSC Inventory Fresh`, C: kit,
+> D: kit) updated; and drop a zip backup of each folder in case of disaster.
+> No DB writes; nothing committed or pushed.
+> - **Admin names:** `CreateDesktopShortcut.ps1` default `$ShortcutName` is now
+>   `CPSC Production Office Inventory System (Admin)`; the Control Panel
+>   DisplayName matches. The registry key stays
+>   `CPSCProductionOfficeInventory` so an existing entry updates in place
+>   instead of leaving an orphan. The script deletes the legacy-named
+>   `CPSC Production Office Inventory.lnk` (and in `-Remove` too). Size
+>   6,489 B, md5 `82b7dfc5a6ff75542563807dc23abe83`.
+> - **Staff names:** `CreateStaffShortcut.ps1` now defaults to
+>   `CPSC Production Office Inventory System (Staff)`, deletes the legacy
+>   `CPSC Staff Inventory.lnk`, registers
+>   `HKCU:\...\Uninstall\CPSCProductionOfficeInventoryStaff` (DisplayName,
+>   1.0, Publisher CPSC, InstallLocation, DisplayIcon staff_app.ico,
+>   UninstallString -> itself `-Remove`, NoModify/NoRepair), and gained the
+>   `-Remove` switch (new + legacy lnk + key). Size 3,942 B, md5
+>   `9f72aad35704c75f9fa5c6cff1a09eda`; the bat is unchanged (501 B,
+>   `cd17ad3c1d779ad8f9b7be3b0435bbea`).
+> - **Desktop:** now holds exactly `CPSC Production Office Inventory System
+>   (Admin).lnk` (-> pythonw + kit `scripts\launcher.py`, blue icon) and
+>   `CPSC Production Office Inventory System (Staff).lnk` (-> kit staff exe,
+>   green icon); both old-named icons were removed by the scripts.
+> - **Control Panel:** two HKCU entries with harmless Uninstall buttons.
+>   Round-trip proven on staff: running the registered UninstallString removed
+>   the lnk + key, and re-running `Create Staff Shortcut.bat` restored both.
+> - **Docs:** `DEPLOYMENT.md` (29,488 B, `0aead4788110592f24061664bcb58348`,
+>   LF) step 12/13/14, file table, daily-use and troubleshooting now use the
+>   new names and mention the staff Control Panel listing; staff
+>   `README.txt` (3,747 B, `a1c2f20ee574c4eeb6d1eb40c75fb312`, CRLF) naming +
+>   Control Panel note; `Setup CPSC Inventory.bat` (2,985 B,
+>   `d1adb5f8058bcb23b8e29689b9c8333b`) completion message points at the
+>   (Admin) shortcut - synced to all seven copies (project, plus `1. System
+>   Set-up`, system root and `Guides and Launchers` in each kit).
+> - **Deployment zip rebuilt:** 168 files, 2,655,023 B, md5
+>   `802ee22fbb97e50bd82998c204aa410d`; entries hash-match the kit; D: copy
+>   identical.
+> - **Backup zips (the "whatever happens" copies), in each folder's root:**
+>   `CPSC Inventory Fresh - Backup 2026-12-12.zip` - 959 files,
+>   19,256,204 B, `bfb524ab010001aead11e63460f6a1e0`;
+>   `CPSC Production Office Inventory System - Backup 2026-12-12.zip` in the
+>   C: kit - 184 files, 236,607,745 B, `6cda8bcee32b4f684701f52a5585814b`;
+>   the same-named D: kit backup - 172 files, 236,466,751 B,
+>   `3bf4b5beaeecaf32ffff1db1420ab4fa`. D: is the clean copy (no
+>   `backups\db\`, `instance\`, `logs\`), which is the 12-file difference;
+>   C: is the live installation. Each zip contains the folder as-is
+>   (installed XAMPP/Python installers included), skips `__pycache__`/`*.pyc`
+>   and itself.
+> - ⚠ **The backup zips hold real data** - C:'s includes the live DB dumps
+>   and `instance\secret_key`. Never commit, push, upload or share them, and
+>   keep them out of the deployment zip (that zip only walks the two kit
+>   subfolders, so the root-level backups are excluded automatically).
+>   The project backup sits untracked in the repo root - do not `git add` it.
+> - **Verified:** both registry entries read back with the new names; staff
+>   uninstall/reinstall round trip; both Desktop shortcuts resolve to the kit
+>   binaries with the right icons; deployment zip and backup zips re-read and
+>   hashed after writing; server was not running, so the live `/login` + DB
+>   baseline check remains with the owner.
+> - **Status: NOT committed or pushed.**
+
+---
+> **START HERE (2026-12-12, LATE NIGHT #2 - ICONS CUT OUT AND RAISED, AND THE
+> STAFF LAUNCHER GETS A REAL SHORTCUT.** Owner's screenshot: the staff Desktop
+> entry was a raw `CPSC Staff Inventory.exe` copy (name + old icon) while the
+> admin entry is a clean shortcut; and both icons still showed the white
+> square behind the seal with a flat logo. He asked to commit and push BEFORE
+> the icon change - done (`c22ca33`, pushed `ec8f10f..c22ca33`); that commit
+> also carries the launcher/Control Panel round of the block below, whose
+> "NOT committed" status is now historical. No DB writes; server was not
+> running this round.
+> - **White canvas keyed out:** `tools/icons/build_app_icons.py` (new,
+>   reproducible) flood-fills near-white (`>= 232`) from the border, so white
+>   trapped inside the seal survives, crops to the artwork (603x621), and
+>   lays it on the 22%-radius gradient tile at 66%.
+> - ⚠ **Edge decontamination was the real fix:** 67% of the seal's boundary
+>   pixels were 200-240 gray (anti-aliased against the white canvas) and read
+>   as a white halo. Those pixels are now un-composited from white
+>   (`alpha = 255 - min(r,g,b)`, color solved back out of
+>   `c = a*F + (1-a)*255`). Do not remove this step.
+> - **Raised treatment (all sizes, both themes):** ambient shadow (black 100,
+>   offset +3.4% y, blur 2.8%), contact shadow (black 190, +1.5% y, blur
+>   1.0%), and a lit top edge = silhouette shifted up 1.2% MINUS the seal
+>   itself (blur 0.2%, white x 85). ⚠ A white glow of the whole silhouette
+>   reads as another white halo - tried, rejected; the rim must be clipped to
+>   the top edge only. On the dark tile the shadow alone is not enough; the
+>   lit edge is what makes it look raised.
+> - **Outputs:** `static/img/cpsc_app.ico` md5 `81fbf30a6b72c17a6f521a21e0198956`,
+>   `cpsc_app_256.png` `852f57bee2f953cafa33258130bf842d`; staff
+>   `staff_app.ico` `043ba396be00a0f669297293308ef8bd`, `staff_app_256.png`
+>   `d2fbef5318fbe6d2b5b4bae7e9d4b0c1`; preview
+>   `vibe_images/icons_v4_preview.png`.
+> - **Staff exe rebuilt** with the new icon in the C: kit source:
+>   `CPSC Staff Inventory.exe`, 470,016 B, md5
+>   `f8d1cd5a3ba07ed2e5372b6519cfd033` (was 478,208 B / `89a8...`); its
+>   associated icon extracted = the green seal tile (no "STAFF" band).
+> - **Staff shortcut maker (kit):** `Create Staff Shortcut.bat` (CRLF, 501 B,
+>   `cd17ad3c1d779ad8f9b7be3b0435bbea`; same trailing-backslash strip as the
+>   admin bat but `%HERE:~0,-1%`) + `CreateStaffShortcut.ps1` (LF, 1,518 B,
+>   `7b43bdbdb3adf9811de19f88bd7b9467`). Creates Desktop
+>   `CPSC Staff Inventory.lnk` (no `.exe` in the name) -> the exe in that
+>   folder, icon `source\staff_app.ico,0`, working dir = the folder.
+>   `README.txt` (CRLF, 3,467 B, `448cf3e36a56c5e1550e18c0944c3155`) HOW TO
+>   USE now has the bat as step 3; synced to C: and D:.
+> - **Owner's loose Desktop exe** was byte-identical to the OLD kit build
+>   (`89a8...`), so it was moved to the Recycle Bin (restorable); his Desktop
+>   now holds `CPSC Production Office Inventory.lnk` + the new
+>   `CPSC Staff Inventory.lnk`.
+> - **Kits:** admin icons identical in project + C: + D: system roots; staff
+>   exe/icons/.cs/bat/ps1/README identical in C: + D: staff roots.
+>   `DEPLOYMENT.md` (28,815 B, `3a13ab6ff3d9578f139a3159c7609dc5`, LF):
+>   step 14 starts with the shortcut bat (steps renumbered), file table icon
+>   row describes the transparent/raised seal and staff row the shortcut
+>   maker; all three copies identical.
+> - **Zip rebuilt:** `C:\CPSC Production Office Inventory System\CPSC
+>   Production Inventory.zip` - 167 files, 2,652,610 B, md5
+>   `eb9e54ed7b7ac8fe34fffb487b6ee1e9` (two roots; excludes `instance/`,
+>   `backups/`, `logs/`, `__pycache__`, `.git`, `*.pyc`). Entries hash-match
+>   the kit.
+> - **Verified 2026-12-12:** both icons rendered on magenta at 512 px (no
+>   white fringe or halo, shadow + lit top edge visible); shortcut
+>   properties read back (target = kit exe, icon = staff ico); the bat ran
+>   from the kit exactly as the owner will run it (exit 0); `ie4uinit -show`
+>   refreshed the Explorer cache; app server was not running, so the live
+>   `/login` + DB baseline check is left for the owner's test.
+> - **Status: NOT committed or pushed.**
+
+---
 > LISTED IN CONTROL PANEL, AND THE FLASH-DRIVE KIT FOLDERS RENAMED TO MATCH
 > C:.** Owner deleted the Desktop icon, ran `Create Desktop Shortcut.bat` from
 > the C: kit and got `Resolve-Path : Illegal characters in path`, then found
