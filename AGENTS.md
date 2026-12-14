@@ -105,8 +105,18 @@ tutorial — for that, read `README.md` (how to run and use the system) and
 >   had removed the files while the process kept running). Check
 >   `netstat :5027` before installs/sweep tests and stop the old pythonw.
 > - **Installed and verified on this PC** (fresh, after uninstalling the old
->   build): TBD - see the commit/verification note below. Status: committed
->   and pushed this round (see `git log`).
+>   build): admin uninstall (elevated, silent) removed `{app}`, the HKLM
+>   entry, the firewall rule and both shortcuts while keeping
+>   `C:\ProgramData\CPSC Production Office Inventory System\data\cpsc.db`;
+>   the leftover staff exe was held by a running launcher (PID 15904) - stop
+>   it before uninstalling. Both new Setup.exe files installed silently from
+>   /tmp copies (hash-matched to the USB files), deploy.ini ASCII pointing
+>   at ProgramData, `/login` 200 on :5027, Admin and Staff logins 302 to
+>   their dashboards, seed exactly 1001 Admin / 1002 Staff, and the installed
+>   staff `CPSC Staff Inventory.exe url` found the live server by itself
+>   (`http://192.168.1.8:5027/login`, `server-detected.txt` written). Both
+>   apps left installed, admin launcher left serving. Status: committed and
+>   pushed this round (see `git log`).
 
 ---
 
